@@ -145,6 +145,8 @@ void focusPane(int index) {
 
 // The way the lists are shown (view, order, the disk meter) is kept between runs, in ~/.local/share/end4pC/fil3s.txt.
 std::string viewPrefsFile() { return dataDir() + "/fil3s.txt"; }
+std::string placesViewFile() { return dataDir() + "/fil3s-places-view"; }
+
 void saveViewPrefs(bool updateDefaults) {
     if (g.pickMarkdown) return;
     static const char* sorts[] = {"name", "size", "date", "type", "extension", "accessed", "created"};
@@ -182,6 +184,10 @@ void loadViewPrefs() {
         else if (k == "diskPercent") g.spaceAsPercent = v != "0";
         else if (k == "icons") g.iconStyle = v == "classic" ? IconStyle::Classic : v == "manila" ? IconStyle::Manila : v == "tonal" ? IconStyle::Tonal : v == "stack" ? IconStyle::Stack : v == "squircle" ? IconStyle::Squircle : IconStyle::Expressive;
     }
+    // The separately saved layout takes precedence over the legacy shared preference.
+    std::ifstream places(placesViewFile());
+    if (std::getline(places, line) && (line == "compact" || line == "normal"))
+        g.compactPlaces = line == "compact";
 }
 
 void setView(ViewMode mode) {
@@ -257,6 +263,15 @@ void scrollToCursor() {
 
 // ---- operations ------------------------------------------------------------------------------------------------------------------------
 void say(const std::string& msg) { g.toast = msg; g.toastAt = Clock::now(); g.dirty = true; }
+
+void togglePlacesView() {
+    g.compactPlaces = !g.compactPlaces;
+    g.dirty = true;
+    std::error_code ec;
+    fs::create_directories(dataDir(), ec);
+    if (!g_file_set_contents(placesViewFile().c_str(), g.compactPlaces ? "compact\n" : "normal\n", -1, nullptr))
+        say(i18n::tr("Could not save the Places view"));
+}
 
 // A name typed in a dialog: a single path component (no slash, not "." or "..", no control characters, not longer than a file name can be).
 bool validName(const std::string& n) {
@@ -592,6 +607,19 @@ void launchApplication(GAppInfo* app, const std::string& path) {
     g_object_unref(file);
 }
 
+MenuItem folderColorMenu(const std::string& path, const std::string& current) {
+    MenuItem menu = item(i18n::tr("Folder Color"), "pipette", Act::None);
+    for (size_t i = 0; i < std::size(folderColorsMenu); ++i) {
+        const auto& color = folderColorsMenu[i];
+        auto row = item(i18n::tr(color.label), "folder", Act::SetFolderColor, static_cast<int>(i));
+        row.target = path;
+        row.checked = current == color.icon;
+        row.swatch = folderTint(color.icon);
+        menu.children.push_back(std::move(row));
+    }
+    return menu;
+}
+
 void openViewMenu(bool sortMenu, bool styleMenu = false) {
     g.menu.clear();
     auto choice = [](const char* label, const char* icon, Act action, int arg, bool checked) {
@@ -618,9 +646,13 @@ void openViewMenu(bool sortMenu, bool styleMenu = false) {
         choice("Icons", "widget", Act::SetView, static_cast<int>(ViewMode::Icons), pane().mode == ViewMode::Icons);
         choice("Details", "list", Act::SetView, static_cast<int>(ViewMode::Details), pane().mode == ViewMode::Details);
         choice("Compact", "widget-2", Act::SetView, static_cast<int>(ViewMode::Compact), pane().mode == ViewMode::Compact);
+        if (!g.pickMarkdown && !inTrash()) {
+            g.menu.push_back(separatorItem());
+            g.menu.push_back(item(i18n::tr("Save View for This Folder"), "diskette", Act::SaveFolderView));
+        }
     }
     g.menuOpen = true;
-    g.menuSub = -1; g.menuOffset = 0;
+    g.menuSub = -1; g.menuNested = -1; g.menuOffset = 0;
     g.subPending = -2;
     g.menuX = g.px;
     g.menuY = g.py;
@@ -631,7 +663,7 @@ void openViewMenu(bool sortMenu, bool styleMenu = false) {
 
 void buildMenu(bool onItem) {
     g.menu.clear();
-    g.menuSub = -1; g.menuOffset = 0;
+    g.menuSub = -1; g.menuNested = -1; g.menuOffset = 0;
     g.subPending = -2;
     const auto sel = selectedEntries();
     if (inTrash()) {
@@ -649,7 +681,9 @@ void buildMenu(bool onItem) {
         const bool one = sel.size() == 1;
         if (one) {
             addOpenActions(*sel.front());
-            if (sel.front()->dir) g.menu.push_back(item(i18n::tr(sel.front()->favorite ? "Remove from favorites" : "Add to favorites"), "star", Act::ToggleFavorite));
+            if (sel.front()->dir) {
+                g.menu.push_back(item(i18n::tr(sel.front()->favorite ? "Remove from favorites" : "Add to favorites"), "star", Act::ToggleFavorite));
+            }
             g.menu.push_back(separatorItem());
         }
         g.menu.push_back(item(i18n::tr("Cut"), "scissors", Act::Cut));
@@ -667,6 +701,9 @@ void buildMenu(bool onItem) {
             more.children.push_back(item(i18n::tr("Move to Other Pane"), "folder-open", Act::MoveToPane, 0, enabled));
         }
         if (one && sel[0]->dir) {
+            auto colors = folderColorMenu(sel[0]->path, sel[0]->folderIcon);
+            colors.children.insert(colors.children.begin(), item(i18n::tr("Back to More Actions"), "alt-arrow-left", Act::MenuBack));
+            more.children.push_back(std::move(colors));
             addFolderActions(more.children, true);
             if (!placeExists(sel[0]->path))
                 more.children.push_back(item(i18n::tr("Add to Places"), "bookmark", Act::AddPlace));
@@ -723,6 +760,7 @@ void buildMenu(bool onItem) {
     if (!placeExists(pane().cwd))
         folder.children.push_back(item(i18n::tr("Add this folder to Places"), "bookmark", Act::AddPlace, 1));
     g.menu.push_back(std::move(folder));
+    g.menu.push_back(folderColorMenu(pane().cwd, directoryIcon(pane().cwd)));
     g.menu.push_back(item(i18n::tr("Select all"), "list-check", Act::SelectAll));
     g.menu.push_back(separatorItem());
     g.menu.push_back(item(i18n::tr(pane().showHidden ? "Hide hidden files" : "Show hidden files"), "eye", Act::Hidden));
@@ -731,23 +769,33 @@ void buildMenu(bool onItem) {
 // The menu of a row of the sidebar (a place of the user, the Trash, a drive...), or of the blank part of it (side == -1).
 void buildSideMenu(int side) {
     g.menu.clear();
-    g.menuSub = -1; g.menuOffset = 0;
+    g.menuSub = -1; g.menuNested = -1; g.menuOffset = 0;
     g.subPending = -2;
+    const auto toggleView = item(i18n::tr(g.compactPlaces ? "Use Standard Places View" : "Use Compact Places View"),
+                                 "align-vertical-spacing", Act::TogglePlacesView);
     if (side < 0 || side >= static_cast<int>(g_sideRows.size())) {
+        g.menu.push_back(toggleView);
+        g.menu.push_back(separatorItem());
         g.menu.push_back(item(i18n::tr("Add this folder to Places"), "add-circle", Act::AddPlace, 1, !inTrash() && !placeExists(pane().cwd)));
         g.menu.push_back(item(i18n::tr("Reset Places"), "restart", Act::ResetPlaces));
         return;
     }
     g.menu.push_back(item(i18n::tr("Open"), "folder-open", Act::OpenPlace, side));
     g.menu.push_back(item(i18n::tr("Copy Full Path"), "link", Act::CopyPlacePath, side));
-    if (side < static_cast<int>(g.places.size())) g.menu.push_back(item(i18n::tr("Remove from Places"), "close-circle", Act::RemovePlace, side));
+    if (side < static_cast<int>(g.places.size())) {
+        const Place& place = g.places[static_cast<size_t>(side)];
+        g.menu.push_back(folderColorMenu(place.path, directoryIcon(place.path)));
+        g.menu.push_back(item(i18n::tr("Remove from Places"), "close-circle", Act::RemovePlace, side));
+    }
     else if (g_sideRows[static_cast<size_t>(side)].path == trashFiles()) g.menu.push_back(item(i18n::tr("Empty the Trash"), "trash-bin-trash", Act::EmptyTrash));
+    g.menu.push_back(separatorItem());
+    g.menu.push_back(toggleView);
 }
 void openMenu(bool onItem, int side = -2, bool address = false) {
     if (address) {
         g.menu = {item(i18n::tr("Edit Location"), "pen", Act::EditLocation),
                   item(i18n::tr("Copy Folder Path"), "link", Act::CopyFolderPath)};
-        g.menuSub = -1; g.menuOffset = 0;
+        g.menuSub = -1; g.menuNested = -1; g.menuOffset = 0;
         g.subPending = -2;
         if (!inTrash()) addFolderActions(g.menu, false);
     } else if (side != -2) buildSideMenu(side);
@@ -757,7 +805,7 @@ void openMenu(bool onItem, int side = -2, bool address = false) {
     g.menuY = g.py;
     g.dirty = true;
 }
-void closeMenu() { if (g.menuOpen) { g.menuOpen = false; g.menuSub = -1; g.menuOffset = 0; g.subPending = -2; g.dirty = true; } }
+void closeMenu() { if (g.menuOpen) { g.menuOpen = false; g.menuSub = -1; g.menuNested = -1; g.menuOffset = 0; g.subPending = -2; g.dirty = true; } }
 void runAct(const MenuItem& m) {
     switch (m.act) {
         case Act::AddPlace: { const auto sel = selectedEntries(); addPlace(m.arg == 1 || sel.empty() ? pane().cwd : sel[0]->path); break; }
@@ -776,7 +824,23 @@ void runAct(const MenuItem& m) {
             } else say(i18n::tr("This file is no longer executable"));
             break;
         }
+        case Act::SetFolderColor: {
+            if (m.arg < 0 || m.arg >= static_cast<int>(std::size(folderColorsMenu))) break;
+            const char* icon = folderColorsMenu[m.arg].icon;
+            if (!saveFolderColor(m.target, icon)) { say(i18n::tr("Could not save the folder color")); break; }
+            for (auto& place : g.places) if (place.path == m.target) place.folderIcon = icon;
+            for (auto& p : g.panes) {
+                for (auto& entry : p.entries) if (entry.path == m.target) entry.folderIcon = icon;
+            }
+            g.dirty = true;
+            break;
+        }
+        case Act::SaveFolderView:
+            if (!saveDirectoryView(pane().cwd, pane())) say(i18n::tr("Could not save the folder view"));
+            else { say(i18n::tr("Folder view saved")); reload(true); }
+            break;
         case Act::SetView: setView(static_cast<ViewMode>(m.arg)); break;
+        case Act::TogglePlacesView: togglePlacesView(); break;
         case Act::SetIconStyle: g.iconStyle = static_cast<IconStyle>(std::clamp(m.arg, 0, 5)); saveViewPrefs(); g.dirty = true; break;
         case Act::SetSort: if (pane().sort != static_cast<Sort>(m.arg)) setSort(static_cast<Sort>(m.arg)); break;
         case Act::SortOrder: pane().descending = m.arg != 0; resort(true); break;
@@ -1164,12 +1228,23 @@ void activateMenuRow(int arg) {
     const MenuItem* m = nullptr;
     if (arg >= 1000) {
         if (g.menuSub >= 0 && g.menuSub < static_cast<int>(g.menu.size())) {
-            const auto& kids = g.menu[static_cast<size_t>(g.menuSub)].children;
+            const auto& kids = submenuRows();
             if (arg - 1000 < static_cast<int>(kids.size())) m = &kids[static_cast<size_t>(arg - 1000)];
         }
     } else if (arg >= 0 && arg < static_cast<int>(g.menu.size())) m = &g.menu[static_cast<size_t>(arg)];
     if (!m || !m->enabled) return;
-    if (!m->children.empty()) { if (g.menuSub != arg) g.menuOffset = 0; g.menuSub = arg; g.dirty = true; return; }  // (a click on a row with a second panel opens it)
+    if (!m->children.empty() || m->act == Act::MenuBack) {
+        if (m->act == Act::MenuBack) g.menuNested = -1;
+        else if (arg >= 1000) g.menuNested = arg - 1000;
+        else {
+            g.menuSub = arg;
+            g.menuNested = -1;
+        }
+        g.menuOffset = 0;
+        g.subPending = -2;
+        g.dirty = true;
+        return;
+    }
     const MenuItem copy = *m;
     if (copy.act == Act::OtherApplications) { showOtherApplications(copy.target); return; }
     closeMenu();
@@ -1218,7 +1293,6 @@ void onClick(uint32_t button) {
         case BtnBack: goBack(); break;
         case BtnForward: goForward(); break;
         case BtnUp: goUp(); break;
-        case CompactPlaces: g.compactPlaces = !g.compactPlaces; saveViewPrefs(); g.dirty = true; break;
         case BtnClose: g.running = false; break;
         case PickOpen: if (const auto* selected = markdownSelection()) pickMarkdownPath(selected->path); break;
         case BtnView: openViewMenu(false); break;
@@ -1305,7 +1379,7 @@ void onWheel(double v, bool horizontalAxis = false) {
     if (g.previewOpen) { g.previewScroll += v * 3; g.dirty = true; return; }
     if (g.menuOpen) {
         if (!horizontalAxis && g.menuSub >= 0 && g.subRect.contains(g.px, g.py)) {
-            const auto& children = g.menu[static_cast<size_t>(g.menuSub)].children;
+            const auto& children = submenuRows();
             const int limit = menuOffsetLimit(children, g.height);
             g.menuOffset = std::clamp(g.menuOffset + (v > 0 ? 1 : -1), 0, limit);
             g.dirty = true;
@@ -1576,6 +1650,7 @@ void tick() {
     }
     if (g.menuOpen && g.subPending != -2 && now - g.subPendingAt > std::chrono::milliseconds(320)) {  // the pointer stayed on another row: its panel (or none) replaces the open one
         g.menuSub = g.subPending;
+        g.menuNested = -1;
         g.menuOffset = 0;
         g.subPending = -2;
         g.dirty = true;

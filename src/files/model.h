@@ -287,6 +287,70 @@ std::string directoryIcon(const std::string& folder) {
     return name;
 }
 
+// Only update the keys owned by the action. Keep Dolphin's other groups and comments.
+bool editDirectoryFile(const std::string& folder, const auto& edit) {
+    const auto path = fs::path(folder) / ".directory";
+    struct stat st{};
+    const bool exists = lstat(path.c_str(), &st) == 0;
+    if (exists ? !S_ISREG(st.st_mode) || st.st_size > 64 * 1024 : errno != ENOENT) return false;
+    auto keys = std::unique_ptr<GKeyFile, decltype(&g_key_file_unref)>(g_key_file_new(), g_key_file_unref);
+    auto file = std::unique_ptr<GFile, decltype(&g_object_unref)>(g_file_new_for_path(path.c_str()), g_object_unref);
+    gchar* bytes = nullptr;
+    gchar* etag = nullptr;
+    gsize size = 0;
+    if (exists) {
+        const bool loaded = g_file_load_contents(file.get(), nullptr, &bytes, &size, &etag, nullptr) &&
+            etag && size <= 64 * 1024 && g_key_file_load_from_data(keys.get(), bytes, size,
+                static_cast<GKeyFileFlags>(G_KEY_FILE_KEEP_COMMENTS | G_KEY_FILE_KEEP_TRANSLATIONS), nullptr);
+        g_free(bytes);
+        if (!loaded) { g_free(etag); return false; }
+    }
+    const auto version = std::unique_ptr<gchar, decltype(&g_free)>(etag, g_free);
+    if (!edit(keys.get())) return true;
+    const auto data = std::unique_ptr<gchar, decltype(&g_free)>(g_key_file_to_data(keys.get(), &size, nullptr), g_free);
+    if (!data || size > 64 * 1024) return false;
+    if (exists) return g_file_replace_contents(file.get(), data.get(), size, version.get(), false,
+        G_FILE_CREATE_NONE, nullptr, nullptr, nullptr);
+
+    // Publish a complete new file without replacing one that another file manager just created.
+    std::string temp = (fs::path(folder) / ".fil3s-directory-XXXXXX").string();
+    const int fd = g_mkstemp(temp.data());
+    if (fd < 0) return false;
+    gsize written = 0;
+    while (written < size) {
+        const ssize_t count = write(fd, data.get() + written, size - written);
+        if (count < 0 && errno == EINTR) continue;
+        if (count <= 0) break;
+        written += static_cast<gsize>(count);
+    }
+    const bool closed = close(fd) == 0;
+    const bool saved = closed && written == size && link(temp.c_str(), path.c_str()) == 0;
+    unlink(temp.c_str());
+    return saved;
+}
+
+bool saveFolderColor(const std::string& folder, const char* icon) {
+    return editDirectoryFile(folder, [&](GKeyFile* keys) {
+        if (!*icon) return g_key_file_remove_key(keys, "Desktop Entry", "Icon", nullptr) != 0;
+        if (directoryKey(keys, "Desktop Entry", "Icon") == icon) return false;
+        g_key_file_set_string(keys, "Desktop Entry", "Icon", icon);
+        return true;
+    });
+}
+
+bool saveDirectoryView(const std::string& folder, const FolderView& view) {
+    constexpr const char* roles[] = {"text", "size", "modificationtime", "type", "extension", "accesstime", "creationtime"};
+    return editDirectoryFile(folder, [&](GKeyFile* keys) {
+        g_key_file_set_integer(keys, "Dolphin", "ViewMode", static_cast<int>(view.mode));
+        g_key_file_set_string(keys, "Dolphin", "SortRole", roles[static_cast<int>(view.sort)]);
+        g_key_file_set_integer(keys, "Dolphin", "SortOrder", view.descending ? 1 : 0);
+        g_key_file_set_boolean(keys, "Dolphin", "SortFoldersFirst", view.foldersFirst);
+        g_key_file_set_boolean(keys, "Dolphin", "SortHiddenLast", view.hiddenLast);
+        g_key_file_set_boolean(keys, "Settings", "HiddenFilesShown", view.showHidden);
+        return true;
+    });
+}
+
 bool sortsNewestFirst(Sort sort) {
     return sort == Sort::Size || sort == Sort::Date || sort == Sort::Created || sort == Sort::Accessed;
 }

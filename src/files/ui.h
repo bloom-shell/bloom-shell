@@ -224,18 +224,23 @@ void dropRing(cairo_t* cr, const Rect& r, double radius, int viewIndex) {
 }
 
 // ---- the sidebar -----------------------------------------------------------------------------------------------------------------------
+struct FolderColorChoice { const char* icon; const char* label; unsigned rgb; };
+constexpr FolderColorChoice folderColorsMenu[] = {
+    {"", "Default", 0}, {"folder-blue", "Blue", 0x4183d7}, {"folder-cyan", "Cyan", 0x21bbd7},
+    {"folder-green", "Green", 0x3bad7e}, {"folder-yellow", "Yellow", 0xf2cb40},
+    {"folder-orange", "Orange", 0xf89406}, {"folder-red", "Red", 0xeb0a42},
+    {"folder-magenta", "Magenta", 0xb5006a}, {"folder-violet", "Violet", 0x8e44ad},
+    {"folder-brown", "Brown", 0x8b6039}, {"folder-grey", "Gray", 0xa7afb4},
+    {"folder-black", "Black", 0x333333},
+};
 std::optional<Color> folderTint(const std::string& name) {
     if (!name.starts_with("folder-")) return std::nullopt;
-    static const std::map<std::string, unsigned> colors = {
-        {"folder-black", 0x333333}, {"folder-blue", 0x4183d7}, {"folder-brown", 0x8b6039},
-        {"folder-cyan", 0x21bbd7}, {"folder-green", 0x3bad7e}, {"folder-grey", 0xa7afb4},
-        {"folder-magenta", 0xb5006a}, {"folder-orange", 0xf89406}, {"folder-red", 0xeb0a42},
-        {"folder-violet", 0x8e44ad}, {"folder-yellow", 0xf2cb40},
-    };
-    const auto it = colors.find(name);
-    if (it == colors.end()) return std::nullopt;
-    const unsigned rgb = it->second;
-    return Color{((rgb >> 16) & 255) / 255.0, ((rgb >> 8) & 255) / 255.0, (rgb & 255) / 255.0};
+    for (const auto& choice : folderColorsMenu) {
+        if (name != choice.icon) continue;
+        const unsigned rgb = choice.rgb;
+        return Color{((rgb >> 16) & 255) / 255.0, ((rgb >> 8) & 255) / 255.0, (rgb & 255) / 255.0};
+    }
+    return std::nullopt;
 }
 
 bool drawFolderIcon(cairo_t* cr, const std::string& name, double x, double y, double size, double opacity = 1);
@@ -276,7 +281,6 @@ void drawSidebar(cairo_t* cr, const Rect& card) {
 
     // Places: the ones the user keeps (add with the menu of a folder, remove with the menu of a row, reorder with a long press), then the Trash.
     text(cr, i18n::tr("Places"), x + 14, y + 4, 13, true, color("on_surface_variant"), 0.85);
-    discButton(cr, {x + w - 30, y - 4, 28, 28}, CompactPlaces, "list", g.compactPlaces);
     y += 28;
     const int n = static_cast<int>(g.places.size());
     for (const Place& p : g.places) { Place q = p; g_sideRows.push_back(q); }  // (in order: the index of a row is the position of the place)
@@ -1171,6 +1175,22 @@ void drawContent(cairo_t* cr, const Rect& card) {
 constexpr double kMenuRowH = 32, kMenuW = 250;
 constexpr double menuRowHeight(const MenuItem& row) { return row.separator ? 9 : kMenuRowH; }
 
+const std::vector<MenuItem>& submenuRows() {
+    const auto& children = g.menu[static_cast<size_t>(g.menuSub)].children;
+    return g.menuNested < 0 ? children : children[static_cast<size_t>(g.menuNested)].children;
+}
+
+double panelWidth(const std::vector<MenuItem>& items, double minimum, int windowWidth) {
+    double width = minimum;
+    for (const MenuItem& row : items) {
+        if (row.separator) continue;
+        const int lead = row.application || row.icon[0] ? 46 : 16;
+        const int trailing = row.children.empty() && !row.checked ? 12 : 36;
+        width = std::max(width, std::ceil(textWidth(row.label, 15, false)) + lead + trailing + 16);
+    }
+    return std::min(width, windowWidth - 16.0);
+}
+
 double panelHeight(const std::vector<MenuItem>& items) {
     double h = 16;
     for (const MenuItem& m : items) h += menuRowHeight(m);
@@ -1241,7 +1261,7 @@ void drawPanel(cairo_t* cr, const Rect& r, const std::vector<MenuItem>& items, i
             cairo_set_source_surface(cr, appIcon, 0, 0);
             cairo_paint_with_alpha(cr, a);
             cairo_restore(cr);
-        } else if (m.icon[0]) icon(cr, m.icon, row.x + 12, row.y + (row.h - size) / 2, size, color("on_surface_variant"), a);
+        } else if (m.icon[0]) icon(cr, m.icon, row.x + 12, row.y + (row.h - size) / 2, size, m.swatch.value_or(color("on_surface_variant")), a);
         const int lead = appIcon || m.icon[0] ? 46 : 16;
         text(cr, m.label, row.x + lead, row.y + (row.h - textHeight(m.label, 15, false)) / 2, 15, false, fg, a, row.w - lead - (m.children.empty() && !m.checked ? 12 : 36));
         if (!m.children.empty() || m.checked)
@@ -1252,23 +1272,23 @@ void drawPanel(cairo_t* cr, const Rect& r, const std::vector<MenuItem>& items, i
 
 void drawMenu(cairo_t* cr, int W, int H) {
     if (!g.menuOpen) return;
-    const double h = panelHeight(g.menu);
-    g.menuRect = {std::min(g.menuX, W - kMenuW - 8.0), std::min(g.menuY, H - h - 8.0), kMenuW, h};
+    const double h = panelHeight(g.menu), w = panelWidth(g.menu, kMenuW, W);
+    g.menuRect = {std::min(g.menuX, W - w - 8.0), std::min(g.menuY, H - h - 8.0), w, h};
     g.menuRect.x = std::max(8.0, g.menuRect.x);
     g.menuRect.y = std::max(8.0, g.menuRect.y);
     g.subRect = {};
     // The first panel, then the second one over it (so it is in front where they meet, and its hit areas win there).
     drawPanel(cr, g.menuRect, g.menu, 0);
     if (g.menuSub >= 0 && g.menuSub < static_cast<int>(g.menu.size()) && !g.menu[static_cast<size_t>(g.menuSub)].children.empty()) {
-        const auto& kids = g.menu[static_cast<size_t>(g.menuSub)].children;
+        const auto& kids = submenuRows();
         double rowY = g.menuRect.y + 8;
         for (int i = 0; i < g.menuSub; i++) rowY += menuRowHeight(g.menu[static_cast<size_t>(i)]);
-        const double sh = std::min(panelHeight(kids), H - 16.0), sw = 246;
+        const double sh = std::min(panelHeight(kids), H - 16.0), sw = panelWidth(kids, 246, W);
         const int offsetLimit = menuOffsetLimit(kids, H);
         g.menuOffset = std::min(g.menuOffset, offsetLimit);
         double sx = g.menuRect.x + g.menuRect.w - 4;
         if (sx + sw > W - 8) sx = g.menuRect.x - sw + 4;
-        g.subRect = {sx, std::clamp(rowY - 8, 8.0, std::max(8.0, H - sh - 8.0)), sw, sh};
+        g.subRect = {std::max(8.0, sx), std::clamp(rowY - 8, 8.0, std::max(8.0, H - sh - 8.0)), sw, sh};
         drawPanel(cr, g.subRect, kids, 1000, g.menuOffset);
         if (offsetLimit > 0) {
             const double track = g.subRect.h - 16;
