@@ -37,6 +37,7 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <set>
 #include <sstream>
 #include <string>
@@ -67,9 +68,8 @@ struct Field {
 constexpr int kDefaultW = 1180, kDefaultH = 720, kMinW = 760, kMinH = 480;
 constexpr double kPad = 16, kHeaderH = 56, kSideW = 248, kRadius = 28;
 
-enum Id { None, PreviewClose, PreviewOpen, PreviewPrev, PreviewNext, BtnStyle, BtnBack, BtnForward, BtnUp, BtnClose, BtnView, BtnSort, BtnSplit, BtnHidden, BtnNew, AddressBar, AddressField, BtnGo, BtnCopyPath, Crumb, SideEmpty, ScrollThumb, ScrollTrack, PlaceRow, Item, SearchField, SearchClear, MenuRow, DialogOk, DialogCancel, DialogField, Scrim, StatusCancel, PickOpen, DiskSpace, EmptyNewFile, EmptyNewFolder, Empty };
+enum Id { None, PreviewClose, PreviewOpen, PreviewPrev, PreviewNext, BtnStyle, BtnBack, BtnForward, BtnUp, BtnClose, BtnView, BtnSort, BtnSplit, BtnHidden, BtnNew, AddressBar, AddressField, BtnGo, BtnCopyPath, Crumb, CompactPlaces, SideEmpty, ScrollThumb, ScrollTrack, PlaceRow, Item, SearchField, SearchClear, MenuRow, DialogOk, DialogCancel, DialogField, Scrim, StatusCancel, PickOpen, DiskSpace, EmptyNewFile, EmptyNewFolder, Empty };
 struct Hit { Rect r; int id, arg, pane; };
-enum class ViewMode { Icons, Details, Compact };
 enum class IconStyle { Classic, Manila, Tonal, Stack, Squircle, Expressive };  // how folders and files are drawn (the button of the header)
 
 // One entry of the right-click menu; an entry with `children` opens a second panel beside it.
@@ -101,7 +101,7 @@ struct Buffer {
     }
 };
 
-struct Pane {
+struct Pane : FolderView {
     std::string cwd;
     std::vector<std::string> back, forward, crumbPaths;
     std::vector<Entry> entries;
@@ -109,9 +109,7 @@ struct Pane {
     bool loading = false, viewDirty = true, keepScroll = false;
     std::string loadError;
     uint64_t generation = 0;
-    Sort sort = Sort::Name;
-    bool descending = false, foldersFirst = true, hiddenLast = false;
-    ViewMode mode = ViewMode::Icons;
+    DirectoryView directoryView;
     Field search, address;
     size_t addressAnchor = 0;
     double addressScroll = 0, addressTextX = 0;
@@ -185,7 +183,8 @@ struct App {
     Pane panes[2];
     int activePane = 0, hitPane = -1, hoverPane = -1;
     bool split = false;
-    bool showHidden = false, spaceAsPercent = true, favoritesFirst = true;
+    FolderView defaultView;
+    bool compactPlaces = false, spaceAsPercent = true, favoritesFirst = true;
     IconStyle iconStyle = IconStyle::Expressive;
     std::set<std::string> favorites;  // folders marked as favorites
     std::string terminal = "kitty";

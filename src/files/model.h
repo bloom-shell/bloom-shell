@@ -12,6 +12,8 @@ struct Entry {
     bool dir = false, link = false, hidden = false, regular = false, executable = false;  // regular: a plain file (not a pipe, a device or a socket)
     uint64_t size = 0;
     time_t mtime = 0, atime = 0;
+    std::optional<timespec> created;
+    std::string folderIcon;
     Kind kind = Kind::Other;
     std::string extension;
     std::string lower;  // the name in lower case, for sorting and filtering
@@ -145,17 +147,19 @@ bool rememberHidden(bool show) {
 std::string trashFiles() { return envDir("XDG_DATA_HOME", homeDir() + "/.local/share") + "/Trash/files"; }
 std::string trashInfo() { return envDir("XDG_DATA_HOME", homeDir() + "/.local/share") + "/Trash/info"; }
 
-struct Place { std::string label, path, icon; int user = -1; };  // user: the position among the places the user can edit (-1: a fixed row)
+struct Place { std::string label, path, icon; int user = -1; std::string folderIcon = {}; };  // user: the position among the places the user can edit (-1: a fixed row)
 
 // A place from a folder: the usual ones (Home, Documents...) keep their name and icon, any other is called after the folder.
+std::string directoryIcon(const std::string& folder);
 Place makePlace(const std::string& path) {
     const std::string home = homeDir();
+    const std::string folderIcon = directoryIcon(path);
     struct Known { const char* dir; const char* label; const char* icon; };
     static const Known known[] = {{"", "Home", "home-smile"}, {"/Desktop", "Desktop", "monitor"}, {"/Documents", "Documents", "document-text"}, {"/Downloads", "Downloads", "download-minimalistic"},
                                   {"/Music", "Music", "music-note"}, {"/Pictures", "Pictures", "gallery"}, {"/Videos", "Videos", "videocamera"}};
-    for (const Known& k : known) if (path == home + k.dir) return {i18n::tr(k.label), path, k.icon, -1};
+    for (const Known& k : known) if (path == home + k.dir) return {i18n::tr(k.label), path, k.icon, -1, folderIcon};
     const std::string name = fs::path(path).filename().string();
-    return {name.empty() ? path : name, path, "folder", -1};
+    return {name.empty() ? path : name, path, "folder", -1, folderIcon};
 }
 std::string lastDirFile() { return dataDir() + "/fil3s-lastdir.txt"; }
 std::string placesFile() { return dataDir() + "/fil3s-places.txt"; }
@@ -210,11 +214,87 @@ std::vector<Place> driveList() {
 }
 
 // ---- the listing -----------------------------------------------------------------------------------------------------------------------
-enum class Sort { Name, Size, Date, Type, Extension, Accessed };
+enum class Sort { Name, Size, Date, Type, Extension, Accessed, Created };
+enum class ViewMode { Icons, Details, Compact };
+struct FolderView {
+    Sort sort = Sort::Name;
+    ViewMode mode = ViewMode::Icons;
+    bool descending = false, foldersFirst = true, hiddenLast = false, showHidden = false;
+};
+struct DirectoryView {
+    std::optional<Sort> sort;
+    std::optional<ViewMode> mode;
+    std::optional<bool> descending, foldersFirst, hiddenLast, showHidden;
+    bool operator==(const DirectoryView&) const = default;
+};
+
+GKeyFile* directoryFile(const std::string& folder) {
+    const auto file = fs::path(folder) / ".directory";
+    std::error_code ec;
+    if (!fs::is_regular_file(file, ec) || fs::file_size(file, ec) > 64 * 1024) return nullptr;
+    GKeyFile* keys = g_key_file_new();
+    if (g_key_file_load_from_file(keys, file.c_str(), G_KEY_FILE_NONE, nullptr)) return keys;
+    g_key_file_unref(keys);
+    return nullptr;
+}
+
+std::string directoryKey(GKeyFile* keys, const char* group, const char* name) {
+    gchar* value = g_key_file_get_string(keys, group, name, nullptr);
+    std::string out = value ? value : "";
+    g_free(value);
+    return out;
+}
+
+DirectoryView directoryView(const std::string& folder) {
+    DirectoryView out;
+    GKeyFile* keys = directoryFile(folder);
+    if (!keys) return out;
+    const auto mode = directoryKey(keys, "Dolphin", "ViewMode");
+    if (mode == "0") out.mode = ViewMode::Icons;
+    if (mode == "1") out.mode = ViewMode::Details;
+    if (mode == "2") out.mode = ViewMode::Compact;
+    const auto role = directoryKey(keys, "Dolphin", "SortRole");
+    static const std::map<std::string, Sort> roles = {{"text", Sort::Name}, {"size", Sort::Size},
+        {"modificationtime", Sort::Date}, {"date", Sort::Date}, {"creationtime", Sort::Created},
+        {"accesstime", Sort::Accessed}, {"type", Sort::Type}, {"extension", Sort::Extension}};
+    if (const auto it = roles.find(role); it != roles.end()) out.sort = it->second;
+    const auto order = directoryKey(keys, "Dolphin", "SortOrder");
+    if (order == "0" || order == "1") out.descending = order == "1";
+    const auto boolean = [&](const char* group, const char* key) -> std::optional<bool> {
+        const auto v = directoryKey(keys, group, key);
+        if (v == "true" || v == "1") return true;
+        if (v == "false" || v == "0") return false;
+        return std::nullopt;
+    };
+    out.foldersFirst = boolean("Dolphin", "SortFoldersFirst");
+    out.hiddenLast = boolean("Dolphin", "SortHiddenLast");
+    out.showHidden = boolean("Settings", "HiddenFilesShown");
+    g_key_file_unref(keys);
+    return out;
+}
+
+std::string directoryIcon(const std::string& folder) {
+    GKeyFile* keys = directoryFile(folder);
+    if (!keys) return {};
+    auto name = directoryKey(keys, "Desktop Entry", "Icon");
+    g_key_file_unref(keys);
+    if (name.find('/') != std::string::npos) {
+        const auto path = fs::path(folder) / name;
+        std::error_code ec;
+        if (!fs::is_regular_file(path, ec) || fs::file_size(path, ec) > 16 * 1024 * 1024) return {};
+        name = path.string();
+    }
+    return name;
+}
+
+bool sortsNewestFirst(Sort sort) {
+    return sort == Sort::Size || sort == Sort::Date || sort == Sort::Created || sort == Sort::Accessed;
+}
 
 struct Listing {
     std::string dir;
     std::vector<Entry> entries;
+    DirectoryView view;
     bool done = false;
     std::string error;
     uint64_t generation = 0;
@@ -237,6 +317,10 @@ std::vector<Entry> readFolder(const std::string& dir, std::string& error) {
         e.size = e.dir ? 0 : static_cast<uint64_t>(st.st_size);
         e.mtime = st.st_mtime;
         e.atime = st.st_atime;
+        struct statx extended{};
+        if (statx(AT_FDCWD, e.path.c_str(), AT_STATX_DONT_SYNC, STATX_BTIME, &extended) == 0 &&
+            (extended.stx_mask & STATX_BTIME)) e.created = timespec{extended.stx_btime.tv_sec, extended.stx_btime.tv_nsec};
+        if (e.dir) e.folderIcon = directoryIcon(e.path);
         e.executable = e.regular && (st.st_mode & (S_IXUSR | S_IXGRP | S_IXOTH)) && access(e.path.c_str(), X_OK) == 0;
         e.extension = extensionOf(e.name);
         e.kind = kindOf(e.name, e.dir);
@@ -254,6 +338,13 @@ void sortEntries(std::vector<Entry>& v, Sort by, bool descending, bool foldersFi
         int c = 0;
         if (by == Sort::Size) c = a.size < b.size ? -1 : a.size > b.size ? 1 : 0;
         else if (by == Sort::Date) c = (a.mtime > b.mtime) - (a.mtime < b.mtime);
+        else if (by == Sort::Created) {
+            if (a.created.has_value() != b.created.has_value()) return a.created.has_value();
+            if (a.created && b.created) {
+                c = (a.created->tv_sec > b.created->tv_sec) - (a.created->tv_sec < b.created->tv_sec);
+                if (c == 0) c = (a.created->tv_nsec > b.created->tv_nsec) - (a.created->tv_nsec < b.created->tv_nsec);
+            }
+        }
         else if (by == Sort::Accessed) c = (a.atime > b.atime) - (a.atime < b.atime);
         else if (by == Sort::Type) c = (a.kind > b.kind) - (a.kind < b.kind);
         else if (by == Sort::Extension) c = a.extension.compare(b.extension);
@@ -289,6 +380,7 @@ struct Lister : std::enable_shared_from_this<Lister> {
             Listing l;
             l.dir = dir;
             l.generation = generation;
+            l.view = directoryView(dir);
             l.entries = readFolder(dir, l.error);
             l.done = true;
             {

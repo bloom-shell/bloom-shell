@@ -205,7 +205,7 @@ void drawHeader(cairo_t* cr, int W) {
     discButton(cr, {viewX, y, h, h}, BtnView, pane().mode == ViewMode::Icons ? "widget" : pane().mode == ViewMode::Compact ? "widget-2" : "list");
     discButton(cr, {sortX, y, h, h}, BtnSort, pane().descending ? "sort-from-top-to-bottom" : "sort-from-bottom-to-top");
     discButton(cr, {styleX, y, h, h}, BtnStyle, "palette");
-    discButton(cr, {hiddenX, y, h, h}, BtnHidden, g.showHidden ? "eye" : "eye-closed", g.showHidden);
+    discButton(cr, {hiddenX, y, h, h}, BtnHidden, pane().showHidden ? "eye" : "eye-closed", pane().showHidden);
     discButton(cr, {closeX, y, h, h}, BtnClose, "close-circle", false, true);
 }
 
@@ -224,13 +224,37 @@ void dropRing(cairo_t* cr, const Rect& r, double radius, int viewIndex) {
 }
 
 // ---- the sidebar -----------------------------------------------------------------------------------------------------------------------
+std::optional<Color> folderTint(const std::string& name) {
+    if (!name.starts_with("folder-")) return std::nullopt;
+    static const std::map<std::string, unsigned> colors = {
+        {"folder-black", 0x333333}, {"folder-blue", 0x4183d7}, {"folder-brown", 0x8b6039},
+        {"folder-cyan", 0x21bbd7}, {"folder-green", 0x3bad7e}, {"folder-grey", 0xa7afb4},
+        {"folder-magenta", 0xb5006a}, {"folder-orange", 0xf89406}, {"folder-red", 0xeb0a42},
+        {"folder-violet", 0x8e44ad}, {"folder-yellow", 0xf2cb40},
+    };
+    const auto it = colors.find(name);
+    if (it == colors.end()) return std::nullopt;
+    const unsigned rgb = it->second;
+    return Color{((rgb >> 16) & 255) / 255.0, ((rgb >> 8) & 255) / 255.0, (rgb & 255) / 255.0};
+}
+
+bool drawFolderIcon(cairo_t* cr, const std::string& name, double x, double y, double size, double opacity = 1);
+
+void drawPlaceIcon(cairo_t* cr, const Place& place, const Rect& row, int size, const Color& ink) {
+    const double x = row.x + (g.compactPlaces ? 10 : 16), y = row.y + (row.h - size) / 2;
+    if (!drawFolderIcon(cr, place.folderIcon, x, y, size))
+        icon(cr, place.icon.c_str(), x, y, size, folderTint(place.folderIcon).value_or(ink));
+}
+
 void placeRow(cairo_t* cr, const Rect& r, const Place& p, int index, bool current) {
     const bool hov = hot(r, PlaceRow, index);
+    const int size = g.compactPlaces ? 18 : 22, font = g.compactPlaces ? 13 : 15;
+    const double lead = g.compactPlaces ? 38 : 50;
     const Color bg = current ? color("secondary_container") : color("surface_container"), fg = current ? color("on_secondary_container") : color("on_surface");
     if (current || hov) { src(cr, current ? bg : mix(color("on_surface"), bg, 0.08)); rrect(cr, r.x, r.y, r.w, r.h, r.h / 2); cairo_fill(cr); }
     if (g.dndActive && g.dndOk && g.dndPlace == index) dndRing(cr, r, r.h / 2);
-    icon(cr, p.icon.c_str(), r.x + 16, r.y + (r.h - 22) / 2, 22, fg);
-    text(cr, p.label, r.x + 50, r.y + (r.h - textHeight(p.label, 15, current)) / 2, 15, current, fg, 1, r.w - 62);
+    drawPlaceIcon(cr, p, r, size, fg);
+    text(cr, p.label, r.x + lead, r.y + (r.h - textHeight(p.label, font, current)) / 2, font, current, fg, 1, r.w - lead - 12);
 }
 
 std::vector<Place> g_sideRows;  // what the rows of the sidebar stand for (the index of a PlaceRow hit)
@@ -241,7 +265,7 @@ void drawSidebar(cairo_t* cr, const Rect& card) {
     g_sideRows.clear();
     hotIn(card, card, SideEmpty);  // (the blank part of the sidebar: it has a menu of its own; the rows are added after it, so they win)
     double y = card.y + 14;
-    const double x = card.x + 10, w = card.w - 20, rowH = 44, bottomEdge = card.y + card.h - 10;
+    const double x = card.x + 10, w = card.w - 20, rowH = g.compactPlaces ? 32 : 44, bottomEdge = card.y + card.h - 10;
     auto sectionTitle = [&](const std::string& title) { text(cr, title, x + 14, y + 4, 13, true, color("on_surface_variant"), 0.85); y += 28; };
     auto fixedRow = [&](const Place& p) {
         if (y + rowH > bottomEdge) return;
@@ -252,6 +276,7 @@ void drawSidebar(cairo_t* cr, const Rect& card) {
 
     // Places: the ones the user keeps (add with the menu of a folder, remove with the menu of a row, reorder with a long press), then the Trash.
     text(cr, i18n::tr("Places"), x + 14, y + 4, 13, true, color("on_surface_variant"), 0.85);
+    discButton(cr, {x + w - 30, y - 4, 28, 28}, CompactPlaces, "list", g.compactPlaces);
     y += 28;
     const int n = static_cast<int>(g.places.size());
     for (const Place& p : g.places) { Place q = p; g_sideRows.push_back(q); }  // (in order: the index of a row is the position of the place)
@@ -299,8 +324,10 @@ void drawSidebar(cairo_t* cr, const Rect& card) {
         cairo_set_line_width(cr, 1.5);
         rrect(cr, fr.x + 0.75, fr.y + 0.75, fr.w - 1.5, fr.h - 1.5, fr.h / 2 - 0.75);
         cairo_stroke(cr);
-        icon(cr, p.icon.c_str(), fr.x + 16, fr.y + (fr.h - 22) / 2, 22, color("on_surface"));
-        text(cr, p.label, fr.x + 50, fr.y + (fr.h - textHeight(p.label, 15, false)) / 2, 15, false, color("on_surface"), 1, fr.w - 62);
+        const int size = g.compactPlaces ? 18 : 22, font = g.compactPlaces ? 13 : 15;
+        const double lead = g.compactPlaces ? 38 : 50;
+        drawPlaceIcon(cr, p, fr, size, color("on_surface"));
+        text(cr, p.label, fr.x + lead, fr.y + (fr.h - textHeight(p.label, font, false)) / 2, font, false, color("on_surface"), 1, fr.w - lead - 12);
     }
 }
 
@@ -353,6 +380,16 @@ void kindGlyph(cairo_t* cr, Kind k, bool exe, double cx, double cy, double s, co
     }
     cairo_restore(cr);
 }
+struct FolderColors { Color front, back, paper, ink; };
+FolderColors folderColors(const Entry& entry, const char* face, const char* base, const char* paper, const char* ink) {
+    if (const auto tint = folderTint(entry.folderIcon)) {
+        const Color white{1, 1, 1}, black{0, 0, 0};
+        const double luminance = tint->r * 0.213 + tint->g * 0.715 + tint->b * 0.072;
+        return {*tint, mix(*tint, black, 0.68), mix(*tint, white, 0.17), luminance > 0.55 ? black : white};
+    }
+    return {color(face), mix(color(base), color(face), 0.45), color(paper), color(ink)};
+}
+
 void drawIllustrationE(cairo_t* cr, const Entry& e, double x, double y, double size, bool favorite, double opacity) {
     const double s = size / 96.0;
     cairo_push_group(cr);
@@ -362,15 +399,15 @@ void drawIllustrationE(cairo_t* cr, const Entry& e, double x, double y, double s
     if (e.dir) {
         if (favorite) { cookiePath(cr, 48, 50, 47, 12, 0.05); src(cr, color("primary"), 0.22); cairo_fill(cr); }
         // the back and the front have to stand out from the highlight of a selected cell, so the back is a lighter brown than the tile colours
-        const Color back = mix(color("primary_container"), color("primary"), 0.45), front = color("primary");
-        src(cr, back);
+        const auto palette = folderColors(e, "primary", "primary_container", "on_primary_container", "on_primary");
+        src(cr, palette.back);
         rrect(cr, 4, 16, 88, 70, 24); cairo_fill(cr);
         rrect(cr, 4, 8, 44, 30, 15); cairo_fill(cr);
-        src(cr, color("on_primary_container"), 0.9);
+        src(cr, palette.paper, 0.9);
         rrect(cr, 16, 24, 64, 12, 6); cairo_fill(cr);
-        src(cr, front);
+        src(cr, palette.front);
         rrect(cr, 4, 34, 88, 52, 24); cairo_fill(cr);
-        src(cr, color("on_primary"), 0.35);
+        src(cr, palette.ink, 0.35);
         rrect(cr, 36, 52, 24, 7, 3.5); cairo_fill(cr);
         cairo_restore(cr);
         cairo_pop_group_to_source(cr);
@@ -437,7 +474,6 @@ std::string extLabel(const Entry& e) {
     return ext;
 }
 // The folders of the styles take their back lighter than the tile colours, so they stand out from the highlight of a selected cell.
-Color lifted(const char* base, const char* accent) { return mix(color(base), color(accent), 0.45); }
 void favoriteCookie(cairo_t* cr) { cookiePath(cr, 48, 50, 47, 12, 0.05); src(cr, color("primary"), 0.22); cairo_fill(cr); }
 
 // A: the classic manila folder, and a coloured sheet with a folded corner, the extension and a glyph.
@@ -448,15 +484,16 @@ void drawManila(cairo_t* cr, const Entry& e, double x, double y, double size, bo
     cairo_translate(cr, x, y);
     cairo_scale(cr, s, s);
     if (e.dir) {
+        const auto palette = folderColors(e, "primary", "primary_container", "on_primary_container", "on_primary");
         if (favorite) favoriteCookie(cr);
-        src(cr, lifted("primary_container", "primary"));
+        src(cr, palette.back);
         rrect(cr, 6, 14, 84, 72, 12); cairo_fill(cr);
         cairo_move_to(cr, 8, 24); cairo_line_to(cr, 8, 20); cairo_curve_to(cr, 8, 12, 14, 8, 20, 8); cairo_line_to(cr, 34, 8); cairo_curve_to(cr, 38, 8, 40, 10, 42, 14); cairo_line_to(cr, 46, 22); cairo_close_path(cr); cairo_fill(cr);
-        src(cr, color("on_primary_container"), 0.9);
+        src(cr, palette.paper, 0.9);
         rrect(cr, 14, 22, 68, 18, 3); cairo_fill(cr);
-        src(cr, color("primary"));
+        src(cr, palette.front);
         rrect(cr, 6, 32, 84, 54, 12); cairo_fill(cr);
-        src(cr, color("on_primary"), 0.25);
+        src(cr, palette.ink, 0.25);
         rrect(cr, 38, 52, 20, 6, 3); cairo_fill(cr);
         cairo_restore(cr);
     } else {
@@ -483,11 +520,12 @@ void drawTonal(cairo_t* cr, const Entry& e, double x, double y, double size, boo
     cairo_translate(cr, x, y);
     cairo_scale(cr, s, s);
     if (e.dir) {
+        const auto palette = folderColors(e, "tertiary", "tertiary_container", "on_tertiary_container", "on_tertiary");
         if (favorite) favoriteCookie(cr);
-        src(cr, lifted("tertiary_container", "tertiary"));
+        src(cr, palette.back);
         rrect(cr, 6, 16, 84, 70, 16); cairo_fill(cr);
         rrect(cr, 6, 8, 38, 22, 10); cairo_fill(cr);
-        src(cr, color("tertiary"));
+        src(cr, palette.front);
         rrect(cr, 6, 34, 84, 52, 16); cairo_fill(cr);
         cairo_restore(cr);
     } else {
@@ -511,16 +549,17 @@ void drawStack(cairo_t* cr, const Entry& e, double x, double y, double size, boo
     cairo_translate(cr, x, y);
     cairo_scale(cr, s, s);
     if (e.dir) {
+        const auto palette = folderColors(e, "tertiary", "tertiary_container", "on_tertiary_container", "on_tertiary");
         if (favorite) favoriteCookie(cr);
-        src(cr, lifted("tertiary_container", "tertiary"));
+        src(cr, palette.back);
         rrect(cr, 6, 18, 84, 68, 10); cairo_fill(cr);
         cairo_move_to(cr, 6, 28); cairo_line_to(cr, 6, 14); cairo_curve_to(cr, 6, 9, 9, 8, 14, 8); cairo_line_to(cr, 32, 8); cairo_line_to(cr, 44, 20); cairo_line_to(cr, 44, 28); cairo_close_path(cr); cairo_fill(cr);
         cairo_save(cr);
         cairo_translate(cr, 48, 40); cairo_rotate(cr, -4 * M_PI / 180); cairo_translate(cr, -48, -40);
-        src(cr, color("on_tertiary_container"), 0.92);
+        src(cr, palette.paper, 0.92);
         rrect(cr, 16, 22, 64, 30, 4); cairo_fill(cr);
         cairo_restore(cr);
-        src(cr, color("tertiary"));
+        src(cr, palette.front);
         rrect(cr, 6, 38, 84, 48, 10); cairo_fill(cr);
         cairo_restore(cr);
     } else {
@@ -553,11 +592,12 @@ void drawSquircle(cairo_t* cr, const Entry& e, double x, double y, double size, 
     cairo_translate(cr, x, y);
     cairo_scale(cr, s, s);
     if (e.dir) {
+        const auto palette = folderColors(e, "secondary", "secondary_container", "on_secondary_container", "on_secondary");
         if (favorite) favoriteCookie(cr);
-        src(cr, lifted("secondary_container", "secondary"));
+        src(cr, palette.back);
         rrect(cr, 6, 14, 40, 30, 14); cairo_fill(cr);
         rrect(cr, 6, 22, 84, 64, 22); cairo_fill(cr);
-        src(cr, color("secondary"));
+        src(cr, palette.front);
         rrect(cr, 6, 40, 84, 46, 22); cairo_fill(cr);
         cairo_restore(cr);
     } else {
@@ -584,7 +624,10 @@ void drawSquircle(cairo_t* cr, const Entry& e, double x, double y, double size, 
 // The tile of the old look: an icon in a rounded square.
 void drawClassicTile(cairo_t* cr, const Entry& e, double x, double y, double size, double radius, bool favorite, double opacity) {
     const auto [bgName, fgName] = tileColors(e.kind);
-    src(cr, color(bgName), opacity);
+    const auto tint = folderTint(e.folderIcon);
+    const Color fg = tint.value_or(color(fgName));
+    const Color bg = tint ? mix(*tint, color(bgName), 0.13) : color(bgName);
+    src(cr, bg, opacity);
     rrect(cr, x, y, size, size, radius);
     cairo_fill(cr);
     if (favorite) {
@@ -592,12 +635,58 @@ void drawClassicTile(cairo_t* cr, const Entry& e, double x, double y, double siz
         rrect(cr, x, y, size, size, radius);
         cairo_clip(cr);
         shapePath(cr, "Cookie12Sided", x + size * 0.44 - size / 2, y + size * 0.56 - size / 2, size);
-        src(cr, color(fgName), 0.21 * opacity);
+        src(cr, fg, 0.21 * opacity);
         cairo_fill(cr);
         cairo_restore(cr);
     }
     const int is = static_cast<int>(size * 0.5);
-    icon(cr, iconFor(e.kind), x + (size - is) / 2.0, y + (size - is) / 2.0, is, color(fgName), opacity);
+    icon(cr, iconFor(e.kind), x + (size - is) / 2.0, y + (size - is) / 2.0, is, fg, opacity);
+}
+
+std::shared_ptr<cairo_surface_t> fileIconSurface(const std::string& path, int pixels) {
+    std::shared_ptr<cairo_surface_t> imageSurface;
+    if (path.ends_with(".svg")) {
+        if (RsvgHandle* svg = rsvg_handle_new_from_file(path.c_str(), nullptr)) {
+            auto* surface = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, pixels, pixels);
+            auto* cr = cairo_create(surface);
+            const RsvgRectangle box{0, 0, double(pixels), double(pixels)};
+            if (rsvg_handle_render_document(svg, cr, &box, nullptr))
+                imageSurface = {cairo_surface_reference(surface), cairo_surface_destroy};
+            cairo_destroy(cr);
+            cairo_surface_destroy(surface);
+            g_object_unref(svg);
+        }
+    } else if (!path.empty()) {
+        GdkPixbuf* image = gdk_pixbuf_new_from_file_at_scale(path.c_str(), pixels, pixels, TRUE, nullptr);
+        if (image) {
+            imageSurface = {surfaceFromPixbuf(image), cairo_surface_destroy};
+            g_object_unref(image);
+        }
+    }
+    return imageSurface;
+}
+
+bool drawFolderIcon(cairo_t* cr, const std::string& name, double x, double y, double size, double opacity) {
+    if (name.empty() || name.front() != '/') return false;
+    const int pixels = hidpi::bufferExtent(size, g_scale);
+    const auto key = std::pair{name, pixels};
+    static std::map<std::pair<std::string, int>, std::shared_ptr<cairo_surface_t>> cache;
+    auto it = cache.find(key);
+    if (it == cache.end()) {
+        if (cache.size() >= 128) cache.clear();
+        it = cache.emplace(key, fileIconSurface(name, pixels)).first;
+    }
+    auto* surface = it->second.get();
+    if (!surface) return false;
+    const double w = cairo_image_surface_get_width(surface), h = cairo_image_surface_get_height(surface);
+    const double scale = size / std::max(w, h);
+    cairo_save(cr);
+    cairo_translate(cr, x + (size - w * scale) / 2, y + (size - h * scale) / 2);
+    cairo_scale(cr, scale, scale);
+    cairo_set_source_surface(cr, surface, 0, 0);
+    cairo_paint_with_alpha(cr, opacity);
+    cairo_restore(cr);
+    return true;
 }
 
 void drawIllustration(cairo_t* cr, const Entry& e, double x, double y, double size, double radius, bool favorite, double opacity) {
@@ -640,7 +729,8 @@ void drawTile(cairo_t* cr, const Entry& e, double x, double y, double size, doub
             cairo_fill(cr);
             const int is = static_cast<int>(size * 0.5);
             icon(cr, iconFor(e.kind), x + (size - is) / 2.0, y + (size - is) / 2.0, is, color("on_surface_variant"), 0.35 * opacity);
-        } else drawIllustration(cr, e, x, y, size, radius, e.dir && e.favorite, opacity);  // a folder or a file: its little drawing
+        } else if (!drawFolderIcon(cr, e.folderIcon, x, y, size, opacity))
+            drawIllustration(cr, e, x, y, size, radius, e.dir && e.favorite, opacity);  // a folder or a file: its little drawing
     }
     if (th) {
         cairo_save(cr);
@@ -691,11 +781,13 @@ void drawList(cairo_t* cr, const Rect& area) {
     const double hy = area.y;
     const double sizeX = area.x + area.w - rightPad - dateW - sizeW, dateX = area.x + area.w - rightPad - dateW;
     struct Col { const char* label; Sort by; double x, w; int align; };
-    const Col cols[] = {{"Name", Sort::Name, area.x + 72, sizeX - area.x - 84, 0}, {"Size", Sort::Size, sizeX, sizeW, 2}, {"Modified", Sort::Date, dateX, dateW, 2}};
+    const Sort dateSort = pane().sort == Sort::Created || pane().sort == Sort::Accessed ? pane().sort : Sort::Date;
+    const char* dateLabel = dateSort == Sort::Created ? "Created" : dateSort == Sort::Accessed ? "Accessed" : "Modified";
+    const Col cols[] = {{"Name", Sort::Name, area.x + 72, sizeX - area.x - 84, 0}, {"Size", Sort::Size, sizeX, sizeW, 2}, {dateLabel, dateSort, dateX, dateW, 2}};
     for (int i = 0; i < 3; i++) {
         if (i > 0 && !wide) continue;
         const Col& c = cols[i];
-        const bool hov = hot({c.x - 6, hy, c.w + 12, headH}, BtnSort, 10 + i);
+        const bool hov = hot({c.x - 6, hy, c.w + 12, headH}, BtnSort, 10 + static_cast<int>(c.by));
         const bool on = pane().sort == c.by;
         const std::string label = i18n::tr(c.label);
         text(cr, label, c.x, hy + (headH - 18) / 2, 13, true, color(on ? "primary" : "on_surface_variant"), hov ? 1.0 : 0.9, c.w - (on ? 18 : 0), c.align);
@@ -729,7 +821,10 @@ void drawList(cairo_t* cr, const Rect& area) {
         text(cr, e.name, row.x + 62, row.y + (rowH - textHeight(e.name, 15, false)) / 2, 15, false, fg, e.hidden ? kHiddenInk : 1, (wide ? sizeX - 12 : row.x + row.w - 20) - (row.x + 62), 0);
         if (wide) {
             if (!e.dir) text(cr, formatSize(e.size), sizeX, row.y + (rowH - 18) / 2, 13, false, fg, e.hidden ? kHiddenInk : 0.75, sizeW, 2);
-            text(cr, formatDate(e.mtime), dateX, row.y + (rowH - 18) / 2, 13, false, fg, e.hidden ? kHiddenInk : 0.75, dateW, 2);
+            const std::string date = dateSort == Sort::Created
+                ? (e.created ? formatDate(e.created->tv_sec) : "—")
+                : formatDate(dateSort == Sort::Accessed ? e.atime : e.mtime);
+            text(cr, date, dateX, row.y + (rowH - 18) / 2, 13, false, fg, e.hidden ? kHiddenInk : 0.75, dateW, 2);
         }
     }
     cairo_restore(cr);
@@ -1108,24 +1203,7 @@ cairo_surface_t* menuAppIcon(const MenuItem& row, int size) {
             if (!path.empty()) break;
         }
     }
-    if (path.ends_with(".svg")) {
-        if (RsvgHandle* svg = rsvg_handle_new_from_file(path.c_str(), nullptr)) {
-            auto* surface = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, pixels, pixels);
-            auto* cr = cairo_create(surface);
-            const RsvgRectangle box{0, 0, double(pixels), double(pixels)};
-            if (rsvg_handle_render_document(svg, cr, &box, nullptr))
-                row.appIcon = {cairo_surface_reference(surface), cairo_surface_destroy};
-            cairo_destroy(cr);
-            cairo_surface_destroy(surface);
-            g_object_unref(svg);
-        }
-    } else if (!path.empty()) {
-        GdkPixbuf* image = gdk_pixbuf_new_from_file_at_scale(path.c_str(), pixels, pixels, TRUE, nullptr);
-        if (image) {
-            row.appIcon = {surfaceFromPixbuf(image), cairo_surface_destroy};
-            g_object_unref(image);
-        }
-    }
+    row.appIcon = fileIconSurface(path, pixels);
     return row.appIcon.get();
 }
 
@@ -1357,9 +1435,10 @@ void drawWindow(cairo_t* cr, int W, int H) {
     cairo_fill(cr);
     drawHeader(cr, W);
     const double top = kPad + 44 + 12, bottom = H - kPad;
-    g.sidebar = {kPad, top, kSideW, bottom - top};
+    const double sidebarW = g.compactPlaces ? 200 : kSideW;
+    g.sidebar = {kPad, top, sidebarW, bottom - top};
     drawSidebar(cr, g.sidebar);
-    const double x = kPad + kSideW + 12, width = W - kPad - x;
+    const double x = kPad + sidebarW + 12, width = W - kPad - x;
     if (g.split) {
         const double half = (width - 12) / 2;
         g.hitPane = 0;

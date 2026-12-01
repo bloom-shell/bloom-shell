@@ -22,6 +22,8 @@ void navigate(const std::string& path, bool record = true) {
     if (ec || !fs::is_directory(target, ec)) { g.toast = i18n::tr("That folder cannot be opened"); g.toastAt = Clock::now(); g.dirty = true; return; }
     if (record && !pane().cwd.empty() && target != pane().cwd) { pane().back.push_back(pane().cwd); pane().forward.clear(); if (pane().back.size() > 200) pane().back.erase(pane().back.begin()); }
     if (pane().cwd != target) {
+        static_cast<FolderView&>(pane()) = g.defaultView;
+        pane().directoryView = {};
         pane().space = {};
         pane().spaceAt = {};
     }
@@ -56,7 +58,7 @@ void rebuildView() {
     for (size_t i = 0; i < pane().entries.size(); i++) {
         const Entry& e = pane().entries[i];
         if (g.pickMarkdown && !e.dir && (!e.regular || !markdownFilename(e.name))) continue;
-        if (e.hidden && !g.showHidden && needle.empty()) continue;
+        if (e.hidden && !pane().showHidden && needle.empty()) continue;
         if (!needle.empty() && e.lower.find(needle) == std::string::npos) continue;
         pane().view.push_back(static_cast<int>(i));
         if (e.dir) ++pane().visibleFolders;
@@ -73,6 +75,17 @@ void sortPaneEntries() {
 }
 void applyListing(Listing& l) {
     if (l.dir != pane().cwd) return;
+    Pane& p = pane();
+    if (p.directoryView != l.view) {
+        p.directoryView = l.view;
+        static_cast<FolderView&>(p) = g.defaultView;
+        p.mode = l.view.mode.value_or(p.mode);
+        p.sort = l.view.sort.value_or(p.sort);
+        p.descending = l.view.descending.value_or(l.view.sort ? false : p.descending);
+        p.foldersFirst = l.view.foldersFirst.value_or(p.foldersFirst);
+        p.hiddenLast = l.view.hiddenLast.value_or(p.hiddenLast);
+        p.showHidden = l.view.showHidden.value_or(p.showHidden);
+    }
     pane().entries = std::move(l.entries);
     sortPaneEntries();
     pane().loading = false;
@@ -88,9 +101,9 @@ void applyListing(Listing& l) {
     if (!pane().keepScroll) { pane().scroll = 0; pane().band.reset(); }
     rebuildView();
 }
-void saveViewPrefs();
-void resort() {
-    saveViewPrefs();
+void saveViewPrefs(bool updateDefaults = false);
+void resort(bool updateDefaults = false) {
+    saveViewPrefs(updateDefaults);
     sortPaneEntries();
     rebuildView();
 }
@@ -106,20 +119,15 @@ void toggleSplit() {
         g.split = false;
     } else {
         const std::string path = pane().cwd;
-        const ViewMode mode = pane().mode;
-        const Sort sort = pane().sort;
-        const bool descending = pane().descending;
-        const bool foldersFirst = pane().foldersFirst, hiddenLast = pane().hiddenLast;
+        const FolderView view = pane();
+        const DirectoryView overrides = pane().directoryView;
         g.split = true;
         g.hitPane = 1 - g.activePane;
         pane().back.clear();
         pane().forward.clear();
-        pane().mode = mode;
-        pane().sort = sort;
-        pane().descending = descending;
-        pane().foldersFirst = foldersFirst;
-        pane().hiddenLast = hiddenLast;
         navigate(path, false);
+        static_cast<FolderView&>(pane()) = view;
+        pane().directoryView = overrides;
         g.hitPane = -1;
     }
     g.hits.clear();
@@ -137,11 +145,12 @@ void focusPane(int index) {
 
 // The way the lists are shown (view, order, the disk meter) is kept between runs, in ~/.local/share/end4pC/fil3s.txt.
 std::string viewPrefsFile() { return dataDir() + "/fil3s.txt"; }
-void saveViewPrefs() {
+void saveViewPrefs(bool updateDefaults) {
     if (g.pickMarkdown) return;
-    static const char* sorts[] = {"name", "size", "date", "type", "extension", "accessed"};
+    static const char* sorts[] = {"name", "size", "date", "type", "extension", "accessed", "created"};
     static const char* modes[] = {"icons", "details", "compact"};
-    const Pane& p = pane();
+    if (updateDefaults && pane().directoryView == DirectoryView{}) g.defaultView = pane();
+    const FolderView& p = g.defaultView;
     std::error_code ec;
     fs::create_directories(dataDir(), ec);
     const std::string tmp = viewPrefsFile() + ".tmp";
@@ -149,7 +158,7 @@ void saveViewPrefs() {
         std::ofstream f(tmp, std::ios::trunc);
         f << "view=" << modes[static_cast<int>(p.mode)] << "\nsort=" << sorts[static_cast<int>(p.sort)] << "\ndescending=" << (p.descending ? 1 : 0)
           << "\nfoldersFirst=" << (p.foldersFirst ? 1 : 0) << "\nhiddenLast=" << (p.hiddenLast ? 1 : 0) << "\ndiskPercent=" << (g.spaceAsPercent ? 1 : 0)
-          << "\nicons=" << (g.iconStyle == IconStyle::Classic ? "classic" : g.iconStyle == IconStyle::Manila ? "manila" : g.iconStyle == IconStyle::Tonal ? "tonal" : g.iconStyle == IconStyle::Stack ? "stack" : g.iconStyle == IconStyle::Squircle ? "squircle" : "expressive") << "\n";
+          << "\ncompactPlaces=" << (g.compactPlaces ? 1 : 0) << "\nicons=" << (g.iconStyle == IconStyle::Classic ? "classic" : g.iconStyle == IconStyle::Manila ? "manila" : g.iconStyle == IconStyle::Tonal ? "tonal" : g.iconStyle == IconStyle::Stack ? "stack" : g.iconStyle == IconStyle::Squircle ? "squircle" : "expressive") << "\n";
         if (!f) return;
     }
     fs::rename(tmp, viewPrefsFile(), ec);
@@ -161,14 +170,16 @@ void loadViewPrefs() {
         const size_t eq = line.find('=');
         if (eq == std::string::npos) continue;
         const std::string k = line.substr(0, eq), v = line.substr(eq + 1);
-        for (Pane& p : g.panes) {
+        {
+            FolderView& p = g.defaultView;
             if (k == "view") p.mode = v == "details" ? ViewMode::Details : v == "compact" ? ViewMode::Compact : ViewMode::Icons;
-            else if (k == "sort") p.sort = v == "size" ? Sort::Size : v == "date" ? Sort::Date : v == "type" ? Sort::Type : v == "extension" ? Sort::Extension : v == "accessed" ? Sort::Accessed : Sort::Name;
+            else if (k == "sort") p.sort = v == "size" ? Sort::Size : v == "date" ? Sort::Date : v == "type" ? Sort::Type : v == "extension" ? Sort::Extension : v == "accessed" ? Sort::Accessed : v == "created" ? Sort::Created : Sort::Name;
             else if (k == "descending") p.descending = v == "1";
             else if (k == "foldersFirst") p.foldersFirst = v != "0";
             else if (k == "hiddenLast") p.hiddenLast = v == "1";
         }
-        if (k == "diskPercent") g.spaceAsPercent = v != "0";
+        if (k == "compactPlaces") g.compactPlaces = v == "1";
+        else if (k == "diskPercent") g.spaceAsPercent = v != "0";
         else if (k == "icons") g.iconStyle = v == "classic" ? IconStyle::Classic : v == "manila" ? IconStyle::Manila : v == "tonal" ? IconStyle::Tonal : v == "stack" ? IconStyle::Stack : v == "squircle" ? IconStyle::Squircle : IconStyle::Expressive;
     }
 }
@@ -181,16 +192,16 @@ void setView(ViewMode mode) {
     pane().lastClickIndex = -1;
     pane().dragScroll = pane().lasso = false;
     g.dirty = true;
-    saveViewPrefs();
+    saveViewPrefs(true);
 }
 
 void setSort(Sort by) {
     if (pane().sort == by) pane().descending = !pane().descending;
     else {
         pane().sort = by;
-        pane().descending = by == Sort::Size || by == Sort::Date || by == Sort::Accessed;
+        pane().descending = sortsNewestFirst(by);
     }
-    resort();
+    resort(true);
 }
 
 // ---- selection -------------------------------------------------------------------------------------------------------------------------
@@ -306,11 +317,15 @@ void submitAddress() {
 }
 
 void toggleHidden() {
-    const bool show = !g.showHidden;
-    if (!g.pickMarkdown && !rememberHidden(show)) say(i18n::tr("Could not save the hidden files preference"));
-    g.showHidden = show;
+    const bool show = !pane().showHidden;
+    if (!pane().directoryView.showHidden) {
+        g.defaultView.showHidden = show;
+        if (!g.pickMarkdown && !rememberHidden(show)) say(i18n::tr("Could not save the hidden files preference"));
+        auto& other = g.panes[1 - g.activePane];
+        if (g.split && !other.directoryView.showHidden) { other.showHidden = show; other.viewDirty = true; }
+    }
+    pane().showHidden = show;
     rebuildView();
-    if (g.split) g.panes[1 - g.activePane].viewDirty = true;
 }
 
 void copyText(const std::vector<std::string>& lines) {
@@ -589,7 +604,7 @@ void openViewMenu(bool sortMenu, bool styleMenu = false) {
         const char* icons[] = {"widget", "folder", "box-minimalistic", "documents", "document-text", "stars"};
         for (int i = 0; i < static_cast<int>(std::size(labels)); ++i) choice(labels[i], icons[i], Act::SetIconStyle, i, i == static_cast<int>(g.iconStyle));
     } else if (sortMenu) {
-        const char* labels[] = {"Name", "Size", "Modified", "Type", "Extension", "Last Accessed"};
+        const char* labels[] = {"Name", "Size", "Date Modified", "Type", "Extension", "Last Accessed", "Date Created"};
         for (int i = 0; i < static_cast<int>(std::size(labels)); ++i)
             choice(labels[i], "", Act::SetSort, i, i == static_cast<int>(pane().sort));
         g.menu.push_back(separatorItem());
@@ -710,7 +725,7 @@ void buildMenu(bool onItem) {
     g.menu.push_back(std::move(folder));
     g.menu.push_back(item(i18n::tr("Select all"), "list-check", Act::SelectAll));
     g.menu.push_back(separatorItem());
-    g.menu.push_back(item(i18n::tr(g.showHidden ? "Hide hidden files" : "Show hidden files"), "eye", Act::Hidden));
+    g.menu.push_back(item(i18n::tr(pane().showHidden ? "Hide hidden files" : "Show hidden files"), "eye", Act::Hidden));
     g.menu.push_back(item(i18n::tr("Refresh"), "restart", Act::Refresh));
 }
 // The menu of a row of the sidebar (a place of the user, the Trash, a drive...), or of the blank part of it (side == -1).
@@ -764,7 +779,7 @@ void runAct(const MenuItem& m) {
         case Act::SetView: setView(static_cast<ViewMode>(m.arg)); break;
         case Act::SetIconStyle: g.iconStyle = static_cast<IconStyle>(std::clamp(m.arg, 0, 5)); saveViewPrefs(); g.dirty = true; break;
         case Act::SetSort: if (pane().sort != static_cast<Sort>(m.arg)) setSort(static_cast<Sort>(m.arg)); break;
-        case Act::SortOrder: pane().descending = m.arg != 0; resort(); break;
+        case Act::SortOrder: pane().descending = m.arg != 0; resort(true); break;
         case Act::ToggleFavorite: {
             const auto sel = selectedEntries();
             if (sel.size() == 1 && sel[0]->dir) {
@@ -782,8 +797,8 @@ void runAct(const MenuItem& m) {
             for (Pane& p : g.panes) p.viewDirty = true;
             resort();
             break;
-        case Act::FoldersFirst: pane().foldersFirst = !pane().foldersFirst; resort(); break;
-        case Act::HiddenLast: pane().hiddenLast = !pane().hiddenLast; resort(); break;
+        case Act::FoldersFirst: pane().foldersFirst = !pane().foldersFirst; resort(true); break;
+        case Act::HiddenLast: pane().hiddenLast = !pane().hiddenLast; resort(true); break;
         case Act::CopyToPane: case Act::MoveToPane: {
             if (!g.split) break;
             const std::string& to = g.panes[1 - g.activePane].cwd;
@@ -1203,6 +1218,7 @@ void onClick(uint32_t button) {
         case BtnBack: goBack(); break;
         case BtnForward: goForward(); break;
         case BtnUp: goUp(); break;
+        case CompactPlaces: g.compactPlaces = !g.compactPlaces; saveViewPrefs(); g.dirty = true; break;
         case BtnClose: g.running = false; break;
         case PickOpen: if (const auto* selected = markdownSelection()) pickMarkdownPath(selected->path); break;
         case BtnView: openViewMenu(false); break;
@@ -1640,7 +1656,7 @@ int run(int argc, char** argv) {
     jsonValue(cfg, "language", lang);
     std::string terminal;
     if (jsonValue(cfg, "terminal", terminal) && !terminal.empty()) g.terminal = std::move(terminal);
-    g.showHidden = readFile(hiddenPreferenceFile()) == "1";
+    g.defaultView.showHidden = readFile(hiddenPreferenceFile()) == "1";
     g.favorites = loadFavorites();
     g.favoritesFirst = favoritesFirstPreference();
     loadViewPrefs();
