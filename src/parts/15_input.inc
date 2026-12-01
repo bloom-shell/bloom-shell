@@ -726,11 +726,20 @@ void onKbKeymap(void* d, wl_keyboard*, uint32_t format, int32_t fd, uint32_t siz
 void onKbEnter(void* d, wl_keyboard*, uint32_t, wl_surface* surface, wl_array*) {
     auto* app = static_cast<App*>(d);
     for (DeskWidget* w : deskList(*app)) w->kbFocus = w->surface && surface == w->surface;
+    DeskWidget& text = *deskTextWidget();
+    if (text.kbFocus && textWTyping(text)) {
+        // Release exclusivity as soon as focus arrives so clicks on other windows work.
+        textWKeyboard(text, ZWLR_LAYER_SURFACE_V1_KEYBOARD_INTERACTIVITY_ON_DEMAND);
+    }
 }
 void onKbLeave(void* d, wl_keyboard*, uint32_t, wl_surface*) {
     auto* app = static_cast<App*>(d);
     app->repeatKey = 0;
-    for (DeskWidget* w : deskList(*app)) w->kbFocus = false;
+    for (DeskWidget* w : deskList(*app)) {
+        const bool hadFocus = w->kbFocus;
+        w->kbFocus = false;
+        if (hadFocus && w->open() && w->typing && w->typing(*w) && w->blur) w->blur(*app, *w);
+    }
 }
 void onKbKey(void* d, wl_keyboard*, uint32_t, uint32_t, uint32_t key, uint32_t state) {
     auto* app = static_cast<App*>(d);

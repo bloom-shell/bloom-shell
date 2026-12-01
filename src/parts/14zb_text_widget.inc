@@ -151,10 +151,20 @@ void textWPaint(App& app, DeskWidget& d, cairo_t* cr, int W, int H) {
     }
 }
 
+void textWKeyboard(DeskWidget& d, uint32_t mode) {
+    if (!d.layer) return;
+    zwlr_layer_surface_v1_set_keyboard_interactivity(d.layer, mode);
+    wl_surface_commit(d.surface);
+}
+
 void textWTap(App& app, DeskWidget& d) {
     TextW& X = static_cast<TextW&>(d);
     if (app.cfg.widgetsLocked) return;  // writing is for when the widgets are unlocked
-    X.typingOn = true;
+    if (!X.typingOn) {
+        X.typingOn = true;
+        // The click was delivered while the layer did not accept keyboard focus.
+        textWKeyboard(d, ZWLR_LAYER_SURFACE_V1_KEYBOARD_INTERACTIVITY_EXCLUSIVE);
+    }
     X.ed.layout(std::max(20.0, d.w - 2 * kTwPad));
     X.ed.moveTo(X.ed.indexAt(app.pointerX - kDeskRoom - X.ox, app.pointerY - kDeskRoom - X.oy), false);
     deskDraw(app, d);
@@ -164,6 +174,7 @@ void textWBlur(App& app, DeskWidget& d) {
     TextW& X = static_cast<TextW&>(d);
     if (!X.typingOn) return;
     X.typingOn = false;
+    textWKeyboard(d, ZWLR_LAYER_SURFACE_V1_KEYBOARD_INTERACTIVITY_NONE);
     X.ed.anc = X.ed.cur;
     deskSave(d);
     deskDraw(app, d);
@@ -193,12 +204,12 @@ void textWInit() {
     X.radius = 14;
     X.noShadow = true;
     X.lightHandle = true;
-    X.wantsKeys = true;
     X.paint = textWPaint;
     X.tap = textWTap;
     X.typing = textWTyping;
     X.key = textWKey;
     X.blur = textWBlur;
+    X.onToggle = [](App& app, bool open) { if (!open) textWBlur(app, g_textW); };
     X.saveExtra = textWSave;
     X.loadLine = textWLoad;
 }

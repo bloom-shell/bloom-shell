@@ -730,6 +730,11 @@ void deskClick(App& app, DeskWidget& d) {
         d.grabRight = d.w - d.gx;
         d.grabBottom = d.h - d.gy;
         d.busy = d.dirty = false;
+        if (d.moveMode && d.tap) {
+            // Wait for actual pointer motion before raising a draggable widget that also accepts taps.
+            d.pressed = true;
+            return;
+        }
         d.drag = true;
         if (!d.moveMode) d.moved = true;
         deskRaiseFull(app, d);
@@ -804,6 +809,7 @@ void deskSync(App& app) {
     for (DeskWidget* d : deskList(app)) {
         if (!d->open()) continue;
         if (app.cfg.widgetsLocked) {
+            if (d == deskTextWidget()) d->blur(app, *d);
             d->pressed = false;
             if (d->editing) { d->editing = false; if (!d->full) deskRequestSize(app, *d, d->w, d->h); }
         }
