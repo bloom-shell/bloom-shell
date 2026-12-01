@@ -6,6 +6,7 @@
 #include "notes_mdbar.inc"
 
 namespace notes_ui {
+#include "notes_portal.inc"
 constexpr double kGap = 12, kSearchH = 56, kTopH = 56, kCardR = 28, kFab = 64, kBtn = 36, kSaveDelayMs = 600, kChipMs = 8000;
 
 struct Grid { int cols = 2; double cw = 0, ch = 0, top = 0, viewH = 0; };
@@ -18,6 +19,7 @@ struct NotesPage final : ToolPage {
 
     NoteStore store;
     conv::Proc picker;
+    MarkdownPortal portal;
     enum class Picker { Fil3s, KDialog, Zenity };
     Picker pickerKind = Picker::Fil3s;
     TextEditor ed;
@@ -175,15 +177,27 @@ struct NotesPage final : ToolPage {
         if (!picker.start(args, false)) fail("Could not open the file dialog");
     }
     void pickMarkdown() {
-        if (picker.active() || !flush()) return;
-        pickerKind = Picker::Fil3s;
+        if (picker.active() || portal.waiting() || !flush()) return;
+        GAppInfo* app = g_app_info_get_default_for_type("inode/directory", false);
+        const char* id = app ? g_app_info_get_id(app) : nullptr;
+        const bool fil3s = id && std::strcmp(id, "end4pC-fil3s.desktop") == 0;
+        if (app) g_object_unref(app);
+        if (fil3s) {
+            pickerKind = Picker::Fil3s;
+            launchPicker();
+        } else openPortal();
+    }
+    void openPortal() {
+        if (!portal.start(i18n::tr("Open Markdown file"))) openFallbackPicker();
+    }
+    void openFallbackPicker() {
+        pickerKind = Picker::KDialog;
         launchPicker();
     }
     void finishPicker() {
         const int code = picker.exitCode();
         if (pickerKind == Picker::Fil3s && (code == 127 || code == 2 || (code == 0 && picker.output().empty()))) {
-            pickerKind = Picker::KDialog;
-            launchPicker();
+            openPortal();
             return;
         }
         if (pickerKind == Picker::KDialog && code == 127) { pickerKind = Picker::Zenity; launchPicker(); return; }
@@ -191,6 +205,9 @@ struct NotesPage final : ToolPage {
         if (picker.exitCode() != 0) return;
         std::string path = picker.output();
         if (!path.empty() && path.back() == '\n') path.pop_back();
+        addMarkdown(path);
+    }
+    void addMarkdown(const std::string& path) {
         if (path.empty() || path.find_first_of("\r\n") != std::string::npos || path.find('\0') != std::string::npos) { fail("Could not read the Markdown file"); return; }
         const auto ext = lowered(std::filesystem::path(path).extension().string());
         if (ext != ".md" && ext != ".markdown") { fail("Choose a Markdown file"); return; }
@@ -802,6 +819,10 @@ struct NotesPage final : ToolPage {
         const auto now = Clock::now();
         bool redraw = false;
         if (picker.finished()) { finishPicker(); redraw = true; }
+        std::string selected;
+        const auto result = portal.poll(selected);
+        if (result == MarkdownPortal::Result::Selected) { addMarkdown(selected); redraw = true; }
+        if (result == MarkdownPortal::Result::Unavailable) { openFallbackPicker(); redraw = true; }
         if (pendingSave && !saveBlocked && now - editedAt >= std::chrono::milliseconds(static_cast<int>(kSaveDelayMs))) {
             if (!flush()) redraw = true;
         }
@@ -815,7 +836,7 @@ struct NotesPage final : ToolPage {
         if (listEl.step() | edEl.step()) redraw = true;
         return redraw;
     }
-    bool animating() const override { return (pendingSave && !saveBlocked) || picker.active() || tipMoving || std::abs(scrollTarget - scrollPos) > 0.5 || listEl.over != 0 || edEl.busy(); }
+    bool animating() const override { return (pendingSave && !saveBlocked) || picker.active() || portal.waiting() || tipMoving || std::abs(scrollTarget - scrollPos) > 0.5 || listEl.over != 0 || edEl.busy(); }
 };
 }
 
