@@ -300,6 +300,7 @@ void attachBarScale(App& app, hidpi::SurfaceScale& s, wl_surface* surface) {
 void closeIslandCard(App& app, bool redraw = true);
 
 void destroyBar(Bar& bar) {
+    if (bar.app->dmenu.open() && bar.app->dmenu.connector == bar.connector) closeDesktopMenu(*bar.app);
     if (bar.app->ic.bar == &bar) closeIslandCard(*bar.app, false);
     for (auto& st : bar.strips) destroyStrip(st);
     for (auto& st : bar.rounds) destroyStrip(st);
@@ -413,6 +414,7 @@ void onWpConfigure(void* userData, zwlr_layer_surface_v1* layerSurface, uint32_t
     auto* bar = static_cast<Bar*>(userData);
     zwlr_layer_surface_v1_ack_configure(layerSurface, serial);
     if (width == bar->wpW && height == bar->wpH) return;
+    if (bar->app->dmenu.open() && bar->app->dmenu.connector == bar->connector) closeDesktopMenu(*bar->app);
     bar->wpW = width;
     bar->wpH = height;
     drawWallpaper(*bar, *bar->app);
@@ -652,6 +654,7 @@ void createBarShadow(Bar& bar, bool side, bool atBottom) {
 
 void applyFrame(Bar& bar) {
     App& app = *bar.app;
+    if (app.dmenu.open() && app.dmenu.connector == bar.connector) closeDesktopMenu(app);
     if (app.ic.bar == &bar) closeIslandCard(app, false);
     const int f = app.cfg.frame;
     constexpr uint32_t T = ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP, B = ZWLR_LAYER_SURFACE_V1_ANCHOR_BOTTOM,

@@ -420,6 +420,11 @@ void trayMenuClick(App& app) {
 constexpr double kDmRoom = 20, kDmCardW = 348, kDmSubW = 324, kDmGap = 8, kDmCarH = 160, kDmRowH = 56, kDmSubH = 430;
 constexpr double kDmCardH = 8 + kDmCarH + 4 + 3 * kDmRowH + 2 * 2 + 8;
 constexpr double kDmModeH = 56, kDmTogH = 48, kDmSepH = 16, kDmWSubH = 12 + 2 * (kDmTogH + 2) + kDmSepH + 10 * (kDmTogH + 2) + 10;
+void dmPlaceSubmenu(DesktopMenu& menu, double height) {
+    menu.sub.h = height;
+    menu.sub.y = std::max(menu.subTop, std::min(menu.card.y, menu.subBottom - height));
+}
+
 constexpr double kDmSubInSeconds = 0.12;  // the side panel opens in half the time of the menu (0.24)
 // The side panel grows from its own edge next to the card (not from the menu's origin, which would make it come out from under the card).
 void dmSubGroupEnd(cairo_t* cr, double rev, const DesktopMenu& D) {
@@ -695,7 +700,7 @@ void drawDesktopMenu(App& app) {
             pango_layout_set_text(layout, "Color mode", -1);
             int lw = 0, lh = 0;
             pango_layout_get_pixel_size(layout, &lw, &lh);
-            D.sub.h = std::min(kDmWSubH, 14 + 3 * (lh + 8) + kDmModeH + 6 + 6 + 2 * 36 + 6 + rows * 36 + 6 + 2 * (kDmTogH + 2) + 12);
+            dmPlaceSubmenu(D, std::min(kDmWSubH, 14 + 3 * (lh + 8) + kDmModeH + 6 + 6 + 2 * 36 + 6 + rows * 36 + 6 + 2 * (kDmTogH + 2) + 12));
         }
         const Rect S = D.sub;
         roundedRect(cr, S.x, S.y, S.w, S.h, 26);
@@ -968,6 +973,20 @@ const zwlr_layer_surface_v1_listener kDmenuListener = {onDmenuConfigure, onDmenu
 
 void openDesktopMenu(App& app, Bar* bar) {
     if (!bar || !app.layerShell) return;
+    double left = app.cfg.frame, top = app.cfg.frame;
+    double right = bar->wpW - left, bottom = bar->wpH - top;
+    if (bar->surface) {
+        const int gap = app.cfg.barStyle == "float" || app.cfg.barStyle == "island" ? kBarGap : 0;
+        const int span = std::max(barSpan(app), barThickness(app) + gap + static_cast<int>(bar->extra));
+        if (sideBar(app)) {
+            if (barAtEnd(app)) right -= span;
+            else left += span;
+        } else {
+            if (barAtEnd(app)) bottom -= span;
+            else top += span;
+        }
+    }
+    if (right <= left || bottom <= top) return;
     closeControlCenter(app); closePowerMenu(app); closeSelector(app); closeLauncher(app); closeNotifPanel(app); closeMediaPanel(app); closeClockPanel(app); closeTrayMenu(app); closeAudioMenu(app); closeBtMenu(app);
     closeDesktopMenu(app);
     DesktopMenu& D = app.dmenu;
@@ -989,24 +1008,40 @@ void openDesktopMenu(App& app, Bar* bar) {
     D.anim.overshoot = 1.05;
     D.anim.inSeconds = 0.24;
     popStart(D.anim);
-    const double sw = bar->wpW, sh = bar->wpH;
-    const double cx = std::clamp(app.pointerX - kDmCardW / 2, 8.0, std::max(8.0, sw - kDmCardW - 8));
-    const double reach = std::max({kDmCardH, kDmSubH + 40, kDmWSubH + 8});  // (the submenus can be taller than the card: the whole thing must fit, so it moves up)
-    const double cy = std::clamp(app.pointerY - kDmCardH / 2, 8.0, std::max(8.0, sh - reach - 8));
-    D.subLeft = cx + kDmCardW + kDmGap + kDmSubW + 8 > sw;
-    D.surfW = static_cast<int>(2 * kDmRoom + 2 * (kDmSubW + kDmGap) + kDmCardW);
-    D.surfH = static_cast<int>(2 * kDmRoom + std::max({kDmCardH, kDmSubH + 40, kDmWSubH + 8}));
-    const double ox = kDmRoom + kDmSubW + kDmGap;
-    D.card = {ox, kDmRoom, kDmCardW, kDmCardH};
-    D.sub = {D.subLeft ? ox - kDmGap - kDmSubW : ox + kDmCardW + kDmGap, kDmRoom, kDmSubW, kDmSubH};
-    D.ox = std::clamp(app.pointerX - cx + ox, D.card.x, D.card.x + kDmCardW);
-    D.oy = std::clamp(app.pointerY - cy + kDmRoom, D.card.y, D.card.y + kDmCardH);
+    constexpr double edge = 8;
+    const double xMin = left + edge, xMax = right - edge;
+    const double yMin = top + edge, yMax = bottom - edge;
+    const double maxCardX = std::max(xMin, xMax - kDmCardW);
+    double cx = std::round(std::clamp(app.pointerX - kDmCardW / 2, xMin, maxCardX));
+    const double cy = std::round(std::clamp(app.pointerY - kDmCardH / 2, yMin, std::max(yMin, yMax - kDmCardH)));
+    const double subSpan = kDmGap + kDmSubW;
+    const double lastRight = maxCardX - subSpan, firstLeft = xMin + subSpan;
+    if (cx > lastRight && cx < firstLeft && lastRight >= xMin)
+        cx = cx - lastRight <= firstLeft - cx ? lastRight : firstLeft;
+    D.subLeft = cx > lastRight && cx - xMin >= maxCardX - cx;
+    const double sx = D.subLeft ? cx - subSpan : cx + kDmCardW + kDmGap;
+    // Keep the entire layer within the usable area, including animation padding and blur.
+    const double subTop = std::max(yMin, std::min(cy, yMax - kDmWSubH));
+    const double surfaceLeft = std::max(left, std::min(cx, sx) - kDmRoom);
+    const double surfaceTop = std::max(top, subTop - kDmRoom);
+    const double surfaceRight = std::min(right, std::max(cx + kDmCardW, sx + kDmSubW) + kDmRoom);
+    const double surfaceBottom = std::min(bottom, std::max(cy + kDmCardH, subTop + kDmWSubH) + kDmRoom);
+    D.surfW = static_cast<int>(surfaceRight - surfaceLeft);
+    D.surfH = static_cast<int>(surfaceBottom - surfaceTop);
+    D.card = {cx - surfaceLeft, cy - surfaceTop, kDmCardW, kDmCardH};
+    D.sub.x = sx - surfaceLeft;
+    D.sub.w = kDmSubW;
+    D.subTop = yMin - surfaceTop;
+    D.subBottom = yMax - surfaceTop;
+    dmPlaceSubmenu(D, kDmSubH);
+    D.ox = std::clamp(app.pointerX - surfaceLeft, D.card.x, D.card.x + kDmCardW);
+    D.oy = std::clamp(app.pointerY - surfaceTop, D.card.y, D.card.y + kDmCardH);
     D.surface = wl_compositor_create_surface(app.compositor);
     attachScale(app, D.scale, D.surface, [&app] { drawDesktopMenu(app); });
     D.layer = zwlr_layer_shell_v1_get_layer_surface(app.layerShell, D.surface, bar->output, ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY, "end4pC-desktop-menu");
     constexpr uint32_t kT = ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP, kL = ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT;
     zwlr_layer_surface_v1_set_anchor(D.layer, kT | kL);
-    zwlr_layer_surface_v1_set_margin(D.layer, static_cast<int>(cy - kDmRoom), 0, 0, static_cast<int>(cx - ox));
+    zwlr_layer_surface_v1_set_margin(D.layer, static_cast<int>(surfaceTop), 0, 0, static_cast<int>(surfaceLeft));
     zwlr_layer_surface_v1_set_size(D.layer, D.surfW, D.surfH);
     zwlr_layer_surface_v1_set_exclusive_zone(D.layer, -1);
     zwlr_layer_surface_v1_set_keyboard_interactivity(D.layer, ZWLR_LAYER_SURFACE_V1_KEYBOARD_INTERACTIVITY_ON_DEMAND);
@@ -1028,7 +1063,7 @@ void dmenuMotion(App& app) {
     const bool subOpen = row == 0 || row == 1 || (D.subOpen && (overSub || (row < 0 && hovered < 0 && D.hoverRow == D.subKind && !D.card.contains(x, y))));
     if (hovered == D.hovered && row == D.hoverRow && sub == D.hoverSub && subOpen == D.subOpen && kind == D.subKind) return;
     D.hovered = hovered; D.hoverRow = row; D.hoverSub = sub; D.subOpen = subOpen;
-    if (kind != D.subKind) { D.subKind = kind; D.sub.h = kind == 0 ? kDmSubH : kDmWSubH; D.hoverSub = sub = -1; }
+    if (kind != D.subKind) { D.subKind = kind; dmPlaceSubmenu(D, kind == 0 ? kDmSubH : kDmWSubH); D.hoverSub = sub = -1; }
     D.animating = true;
     drawDesktopMenu(app);
     updateCursor(app);
@@ -1098,7 +1133,7 @@ void dmenuClick(App& app) {
     if (D.hoverRow == 0 || D.hoverRow == 1) {
         const bool same = D.subOpen && D.subKind == D.hoverRow;
         D.subKind = D.hoverRow;
-        D.sub.h = D.subKind == 0 ? kDmSubH : kDmWSubH;
+        dmPlaceSubmenu(D, D.subKind == 0 ? kDmSubH : kDmWSubH);
         D.subOpen = !same;
         drawDesktopMenu(app);
         return;
