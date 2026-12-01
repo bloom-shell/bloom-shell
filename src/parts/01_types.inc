@@ -113,9 +113,12 @@ struct Bar {
     std::vector<GroupSpan> groups;  // the cells behind the widgets (cfg.groupStyle)
     std::vector<bool> vizMirror;
     std::shared_ptr<WpJob> wpJob;
+#ifdef END4PC_HAVE_WALLPAPER_EGL
+    std::unique_ptr<wallpaper::EglTransition> wpTransition;
+#endif
     cairo_surface_t* animFrom = nullptr;
     cairo_surface_t* animTo = nullptr;
-    std::chrono::steady_clock::time_point animStart;
+    std::chrono::steady_clock::time_point animStart, animNext;
     std::string animKind;
     int animMs = 700;
     int frameApplied = -1;
@@ -401,6 +404,7 @@ struct Config {
     std::string wallpaperTransition = "fade";
     std::string selectorFolders = "sidebar";  // where the wallpaper selector shows the folders: sidebar, or tiles of the grid (first / last)
     int wallpaperTransitionMs = 700;
+    int wallpaperGpuTransitions = 0;
     int perMonitorWallpapers = 0;
     std::string wallpaperPrimaryMonitor;
     int wallpaperAuto = 0;
@@ -1778,6 +1782,9 @@ struct App {
     wp_viewporter* viewporter = nullptr;                 // these two: sharp drawing at fractional scales (src/hidpi.h)
     wp_fractional_scale_manager_v1* fscaleMgr = nullptr;
     bool scaleChanged = false;                           // a bar surface was given a new scale: the main loop redraws them
+#ifdef END4PC_HAVE_WALLPAPER_EGL
+    std::unique_ptr<wallpaper::EglRenderer> wallpaperEgl;
+#endif
     bool wallpaperScaleChanged = false;                  // the same for a wallpaper surface
     wl_seat* seat = nullptr;
     wl_pointer* pointer = nullptr;

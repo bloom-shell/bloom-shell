@@ -92,6 +92,9 @@
 #include "notify_dbus.h"
 #include "polkit_dbus.h"
 #include "tray_dbus.h"
+#ifdef END4PC_HAVE_WALLPAPER_EGL
+#include "wallpaper_egl.h"
+#endif
 
 static cairo_t* mkcr(cairo_surface_t* s) {
     static cairo_font_options_t* fo = nullptr;
@@ -718,7 +721,7 @@ int main(int argc, char** argv) {
         if (app.brightDirty && app.brightFd < 0) wakeIn(app.brightSetAt);
         if (app.cwpA.active) timeoutMs = timeoutMs < 0 ? 16 : std::min(timeoutMs, 16);
         for (const auto& b : app.bars)
-            if (b->animTo) timeoutMs = timeoutMs < 0 ? 16 : std::min(timeoutMs, 16);
+            if (b->animTo) wakeIn(std::min(b->animNext, b->animStart + std::chrono::milliseconds(b->animMs)));
         for (const auto& n : app.notifs)
             if (n.popup && !n.sticky && !n.leaving) wakeIn(n.hideAt);
         if (app.np.open() && notifPopupAnimating(app, before)) timeoutMs = timeoutMs < 0 ? 16 : std::min(timeoutMs, 16);
@@ -1092,6 +1095,9 @@ int main(int argc, char** argv) {
     if (wmFd >= 0) close(wmFd);
     for (auto& bar : app.bars) destroyBar(*bar);
     app.bars.clear();
+#ifdef END4PC_HAVE_WALLPAPER_EGL
+    app.wallpaperEgl.reset();
+#endif
     wl_display_disconnect(app.display);
     return 0;
 }

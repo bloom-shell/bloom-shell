@@ -608,6 +608,9 @@ std::vector<Page> makePages() {
         {Choice, "wallpaperTransition", "Wallpaper transition", "How a new wallpaper replaces the old one.",
          {{"none", "None"}, {"fade", "Fade"}, {"wipe", "Wipe"}, {"circle", "Circle"}, {"slide", "Slide"}, {"blinds", "Blinds"}, {"diamond", "Diamond"}, {"split", "Split"}, {"random", "Random"}}},
         {Slider, "wallpaperTransitionMs", "Transition length", "How long the transition lasts.", {}, 100, 1500, 50, "ms"},
+#ifdef END4PC_HAVE_WALLPAPER_EGL
+        {Toggle, "wallpaperGpuTransitions", "GPU-accelerated wallpaper transitions", "Render wallpaper animations on the GPU when supported."},
+#endif
         {Text, "wallpaperDir", "Wallpaper folder", "Where the wallpaper selector looks for images."},
         {Text, "videoDir", "Video wallpaper folder", "Where the wallpaper selector looks for video wallpapers. They play with mpvpaper."},
         {Toggle, "videoPauseFullscreen", "Pause the video under fullscreen windows", "The video wallpaper stops while a window covers the screen, so it does not use the GPU for nothing."},
@@ -867,6 +870,7 @@ void loadConfig() {
     if (const std::string zoom = ipc("magnifier get"); !zoom.empty() && std::isdigit(static_cast<unsigned char>(zoom[0]))) g.val["magnifier"] = zoom.substr(0, 3);
     g.val.insert({"mediaAlways", "0"});
     g.val.insert({"mediaHorizontalStyle", "classic"});
+    g.val.insert({"wallpaperGpuTransitions", "0"});
     g.val.insert({"mediaPopupPosition", "center"});
     g.val.insert({"mediaClickPopupPosition", "widget"});
     g.val.insert({"notificationPanelPosition", "widget"});

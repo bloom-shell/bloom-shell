@@ -42,11 +42,24 @@ foreach xml : [xdg_xml, layer_xml, cursor_xml, tablet_xml, lock_xml, idle_xml, b
     command: [scanner, 'private-code', '@INPUT@', '@OUTPUT@'])
 endforeach
 
-executable('end4pC', 'src/main.cpp', 'src/notify_dbus.c', 'src/tray_dbus.c', 'src/polkit_dbus.c', generated,
-  dependencies: [wayland_client, pangocairo, pangoft2, fontconfig, gdkpixbuf, rsvg, xkb, sdbus, threads],
+wallpaper_egl_deps = [dependency('egl', version: '>=1.5', required: false), dependency('glesv2', required: false),
+                      dependency('wayland-egl', required: false)]
+wallpaper_egl_sources = []
+wallpaper_egl_args = []
+if wallpaper_egl_deps[0].found() and wallpaper_egl_deps[1].found() and wallpaper_egl_deps[2].found()
+  wallpaper_egl_sources = files('src/wallpaper_egl.cpp')
+  wallpaper_egl_args = ['-DEND4PC_HAVE_WALLPAPER_EGL']
+else
+  wallpaper_egl_deps = []
+endif
+
+executable('end4pC', 'src/main.cpp', 'src/notify_dbus.c', 'src/tray_dbus.c', 'src/polkit_dbus.c', generated, wallpaper_egl_sources,
+  cpp_args: wallpaper_egl_args,
+  dependencies: [wayland_client, pangocairo, pangoft2, fontconfig, gdkpixbuf, rsvg, xkb, sdbus, threads] + wallpaper_egl_deps,
   install: false)
 
 executable('end4pC-settings', 'src/settings.cpp', generated,
+  cpp_args: wallpaper_egl_args,
   dependencies: [wayland_client, pangocairo, pangoft2, fontconfig, gdkpixbuf, rsvg, xkb],
   install: false)
 

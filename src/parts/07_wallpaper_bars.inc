@@ -129,6 +129,9 @@ void paintWallpaperFrame(Bar& bar, App& app, cairo_surface_t* from, cairo_surfac
 
 void cancelWallpaperAnim(Bar& bar) {
     bar.wpJob.reset();
+#ifdef END4PC_HAVE_WALLPAPER_EGL
+    bar.wpTransition.reset();
+#endif
     if (bar.animFrom) { cairo_surface_destroy(bar.animFrom); bar.animFrom = nullptr; }
     if (bar.animTo) { cairo_surface_destroy(bar.animTo); bar.animTo = nullptr; }
 }
@@ -151,7 +154,15 @@ void collectWallpaperJobs(App& app) {
         job->from = job->to = nullptr;
         bar.animKind = job->kind;
         bar.animMs = job->ms;
-        bar.animStart = std::chrono::steady_clock::now();
+#ifdef END4PC_HAVE_WALLPAPER_EGL
+        if (app.cfg.wallpaperGpuTransitions && !app.cwpA.active && std::cmp_equal(bar.wpW, job->w) &&
+            std::cmp_equal(bar.wpH, job->h) && bar.wpScale.factor() == job->scale) {
+            if (!app.wallpaperEgl) app.wallpaperEgl = std::make_unique<wallpaper::EglRenderer>(app.display);
+            bar.wpTransition = app.wallpaperEgl->begin(bar.wpSurface, bar.animFrom, bar.animTo, bar.animKind, job->w, job->h);
+            if (bar.wpTransition && bar.wpScale.viewport) wp_viewport_set_destination(bar.wpScale.viewport, job->w, job->h);
+        }
+#endif
+        bar.animStart = bar.animNext = std::chrono::steady_clock::now();
     }
 }
 
@@ -159,12 +170,25 @@ bool stepWallpaperAnim(App& app, Bar& bar, std::chrono::steady_clock::time_point
     if (!bar.animTo || !bar.animFrom) return false;
     const double t = std::chrono::duration<double, std::milli>(now - bar.animStart).count() / bar.animMs;
     if (t >= 1.0) {
+#ifdef END4PC_HAVE_WALLPAPER_EGL
+        bar.wpTransition.reset();
+#endif
         paintWallpaperFrame(bar, app, bar.animFrom, bar.animTo, bar.animKind, 1.0);
         cancelWallpaperAnim(bar);
         malloc_trim(0);
         return false;
     }
-    paintWallpaperFrame(bar, app, bar.animFrom, bar.animTo, bar.animKind, easeInOutCubic(std::max(0.0, t)));
+    // Wayland can wake the loop between animation frames.
+    if (now < bar.animNext) return true;
+    bar.animNext = now + std::chrono::microseconds(16667);
+    const double progress = easeInOutCubic(std::max(0.0, t));
+#ifdef END4PC_HAVE_WALLPAPER_EGL
+    if (bar.wpTransition) {
+        if (bar.wpTransition->paint(static_cast<float>(progress))) return true;
+        bar.wpTransition.reset();
+    }
+#endif
+    paintWallpaperFrame(bar, app, bar.animFrom, bar.animTo, bar.animKind, progress);
     return true;
 }
 
@@ -281,6 +305,7 @@ void destroyBar(Bar& bar) {
     for (auto& st : bar.rounds) destroyStrip(st);
     for (auto& st : bar.corners) destroyStrip(st);
     if (bar.app->hoverBar == &bar) bar.app->hoverBar = nullptr;
+    cancelWallpaperAnim(bar);
     if (bar.wpLayer) zwlr_layer_surface_v1_destroy(bar.wpLayer);
     hidpi::detach(bar.wpScale);
     if (bar.wpSurface) wl_surface_destroy(bar.wpSurface);
@@ -782,6 +807,12 @@ bool cwpStep(App& app, std::chrono::steady_clock::time_point now) {
 
 void placeNotifSurface(App& app);
 void applyConfig(App& app) {
+#ifdef END4PC_HAVE_WALLPAPER_EGL
+    if (!app.cfg.wallpaperGpuTransitions && app.wallpaperEgl) {
+        for (auto& bar : app.bars) bar->wpTransition.reset();
+        app.wallpaperEgl.reset();
+    }
+#endif
     videoPauseSync(app, true);  // (the pause settings may have changed)
     applyCorners(app);
     app.dtp.dirty = true;
