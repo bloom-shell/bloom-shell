@@ -5,7 +5,7 @@ inline double clkCardH(const ClockPanel& P) { return P.cardH > 0 ? P.cardH : kCl
 constexpr int kClkSurfW = static_cast<int>(kClkW + 2 * kClkRoom), kClkSurfH = static_cast<int>(kClkH + 2 * kClkRoom);
 constexpr int kClkMaxZones = 4, kClkMaxResults = 5;
 
-enum ClkId { ClkTab = 1, ClkPrev = 10, ClkNext = 11, ClkToday = 12, ClkTimerGo = 20, ClkTimerReset = 21, ClkFab = 40, ClkBack = 41, ClkProfile = 45, ClkWxReload = 48, ClkTasks = 49, ClkCodexResets = 480, ClkStyle = 400, ClkDivSlider = 440, ClkLayout = 300, ClkLayoutRemove = 320, ClkLayoutPick = 340, ClkRemove = 50, ClkRow = 60, ClkZone = 200, ClkPreset = 30, ClkDay = 100 };
+enum ClkId { ClkTab = 1, ClkPrev = 10, ClkNext = 11, ClkToday = 12, ClkTimerGo = 20, ClkTimerReset = 21, ClkFab = 40, ClkBack = 41, ClkProfile = 45, ClkWxReload = 48, ClkTasks = 49, ClkCodexResets = 480, ClkCodexRefresh = 481, ClkStyle = 400, ClkDivSlider = 440, ClkLayout = 300, ClkLayoutRemove = 320, ClkLayoutPick = 340, ClkRemove = 50, ClkRow = 60, ClkZone = 200, ClkPreset = 30, ClkDay = 100 };
 constexpr int kClkPresets[4] = {15, 25, 45, 60};
 
 std::tm clkLocalTm(time_t t = std::time(nullptr)) {
@@ -715,8 +715,16 @@ void clkCodexSummary(ClkCtx& X, double x, double y) {
     roundedRect(cr, x, y, w, clkCodexHeroHeight(X.app, X.P), 24);
     setSource(cr, X.app.color("primary_container"));
     cairo_fill(cr);
-    X.literal(std::string("Codex · ") + i18n::tr("Account limit"), 14, true, x + 20, y + 26, ink);
-    drawIcon(cr, "openai", x + w - 44, y + 14, 24, ink, false);
+    const bool pending = X.app.codexRefresh == App::CodexRefresh::Pending;
+    const char* status = pending ? "Refreshing…" :
+        X.app.codexRefresh == App::CodexRefresh::Failed ? "Refresh failed" : "Account limit";
+    X.literal(std::string("Codex · ") + i18n::tr(status), 14, true, x + 20, y + 26, ink, 1, w - 80);
+    const double bx = x + w - 50, by = y + 9;
+    if (!pending) X.hit(ClkCodexRefresh, bx, by, 34, 34);
+    roundedRect(cr, bx, by, 34, 34, 17);
+    setSource(cr, ink, !pending && X.hot(ClkCodexRefresh) ? 0.26 : 0.14);
+    cairo_fill(cr);
+    drawIcon(cr, "refresh", bx + 7, by + 7, 20, pending ? mixColor(ink, X.app.color("primary_container"), 0.55) : ink, false);
 
     const char* mode = X.app.cfg.aiCodexPercent == "available" ? "left" : "used";
     auto window = [&](const App::BarAi& usage, const char* label, double left) {
@@ -762,7 +770,7 @@ void clkCodexSummary(ClkCtx& X, double x, double y) {
             drawIcon(cr, X.P.codexResetsExpanded ? "alt-arrow-up" : "alt-arrow-down",
                      x + w - 38, footer + 14, 18, ink, false);
         }
-        drawIcon(cr, "refresh", x + 20, footer + 14, 16, ink, false);
+        drawIcon(cr, "ticket", x + 20, footer + 14, 16, ink, false);
         X.literal(std::to_string(count) + " " + label, 13, true, x + 44, footer + 22, ink);
         if (count > 0 && X.P.codexResetsExpanded) {
             const auto& expiries = X.app.codexResetExpiries;
@@ -1923,6 +1931,10 @@ void clockPanelClick(App& app) {
     else if (id == ClkToday) { const std::tm n = clkLocalTm(); P.year = n.tm_year + 1900; P.month = n.tm_mon; }
     else if (id == ClkFab) { P.adding = true; P.query.clear(); P.pick = 0; }
     else if (id == ClkBack) P.adding = false;
+    else if (id == ClkCodexRefresh && app.codexRefresh != App::CodexRefresh::Pending) {
+        app.codexRefresh = App::CodexRefresh::Pending;
+        g_codexRefreshRequested = true;
+    }
     else if (id == ClkCodexResets) { P.codexResetsExpanded = !P.codexResetsExpanded; P.codexResetScroll = 0; }
     else if (id >= ClkRemove && id < ClkRemove + kClkMaxZones) {
         std::vector<std::string> zones = clkZones(app.cfg);

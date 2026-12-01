@@ -3,9 +3,8 @@
 
 claude: tokens used in the current 5 hour window (from ~/.claude), and how many sessions are open now.
 codex:  the account limits Codex itself reported last (from ~/.codex), already as a fraction.
-Arguments: "claude", "codex" (default: both). Nothing is sent anywhere, except with --reset-credits
-(the "Codex resets" switch in Settings, off by default): that also asks the signed-in Codex app server,
-over the network and with your own login, for the reset balance.
+Arguments: "claude", "codex" (default: both). --refresh-codex reads current usage
+from the signed-in Codex account. --reset-credits includes the reset balance.
 """
 import glob
 import json
@@ -100,6 +99,10 @@ def codex():
             continue
     if latest is None:
         return {"available": False}
+    try:
+        observed = datetime.fromisoformat(latest[0].replace("Z", "+00:00")).timestamp()
+    except (ValueError, AttributeError, OverflowError):
+        observed = 0
     primary = latest[1]["primary"]
     secondary = latest[1].get("secondary") or {}
     now = time.time()
@@ -107,12 +110,12 @@ def codex():
     def pct(window):  # A window that has already reset stays empty until Codex reports again
         reset = window.get("resets_at") or 0
         return 0 if reset and reset < now else (window.get("used_percent") or 0) / 100
-    return {"available": True, "percentage": pct(primary), "resetsAt": primary.get("resets_at") or 0,
+    return {"available": True, "observedAt": observed, "percentage": pct(primary), "resetsAt": primary.get("resets_at") or 0,
             "weeklyAvailable": isinstance(secondary.get("used_percent"), (int, float)),
             "weeklyPercentage": pct(secondary), "weeklyResetsAt": secondary.get("resets_at") or 0}
 
 
-def codex_reset_balance():
+def codex_account_limits():
     # Use the CLI's read-only account method. Never open or export its credentials.
     try:
         with subprocess.Popen(
@@ -155,26 +158,7 @@ def codex_reset_balance():
                     return None
                 send({"method": "initialized"})
                 send({"id": 2, "method": "account/rateLimits/read"})
-                result = response(2)
-                summary = result.get("rateLimitResetCredits") if isinstance(result, dict) else None
-                count = summary.get("availableCount") if isinstance(summary, dict) else None
-                if type(count) is not int or not 0 <= count <= 2**31 - 1:
-                    return None
-                expiries = []
-                credits = summary.get("credits")
-                if isinstance(credits, list):
-                    for credit in credits:
-                        if not isinstance(credit, dict) or credit.get("status") != "available":
-                            continue
-                        expiry = credit.get("expiresAt", -1)
-                        if expiry is None:
-                            expiries.append(0)
-                        elif type(expiry) is int and 0 < expiry <= 253402300799:
-                            expiries.append(expiry)
-                        else:
-                            expiries.append(-1)
-                    expiries.sort(key=lambda expiry: (expiry <= 0, expiry))
-                return count, expiries[:count]
+                return response(2)
             finally:
                 server.terminate()
                 try:
@@ -185,9 +169,58 @@ def codex_reset_balance():
         return None
 
 
+def codex_live_usage(result):
+    if not isinstance(result, dict):
+        return None
+    buckets = result.get("rateLimitsByLimitId") or {}
+    limits = buckets.get("codex") or result.get("rateLimits")
+    if not isinstance(limits, dict) or limits.get("limitId") not in (None, "codex"):
+        return None
+
+    def read_window(window):
+        if not isinstance(window, dict) or type(window.get("usedPercent")) is not int:
+            return None
+        reset = window.get("resetsAt")
+        reset = reset if type(reset) is int and reset > 0 else 0
+        return min(100, max(0, window["usedPercent"])) / 100, reset
+
+    primary = read_window(limits.get("primary"))
+    weekly = read_window(limits.get("secondary"))
+    if primary is None and weekly is None:
+        return None
+    percentage, reset = primary or (0, 0)
+    weekly_percentage, weekly_reset = weekly or (0, 0)
+    return {"available": primary is not None, "observedAt": time.time(), "live": True,
+            "percentage": percentage, "resetsAt": reset, "weeklyAvailable": weekly is not None,
+            "weeklyPercentage": weekly_percentage, "weeklyResetsAt": weekly_reset}
+
+
+def codex_reset_balance(result):
+    summary = result.get("rateLimitResetCredits") if isinstance(result, dict) else None
+    count = summary.get("availableCount") if isinstance(summary, dict) else None
+    if type(count) is not int or not 0 <= count <= 2**31 - 1:
+        return None
+    expiries = []
+    credits = summary.get("credits")
+    if isinstance(credits, list):
+        for credit in credits:
+            if not isinstance(credit, dict) or credit.get("status") != "available":
+                continue
+            expiry = credit.get("expiresAt", -1)
+            if expiry is None:
+                expiries.append(0)
+            elif type(expiry) is int and 0 < expiry <= 253402300799:
+                expiries.append(expiry)
+            else:
+                expiries.append(-1)
+        expiries.sort(key=lambda expiry: (expiry <= 0, expiry))
+    return count, expiries[:count]
+
+
 if __name__ == "__main__":
     reset_credits = "--reset-credits" in sys.argv[1:]
-    want = [arg for arg in sys.argv[1:] if arg != "--reset-credits"] or ["claude", "codex"]
+    refresh_codex = "--refresh-codex" in sys.argv[1:]
+    want = [arg for arg in sys.argv[1:] if arg in ("claude", "codex")] or ["claude", "codex"]
     out = {}
     for name, fn in (("claude", claude), ("codex", codex)):
         if name in want:
@@ -195,7 +228,10 @@ if __name__ == "__main__":
                 out[name] = fn()  # One failing provider must not stop the others
             except Exception:
                 out[name] = {"available": False}
-    if reset_credits and "codex" in out:
-        balance = codex_reset_balance()
-        out["codex"]["availableResets"], out["codex"]["resetExpiries"] = balance if balance is not None else (None, [])
+    if (refresh_codex or reset_credits) and "codex" in out:
+        account = codex_account_limits()
+        if refresh_codex and (live := codex_live_usage(account)) is not None:
+            out["codex"] = live
+        if reset_credits and (balance := codex_reset_balance(account)) is not None:
+            out["codex"]["availableResets"], out["codex"]["resetExpiries"] = balance
     print(json.dumps(out, separators=(",", ":")))

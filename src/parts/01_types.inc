@@ -1835,6 +1835,8 @@ struct App {
     double islandMusicT = 0;
     std::chrono::steady_clock::time_point islandLast{};
     struct BarWeather { bool ok = false; int temp = 0, code = 0; bool day = true; } barWeather;
+    enum class CodexRefresh { Idle, Pending, Failed } codexRefresh = CodexRefresh::Idle;
+    double codexLiveAt = 0;
     int codexAvailableResets = -1;  // no account balance reported
     std::vector<long long> codexResetExpiries;  // 0 means no expiry, -1 means unknown
     struct BarAi { bool seen = false; double pct = 0; int sessions = 0; long long resetsAt = 0; } barAi[2], codexWeekly;
