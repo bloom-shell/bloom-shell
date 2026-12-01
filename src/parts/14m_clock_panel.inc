@@ -682,16 +682,12 @@ int clkAiKindOfTab(const App& app, int tab) {
 }
 int clkAiKind(const App& app, const ClockPanel& P) { return clkAiKindOfTab(app, P.tab); }
 
-bool clkCodexWarning(const App::BarAi& usage) { return usage.seen && usage.pct >= 0.7; }
+constexpr double kCodexFooterTop = 146, kClaudeHeroH = 156;
 constexpr int kCodexResetVisibleRows = 5;
 constexpr double kCodexResetRowH = 27;
 
-double clkCodexFooterTop(const App& app) {
-    return clkCodexWarning(app.barAi[1]) || clkCodexWarning(app.codexWeekly) ? 173 : 146;
-}
-
 double clkCodexHeroHeight(const App& app, const ClockPanel& panel) {
-    const double footer = clkCodexFooterTop(app);
+    const double footer = kCodexFooterTop;
     if (app.codexAvailableResets < 0) return footer;
     if (!panel.codexResetsExpanded || app.codexAvailableResets == 0) return footer + 46;
     const int rows = std::clamp(static_cast<int>(app.codexResetExpiries.size()), 1, kCodexResetVisibleRows);
@@ -745,16 +741,13 @@ void clkCodexSummary(ClkCtx& X, double x, double y) {
             cairo_stroke(cr);
         }
         const long long reset = usage.resetsAt - static_cast<long long>(std::time(nullptr));
-        const bool warning = clkCodexWarning(usage);
-        if (warning)
-            X.text(usage.pct >= 0.9 ? "Near limit" : "High", 13, true, left, y + 124, ink);
         if (usage.seen && reset > 0)
-            X.literal(std::string(i18n::tr("resets in")) + " " + clkDuration(reset), 12, false, left, y + (warning ? 149 : 122), ink);
+            X.literal(std::string(i18n::tr("resets in")) + " " + clkDuration(reset), 12, false, left, y + 122, ink);
     };
     window(primary, "5h", x + 20);
     window(weekly, "Weekly", x + 32 + track);
     if (const int count = X.app.codexAvailableResets; count >= 0) {
-        const double footer = y + clkCodexFooterTop(X.app);
+        const double footer = y + kCodexFooterTop;
         const char* label = i18n::tr(count == 1 ? "reset available" : "resets available");
         setSource(cr, ink, 0.18);
         cairo_rectangle(cr, x + 20, footer, w - 40, 1);
@@ -798,7 +791,7 @@ void clkAiHero(ClkCtx& X, double x, double y, int kind) {
     if (kind == 1) { clkCodexSummary(X, x, y); return; }
     cairo_t* cr = X.cr;
     const App::BarAi& a = X.app.barAi[0];
-    const double w = kClkW - 2 * kClkPad, h = kClkHeroH;
+    const double w = kClkW - 2 * kClkPad, h = kClaudeHeroH;
     const double used = std::clamp(a.pct, 0.0, 1.0);
     cairo_save(cr);
     roundedRect(cr, x, y, w, h, 24);
@@ -815,17 +808,10 @@ void clkAiHero(ClkCtx& X, double x, double y, int kind) {
     X.literal(title, 14, true, x + 20, y + 26, ink, 0.92);
     const int tw = X.literal(std::to_string(static_cast<int>(std::lround(used * 100))), 76, false, x + 16, y + 80, ink, 1.0, 0, 0, true);
     X.literal("%", 30, false, x + 20 + tw, y + 98, ink, 0.85, 0, 0, true);
-    const char* state = used >= 0.9 ? "Near limit" : used >= 0.7 ? "High" : "Normal";
-    const std::string chip = i18n::tr(state);
-    const int cw = X.textRaw(chip, 13, true);
-    roundedRect(cr, x + 20, y + 126, cw + 24, 28, 14);
-    setSource(cr, used >= 0.9 ? X.app.color("error") : ink, used >= 0.9 ? 0.3 : 0.14);
-    cairo_fill(cr);
-    X.literal(chip, 13, true, x + 32, y + 140, ink, 0.95);
     const long long left = a.resetsAt - static_cast<long long>(std::time(nullptr));
     std::string info = std::to_string(a.sessions) + " " + i18n::tr(a.sessions == 1 ? "session" : "sessions");
     if (a.resetsAt > 0 && left > 0) info += " · " + std::string(i18n::tr("resets in")) + " " + clkDuration(left);
-    X.literal(info, 13, false, x + 22, y + 172, ink, 0.78);
+    X.literal(info, 13, false, x + 22, y + 140, ink, 0.78);
 }
 
 void clkAiRing(ClkCtx& X, double cx, double cy, double r, double pct, const char* accent) {
@@ -1335,8 +1321,11 @@ double clkStyleH(const App& app, const ClockPanel& P) {
 
 double clkWantedH(const App& app, const ClockPanel& P) {
     if (P.kind == 6) return clkStyleH(app, P);
-    if (P.kind == 2 && clkAiKind(app, P) == 1)
-        return 2 * kClkPad + clkCodexHeroHeight(app, P) + (aiShown(app).size() > 1 ? kClkGap + kClkTabsH : 0);
+    if (P.kind == 2) {
+        if (clkAiKind(app, P) == 1)
+            return 2 * kClkPad + clkCodexHeroHeight(app, P) + (aiShown(app).size() > 1 ? kClkGap + kClkTabsH : 0);
+        return kClkH - kClkHeroH + kClaudeHeroH;
+    }
     if (P.kind != 5) return 0;
     if (P.adding) {
         const int rows = std::clamp(static_cast<int>(kbdMatches(app, P.query).size()), 1, kKbdPickFit);
@@ -1551,7 +1540,8 @@ void clkPaintCard(ClkCtx& X) {
     else if (P.kind == 5) clkKbdHero(X, kClkPad, kClkPad);
     else if (P.kind == 2) clkAiHero(X, kClkPad, kClkPad, aiKind);
     else clkHero(X, kClkPad, kClkPad, tm);
-    const double heroH = P.kind == 2 && aiKind == 1 ? clkCodexHeroHeight(X.app, X.P) : kClkHeroH;
+    double heroH = kClkHeroH;
+    if (P.kind == 2) heroH = aiKind == 1 ? clkCodexHeroHeight(X.app, X.P) : kClaudeHeroH;
     const double tabsY = kClkPad + heroH + kClkGap, bodyW = kClkW - 2 * kClkPad;
     const bool noTabs = P.kind == 4 || P.kind == 5 || (P.kind == 2 && aiShown(X.app).size() < 2);
     const double bodyY = noTabs ? tabsY : tabsY + kClkTabsH + kClkGap, bodyH = noTabs ? kClkBodyH + kClkTabsH + kClkGap : kClkBodyH;
@@ -1598,7 +1588,11 @@ void drawClockPanel(App& app) {
     if (!P.open() || !P.configured) return;
     const double oldHeight = clkCardH(P);
     P.cardH = clkWantedH(app, P);
-    if (!sideBar(app) && app.cfg.barPosition == "bottom") {
+    if (P.kind == 2 && sideBar(app)) {
+        const double height = clkCardH(P);
+        P.cardY = static_cast<int>(std::round(std::clamp(P.anchor - height / 2, kClkRoom, kClkRoom + kClkH - height)));
+        P.growY = std::clamp(P.anchor - P.cardY, 36.0, height - 36.0);
+    } else if (!sideBar(app) && app.cfg.barPosition == "bottom") {
         P.cardY = static_cast<int>(kClkSurfH - kClkRoom - clkCardH(P));
         if (P.kind == 2) P.growY += clkCardH(P) - oldHeight;
     }
@@ -1695,15 +1689,25 @@ bool clkIpcTab(App& app, const std::string& a) {
     return true;
 }
 
+double clkBarStart(const App& app, int kind) {
+    const int gap = app.cfg.barStyle == "float" || app.cfg.barStyle == "island" ? kBarGap : 0;
+    return gap + (kind == 2 ? 0 : app.cfg.frame);
+}
+
 double clkWidgetCentre(const App& app, const Bar& bar, int kind, int provider = 0) {
-    const double margin = app.cfg.frame + (app.cfg.barStyle == "float" || app.cfg.barStyle == "island" ? kBarGap : 0);
+    const double margin = clkBarStart(app, kind);
     if (kind == 6) return margin + (sideBar(app) ? app.pointerY : app.pointerX);
     if (sideBar(app)) {
         for (const SideItem& it : sideItems(bar))
             if (it.id == (kind == 1 ? HitWeather : kind == 2 ? kHitAi + provider : kind == 3 ? kHitRes + provider : kind == 4 ? kHitStatus + 3 : kind == 5 ? HitKeyboard : HitClock)) return margin + it.r.y + it.r.h / 2;
         return margin + bar.width / 2.0;
     }
-    if (kind == 2) return margin + slotX(bar, "aiusage") + app.aiBarW / 2.0;
+    if (kind == 2) {
+        const auto shown = aiShown(app);
+        const double start = margin + slotX(bar, "aiusage");
+        if (shown.size() < 2) return start + app.aiBarW / 2.0;
+        return start + (provider == shown.front() ? app.aiPillSplit / 2.0 : (app.aiPillSplit + app.aiBarW) / 2.0);
+    }
     if (kind == 4) return margin + slotX(bar, "battery") + batteryW(app) / 2.0;
     if (kind == 5) return margin + slotX(bar, "keyboard") + kbdBarW(app) / 2.0;
     if (kind == 3) {
@@ -1738,26 +1742,25 @@ void openClockPanel(App& app, Bar* bar, int kind = 0, int provider = 0, const st
     P.year = now.tm_year + 1900;
     P.month = now.tm_mon;
     const bool vert = sideBar(app), atBottom = app.cfg.barPosition == "bottom", atRight = app.cfg.barPosition == "right";
-    const double margin = app.cfg.frame + (app.cfg.barStyle == "float" || app.cfg.barStyle == "island" ? kBarGap : 0);
-    const double screenLen = bar->width + 2.0 * margin, centre = clkWidgetCentre(app, *bar, kind, provider);
+    const double screenLen = bar->width + 2 * clkBarStart(app, kind);
+    const int anchorProvider = kind == 2 ? clkAiKind(app, P) : provider;
+    const double centre = clkWidgetCentre(app, *bar, kind, anchorProvider);
     constexpr uint32_t kB = ZWLR_LAYER_SURFACE_V1_ANCHOR_BOTTOM, kT = ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP, kL = ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT, kR = ZWLR_LAYER_SURFACE_V1_ANCHOR_RIGHT;
     P.surface = wl_compositor_create_surface(app.compositor);
     attachScale(app, P.scale, P.surface, [&app] { drawClockPanel(app); });
-    P.layer = zwlr_layer_shell_v1_get_layer_surface(app.layerShell, P.surface, nullptr, ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY, "end4pC-clock");
+    P.layer = zwlr_layer_shell_v1_get_layer_surface(app.layerShell, P.surface, kind == 2 ? bar->output : nullptr, ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY, "end4pC-clock");
     const double inset = app.cfg.frame + 12, room = kClkRoom;
     const double along = kClkW;
     if (vert) {
-        const double along2 = clkCardH(P);
-        // Leave room for the taller Claude panel when both providers can be selected.
-        const double maxHeight = kind == 2
-            ? (aiShown(app).size() > 1 ? kClkH : along2 + kCodexResetVisibleRows * kCodexResetRowH)
-            : along2;
-        const double top = std::clamp(centre - along2 / 2, inset, std::max(inset, screenLen - inset - maxHeight));
-        P.anchor = std::clamp(centre - top, 36.0, along2 - 36.0);
+        const double along2 = kind == 2 ? kClkH : clkCardH(P);
+        const double top = std::clamp(centre - along2 / 2, inset, std::max(inset, screenLen - inset - along2));
+        const int topMargin = static_cast<int>(top - room);
+        // Keep the widget position in surface coordinates while the AI card changes height.
+        P.anchor = kind == 2 ? centre - topMargin : std::clamp(centre - top, 36.0, along2 - 36.0);
         P.cardX = static_cast<int>(room);
         P.cardY = static_cast<int>(room);
         zwlr_layer_surface_v1_set_anchor(P.layer, kT | (atRight ? kR : kL));
-        const int side = std::max(0, sideCardEdge(app) - static_cast<int>(room)), topMargin = static_cast<int>(top - room);
+        const int side = std::max(0, sideCardEdge(app) - static_cast<int>(room));
         zwlr_layer_surface_v1_set_margin(P.layer, topMargin, atRight ? side : 0, 0, atRight ? 0 : side);
     } else {
         const double left = std::clamp(centre - along / 2, inset, std::max(inset, screenLen - inset - along));
