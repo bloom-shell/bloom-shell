@@ -491,6 +491,8 @@ std::vector<Page> makePages() {
          {{"end", "Right"}, {"start", "Left"}, {"widget", "Under the avatar"}}},
         {Toggle, "lockOnStart", "Lock on startup", "Show the lock screen when the shell starts with the session, so the desktop is not left open after an automatic login. Restarting the shell does not lock again.", {}},
         {Choice, "lockAnimation", "Lock animation", "How the lock screen comes in and goes out. Split: two halves slide in from the top and bottom (or from the sides) and meet in the middle. Shape: the shape of the centered wallpaper grows from the center until it fills the screen, and shrinks back when you unlock. Zoom: the lock screen settles from a bigger picture with a small rebound, fading in over the desktop.", {{"none", "None"}, {"split_h", "Split top and bottom"}, {"split_v", "Split sides"}, {"shape", "Shape"}, {"zoom", "Zoom"}}},
+        {Choice, "lockAnimationPace", "Lock animation pace", "Choose how quickly the lock screen moves.",
+         {{"classic", "Classic"}, {"snappy", "Snappy"}}},
         {Toggle, "unlockKeyring", "Unlock the keyring", "When you unlock the lock screen, also unlock the password keyring (gnome-keyring) with the same password, so apps do not ask for it again. Your API keys for the online wallpapers live there.", {}},
         {Toggle, "lockPlayer", "Show the player", "While music plays, the lock screen shows the title, the artist and the controls on the right side.", {}},
         {Choice, "lockScreens", "Lock screen monitors", "Pick the screens that show the full lock screen. Other screens show the dimmed wallpaper.", {}},
@@ -902,6 +904,7 @@ void loadConfig() {
     g.val.insert({"barFollowsFrame", "0"});
     g.val.insert({"lockOnStart", "0"});
     g.val.insert({"lockAnimation", "none"});
+    g.val.insert({"lockAnimationPace", "snappy"});
     g.val.insert({"barSpacing", "4"});
     g.val.insert({"barShadow", "0"});
     g.val.insert({"dynamicIsland", "0"});
@@ -2863,6 +2866,7 @@ bool rowAvailable(const Row& r) {
     if (r.key == "barSpacing") return g.val["layoutFor"] != "v" && g.val["groupStyle"] != "pills" && g.val["groupStyle"] != "separated";  // (the cells set the gap)
     if (r.key == "sideBarSpacing") return g.val["layoutFor"] == "v";
     if (r.key == "animStyle" || r.key == "animSpeed") return g.val["animEnabled"] == "1";
+    if (r.key == "lockAnimationPace") return g.val["animEnabled"] == "1" && g.val["lockAnimation"] != "none";
     if (r.key == "wallpaperAutoMin" || r.key == "wallpaperAutoFavs") return g.val["wallpaperAuto"] == "1";
     if (r.key == "dockPosition" || r.key == "dockHug" || r.key == "dockRounding" || r.key == "dockSpacing" || r.key == "dockBorder") return g.val["dock"] == "1";
     if (r.key == "dockBorderColor") return g.val["dock"] == "1" && g.val["dockBorder"] != "0";

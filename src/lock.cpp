@@ -43,6 +43,9 @@
 #include <vector>
 
 #include "ext-session-lock-v1-client-protocol.h"
+#define namespace namespace_
+#include "wlr-layer-shell-unstable-v1-client-protocol.h"
+#undef namespace
 #include "hidpi.h"
 #include "monitor_wallpapers.h"
 
@@ -675,6 +678,12 @@ struct Output {
     wl_surface* surface = nullptr;
     hidpi::SurfaceScale scale;
     ext_session_lock_surface_v1* lockSurface = nullptr;
+    wl_surface* revealSurface = nullptr;
+    zwlr_layer_surface_v1* revealLayer = nullptr;
+    hidpi::SurfaceScale revealScale;
+    wl_callback* revealFrame = nullptr;
+    int revealW = 0, revealH = 0;
+    bool revealReady = false;
     int w = 0, h = 0;
     bool configured = false;
     cairo_surface_t* cache = nullptr;  // the lock screen painted once, while it animates
@@ -695,6 +704,7 @@ struct App {
     wl_keyboard* keyboard = nullptr;
     wl_pointer* pointer = nullptr;
     ext_session_lock_manager_v1* manager = nullptr;
+    zwlr_layer_shell_v1* layerShell = nullptr;
     ext_session_lock_v1* lock = nullptr;
     std::vector<std::unique_ptr<Output>> outputs;
     std::vector<std::string> lockScreens;
@@ -713,10 +723,11 @@ struct App {
     std::chrono::steady_clock::time_point lockedAt;
     LockAnim animMode = LockAnim::None;
     enum { AnimIdle, AnimEntering, AnimExiting } animPhase = AnimIdle;
-    bool animStarted = false, unlocking = false;
+    bool animStarted = false, unlocking = false, liveLockEntry = false;
+    bool classicAnimation = false;
     bool entryShown = false, firstFrame = false;  // entryShown: the first frame of coming in was painted (its clock starts there)
     std::chrono::steady_clock::time_point animStart;
-    double animSeconds = 0.55, shapeStart = 0;
+    double animSpeed = 1.0, shapeStart = 0;
     std::string shapeName = "Cookie7Sided", baseRole;  // baseRole: the color outside the shape when the wallpaper is centered
 } g;
 
@@ -1306,9 +1317,9 @@ double easeOutCubic(double t) {
     return 1 - (1 - t) * (1 - t) * (1 - t);
 }
 
-// Zoom comes in with a small rebound: it goes a little past the end (about 4%) and settles back.
+// Zoom comes in with a short rebound and settles back.
 double easeOutBack(double t) {
-    constexpr double c1 = 1.0, c3 = c1 + 1;
+    const double c1 = g.classicAnimation ? 1.0 : 0.75, c3 = c1 + 1;
     t = std::clamp(t, 0.0, 1.0) - 1;
     return 1 + c3 * t * t * t + c1 * t * t;
 }
@@ -1316,27 +1327,63 @@ double easeOutBack(double t) {
 double entryOpen(double t) {
     t = std::clamp(t, 0.0, 1.0);
     if (g.animMode == LockAnim::Zoom) return easeOutBack(t);
-    if (g.animMode == LockAnim::Shape) return std::min(1.0, t * t * (3 - 2 * t) * 1.15);
+    if (g.classicAnimation && g.animMode == LockAnim::Shape)
+        return std::min(1.0, t * t * (3 - 2 * t) * 1.15);
     return easeOutCubic(t);
 }
 
-double exitOpen(double t) { return easeOutCubic(1 - t); }
+double exitOpen(double t) {
+    const double remaining = 1 - std::clamp(t, 0.0, 1.0);
+    return g.classicAnimation ? easeOutCubic(remaining) : remaining * remaining;
+}
+
+double animDuration() {
+    if (g.classicAnimation) {
+        const double seconds = g.animMode == LockAnim::Shape ? 0.75 : g.animMode == LockAnim::Zoom ? 0.70 : 0.55;
+        return seconds / g.animSpeed;
+    }
+    const bool exiting = g.animPhase == App::AnimExiting;
+    switch (g.animMode) {
+        case LockAnim::Shape: return (exiting ? 0.28 : 0.40) / g.animSpeed;
+        case LockAnim::Zoom: return (exiting ? 0.19 : 0.38) / g.animSpeed;
+        default: return (exiting ? 0.24 : 0.33) / g.animSpeed;
+    }
+}
 
 double animOpen() {
     if (g.animPhase == App::AnimIdle) return 1;
-    const double t = std::chrono::duration<double>(std::chrono::steady_clock::now() - g.animStart).count() / g.animSeconds;
+    const double t = std::chrono::duration<double>(std::chrono::steady_clock::now() - g.animStart).count() / animDuration();
     return g.animPhase == App::AnimEntering ? entryOpen(t) : exitOpen(t);
 }
 
 constexpr double kSeamAlpha = 0;
 
-// The frame (already painted in cache) as it shows when the animation is open of 0..1.
-void compose(cairo_t* cr, int W, int H, cairo_surface_t* cache, double open, const std::string& connector = {}) {
-    const Color base = g.baseRole.empty() ? Color{0, 0, 0} : color(g.baseRole);
-    src(cr, base);
+void paintAnimationBackdrop(cairo_t* cr, int W, int H, const std::string& connector) {
+    if (g.shapeStart <= 0) {
+        paintWallpaper(cr, W, H, connector);
+        return;
+    }
+
+    // Match the desktop's centered wallpaper behind the animated lockscreen.
+    const double minDim = std::min(W, H), box = std::min(g.shapeStart, minDim * 0.96);
+    src(cr, color(g.baseRole));
     cairo_paint(cr);
+    cairo_save(cr);
+    shapes::path(cr, shapes::table(assetsDir()), g.shapeName, (W - box) / 2, (H - box) / 2, box);
+    cairo_clip(cr);
+    cairo_translate(cr, W / 2.0, H / 2.0);
+    const double scale = 1.08 * box / minDim;
+    cairo_scale(cr, scale, scale);
+    cairo_translate(cr, -W / 2.0, -H / 2.0);
+    paintWallpaper(cr, W, H, connector);
+    cairo_restore(cr);
+}
+
+// The frame (already painted in cache) as it shows when the animation is open of 0..1.
+void compose(cairo_t* cr, int W, int H, cairo_surface_t* cache, double open,
+             const std::string& connector = {}, bool liveDesktop = false) {
+    if (!liveDesktop) paintAnimationBackdrop(cr, W, H, connector);
     if (g.animMode == LockAnim::SplitH || g.animMode == LockAnim::SplitV) {
-        paintWallpaper(cr, W, H, connector);  // (what is not covered yet is the wallpaper, as the desktop shows it, and not black: the halves come over it with their veil)
         const bool horizontal = g.animMode == LockAnim::SplitH;  // (the halves are the top and the bottom one)
         const double len = horizontal ? H : W, off = (1 - open) * len / 2.0;
         auto half = [&](int k) {  // 0: top or left, 1: bottom or right
@@ -1360,9 +1407,10 @@ void compose(cairo_t* cr, int W, int H, cairo_surface_t* cache, double open, con
         return;
     }
     if (g.animMode == LockAnim::Zoom) {  // the lock screen settles from a bigger picture, fading in over the desktop (and the other way when it goes out)
-        paintWallpaper(cr, W, H, connector);
         constexpr double kZoomFrom = 0.12;
-        const double scale = 1 + kZoomFrom * (1 - open), alpha = std::clamp(open * 1.6, 0.0, 1.0);
+        const double scale = 1 + kZoomFrom * (1 - open);
+        const bool snappyExit = g.animPhase == App::AnimExiting && !g.classicAnimation;
+        const double alpha = std::clamp(open * (snappyExit ? 1.0 : 1.6), 0.0, 1.0);
         cairo_save(cr);
         cairo_translate(cr, W / 2.0, H / 2.0);
         cairo_scale(cr, scale, scale);
@@ -1383,7 +1431,8 @@ void compose(cairo_t* cr, int W, int H, cairo_surface_t* cache, double open, con
         cairo_restore(cr);  // (the path keeps the rotation it was built with)
         cairo_clip(cr);
         cairo_set_source_surface(cr, cache, 0, 0);
-        cairo_paint(cr);
+        const double alpha = g.shapeStart > 0 ? std::clamp(open * 6.0, 0.0, 1.0) : 1.0;
+        cairo_paint_with_alpha(cr, alpha);
     }
 }
 
@@ -1395,8 +1444,22 @@ void frameDone(void* d, wl_callback* cb, uint32_t) {
 }
 const wl_callback_listener kFrameListener = {frameDone};
 
+void refreshLockCache(Output& o, double sc, int pixelW) {
+    if (!o.cache || o.cacheW != o.w || o.cacheH != o.h || o.cacheDirty || cairo_image_surface_get_width(o.cache) != pixelW) {
+        if (o.cache) cairo_surface_destroy(o.cache);
+        o.cache = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, pixelW, hidpi::bufferExtent(o.h, sc));  // (at the buffer's pixels, painting in logical units)
+        cairo_surface_set_device_scale(o.cache, sc, sc);
+        cairo_t* cc = mkcr(o.cache);
+        paintFrame(cc, o.w, o.h, o.connector);
+        cairo_destroy(cc);
+        o.cacheW = o.w;
+        o.cacheH = o.h;
+        o.cacheDirty = false;
+    }
+}
+
 void draw(Output& o) {
-    if (!o.configured || o.w <= 0 || o.h <= 0) return;
+    if (!g.lock || !o.configured || o.w <= 0 || o.h <= 0) return;
     if (!o.fullLockScreen && o.wallpaperDrawn) return;
     const bool animating = o.fullLockScreen && g.animPhase != App::AnimIdle;
     if (animating && o.framePending) return;  // (the last frame has not been shown yet)
@@ -1409,21 +1472,12 @@ void draw(Output& o) {
     if (!o.fullLockScreen) {
         paintDimmedWallpaper(cr, W, H, o.connector);
     } else if (animating) {
-        if (!o.cache || o.cacheW != W || o.cacheH != H || o.cacheDirty || cairo_image_surface_get_width(o.cache) != hf.pw) {
-            if (o.cache) cairo_surface_destroy(o.cache);
-            o.cache = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, hf.pw, hf.ph);  // (at the buffer's pixels, painting in logical units)
-            cairo_surface_set_device_scale(o.cache, sc, sc);
-            cairo_t* cc = mkcr(o.cache);
-            paintFrame(cc, W, H, o.connector);
-            cairo_destroy(cc);
-            o.cacheW = W;
-            o.cacheH = H;
-            o.cacheDirty = false;
-        }
+        refreshLockCache(o, sc, hf.pw);
         // The animation of coming in begins with the first frame that is shown, and not when the screen was ready: what it took to paint that frame
         // (the wallpaper, the type) is not taken from it.
         if (g.animPhase == App::AnimEntering && !g.entryShown) { g.entryShown = true; g.animStart = std::chrono::steady_clock::now(); }
-        compose(cr, W, H, o.cache, animOpen(), o.connector);
+        const bool liveDesktop = g.animPhase == App::AnimEntering && g.liveLockEntry;
+        compose(cr, W, H, o.cache, animOpen(), o.connector, liveDesktop);
         o.framePending = true;
         o.frameAt = std::chrono::steady_clock::now();
         o.frameCb = wl_surface_frame(o.surface);
@@ -1713,6 +1767,93 @@ const wl_output_listener kLockOutputListener = {
     [](void*, wl_output*, const char*) {},
 };
 
+void dropReveal(Output& o) {
+    if (!o.revealSurface) return;
+    if (o.revealFrame) wl_callback_destroy(o.revealFrame);
+    o.revealFrame = nullptr;
+    if (o.revealLayer) zwlr_layer_surface_v1_destroy(o.revealLayer);
+    hidpi::detach(o.revealScale);
+    wl_surface_destroy(o.revealSurface);
+    o.revealLayer = nullptr;
+    o.revealSurface = nullptr;
+    o.revealReady = false;
+}
+
+const wl_callback_listener kRevealFrameListener = {
+    [](void* data, wl_callback* cb, uint32_t) {
+        static_cast<Output*>(data)->revealFrame = nullptr;
+        wl_callback_destroy(cb);
+    },
+};
+
+bool drawReveal(Output& o, double open) {
+    if (!o.revealSurface || o.revealW <= 0 || o.revealH <= 0) return false;
+    hidpi::Frame frame;
+    if (!hidpi::begin(frame, o.revealW, o.revealH, o.revealScale.factor(), "end4pC-unlock")) return false;
+    cairo_t* cr = mkcr(frame.surface);
+    cairo_scale(cr, double(o.revealW) / o.w, double(o.revealH) / o.h);
+    if (open >= 1) {
+        cairo_set_source_surface(cr, o.cache, 0, 0);
+        cairo_paint(cr);
+    } else {
+        compose(cr, o.w, o.h, o.cache, open, o.connector, true);
+    }
+    cairo_destroy(cr);
+    wl_buffer* buffer = hidpi::buffer(frame, g.shm);
+    if (!buffer) return false;
+    wl_buffer_add_listener(buffer, &kBufferListener, nullptr);
+    if (!g.lock && !o.revealFrame) {
+        o.revealFrame = wl_surface_frame(o.revealSurface);
+        wl_callback_add_listener(o.revealFrame, &kRevealFrameListener, &o);
+    }
+    hidpi::present(o.revealSurface, buffer, frame, o.revealScale);
+    return true;
+}
+
+const zwlr_layer_surface_v1_listener kRevealListener = {
+    [](void* data, zwlr_layer_surface_v1* surface, uint32_t serial, uint32_t w, uint32_t h) {
+        auto& o = *static_cast<Output*>(data);
+        zwlr_layer_surface_v1_ack_configure(surface, serial);
+        o.revealW = static_cast<int>(w);
+        o.revealH = static_cast<int>(h);
+        o.revealReady = drawReveal(o, g.lock ? 1 : animOpen());
+    },
+    [](void* data, zwlr_layer_surface_v1*) { dropReveal(*static_cast<Output*>(data)); },
+};
+
+bool stageDesktopReveal() {
+    if (!g.layerShell) return false;
+    for (auto& o : g.outputs) {
+        if (!o->configured || !o->fullLockScreen || o->w <= 0 || o->h <= 0) continue;
+        const double sc = o->scale.factor();
+        o->cacheDirty = true;
+        refreshLockCache(*o, sc, hidpi::bufferExtent(o->w, sc));
+        o->revealSurface = wl_compositor_create_surface(g.compositor);
+        o->revealLayer = zwlr_layer_shell_v1_get_layer_surface(
+            g.layerShell, o->revealSurface, o->output, ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY, "end4pC-unlock");
+        hidpi::attach(o->revealScale, o->revealSurface, g.viewporter, g.fscaleMgr, [] {});
+        zwlr_layer_surface_v1_set_anchor(o->revealLayer, ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP |
+            ZWLR_LAYER_SURFACE_V1_ANCHOR_BOTTOM | ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT | ZWLR_LAYER_SURFACE_V1_ANCHOR_RIGHT);
+        zwlr_layer_surface_v1_set_size(o->revealLayer, 0, 0);
+        zwlr_layer_surface_v1_set_exclusive_zone(o->revealLayer, -1);
+        zwlr_layer_surface_v1_set_keyboard_interactivity(o->revealLayer, ZWLR_LAYER_SURFACE_V1_KEYBOARD_INTERACTIVITY_NONE);
+        wl_region* empty = wl_compositor_create_region(g.compositor);
+        wl_surface_set_input_region(o->revealSurface, empty);
+        wl_region_destroy(empty);
+        zwlr_layer_surface_v1_add_listener(o->revealLayer, &kRevealListener, o.get());
+        wl_surface_commit(o->revealSurface);
+    }
+    // Receive the layer configures, then ensure the compositor has processed the initial buffers.
+    if (wl_display_roundtrip(g.display) < 0 || wl_display_roundtrip(g.display) < 0) return false;
+    bool ready = false;
+    for (const auto& o : g.outputs) {
+        if (!o->configured || !o->fullLockScreen || o->w <= 0 || o->h <= 0) continue;
+        if (!o->revealReady) return false;
+        ready = true;
+    }
+    return ready;
+}
+
 void onGlobal(void*, wl_registry* reg, uint32_t name, const char* iface, uint32_t version) {
     if (!std::strcmp(iface, wl_compositor_interface.name)) g.compositor = static_cast<wl_compositor*>(wl_registry_bind(reg, name, &wl_compositor_interface, std::min(version, 4u)));
     else if (!std::strcmp(iface, wl_shm_interface.name)) g.shm = static_cast<wl_shm*>(wl_registry_bind(reg, name, &wl_shm_interface, 1));
@@ -1723,6 +1864,8 @@ void onGlobal(void*, wl_registry* reg, uint32_t name, const char* iface, uint32_
     else if (!std::strcmp(iface, wl_seat_interface.name)) {
         g.seat = static_cast<wl_seat*>(wl_registry_bind(reg, name, &wl_seat_interface, std::min(version, 5u)));
         wl_seat_add_listener(g.seat, &kSeatListener, nullptr);
+    } else if (!std::strcmp(iface, zwlr_layer_shell_v1_interface.name)) {
+        g.layerShell = static_cast<zwlr_layer_shell_v1*>(wl_registry_bind(reg, name, &zwlr_layer_shell_v1_interface, 1));
     } else if (!std::strcmp(iface, ext_session_lock_manager_v1_interface.name)) {
         g.manager = static_cast<ext_session_lock_manager_v1*>(wl_registry_bind(reg, name, &ext_session_lock_manager_v1_interface, 1));
     } else if (!std::strcmp(iface, wl_output_interface.name)) {
@@ -1739,6 +1882,7 @@ void onGlobalRemove(void*, wl_registry*, uint32_t name) {
     for (auto it = g.outputs.begin(); it != g.outputs.end(); ++it)
         if ((*it)->name == name) {
             Output& o = **it;
+            dropReveal(o);
             if (o.frameCb) wl_callback_destroy(o.frameCb);
             if (o.cache) cairo_surface_destroy(o.cache);
             if (o.lockSurface) ext_session_lock_surface_v1_destroy(o.lockSurface);
@@ -1752,21 +1896,45 @@ void onGlobalRemove(void*, wl_registry*, uint32_t name) {
 }
 const wl_registry_listener kRegistryListener = {onGlobal, onGlobalRemove};
 
-void unlockAndExit() {
+void releaseSessionLock() {
     ext_session_lock_v1_unlock_and_destroy(g.lock);
     g.lock = nullptr;
     wl_display_roundtrip(g.display);
+    for (auto& o : g.outputs) {
+        if (o->frameCb) wl_callback_destroy(o->frameCb);
+        o->frameCb = nullptr;
+        if (o->lockSurface) ext_session_lock_surface_v1_destroy(o->lockSurface);
+        o->lockSurface = nullptr;
+        hidpi::detach(o->scale);
+        if (o->surface) wl_surface_destroy(o->surface);
+        o->surface = nullptr;
+        o->configured = false;
+    }
     unlink(lockMarker().c_str());
     tellShell();
+}
+
+void unlockAndExit() {
+    if (g.lock) releaseSessionLock();
+    for (auto& o : g.outputs) dropReveal(*o);
+    wl_display_flush(g.display);
     g.done = true;
 }
 
-// The password was right: the screen goes out with its animation (the session stays locked until it ends), then it unlocks.
+// After authentication, stage a click-through copy before releasing the session lock.
 void startUnlock() {
+    if (!g.lock || g.unlocking) return;
     bool shown = false;
     for (const auto& o : g.outputs) shown = shown || o->configured;
     if (g.animMode == LockAnim::None || !shown) { unlockAndExit(); return; }
     g.unlocking = true;
+    if (stageDesktopReveal()) {
+        g.animPhase = App::AnimExiting;
+        g.animStart = std::chrono::steady_clock::now();
+        releaseSessionLock();
+        return;
+    }
+    for (auto& o : g.outputs) dropReveal(*o);
     g.animPhase = App::AnimExiting;
     g.animStart = std::chrono::steady_clock::now();
     for (auto& o : g.outputs) { o->cacheDirty = true; o->framePending = false; }
@@ -1779,7 +1947,14 @@ void animTick(bool& redraw) {
     const auto now = std::chrono::steady_clock::now();
     for (auto& o : g.outputs)
         if (o->framePending && now - o->frameAt > std::chrono::milliseconds(120)) o->framePending = false;  // (no frame callback came: do not stall)
-    if (std::chrono::duration<double>(now - g.animStart).count() < g.animSeconds) { redraw = true; return; }
+    if (std::chrono::duration<double>(now - g.animStart).count() < animDuration()) {
+        if (g.lock) redraw = true;
+        else {
+            const double open = animOpen();
+            for (auto& o : g.outputs) if (o->revealReady && !o->revealFrame) drawReveal(*o, open);
+        }
+        return;
+    }
     if (g.animPhase == App::AnimExiting) { unlockAndExit(); return; }
     g.animPhase = App::AnimIdle;
     for (auto& o : g.outputs) {
@@ -1790,6 +1965,18 @@ void animTick(bool& redraw) {
 }
 }
 
+bool canRevealDesktopOnLock() {
+    const char* signature = std::getenv("HYPRLAND_INSTANCE_SIGNATURE");
+    if (!signature || !*signature) return false;
+    FILE* command = popen("timeout 0.2s hyprctl -j getoption misc:session_lock_xray 2>/dev/null", "r");
+    if (!command) return false;
+    char buffer[256]{};
+    const bool read = std::fgets(buffer, sizeof buffer, command) != nullptr;
+    if (pclose(command) != 0 || !read) return false;
+    std::string value;
+    return jsonValue(buffer, "bool", value) && value.find_last_not_of(" \t\r\n") == 3 && value.compare(0, 4, "true") == 0;
+}
+
 // The animation of coming in and going out, from the config (off when the shell's animations are off).
 void readAnimConfig() {
     const std::string cfg = readFile(configFile());
@@ -1797,10 +1984,11 @@ void readAnimConfig() {
     g.animMode = LockAnim::None;
     if (jsonValue(cfg, "lockAnimation", v))
         g.animMode = v == "split_h" ? LockAnim::SplitH : v == "split_v" ? LockAnim::SplitV : v == "shape" ? LockAnim::Shape : v == "zoom" ? LockAnim::Zoom : LockAnim::None;
+    g.classicAnimation = jsonValue(cfg, "lockAnimationPace", v) && v == "classic";
     if (jsonValue(cfg, "animEnabled", v) && v == "0") g.animMode = LockAnim::None;
     double speed = 100;
     if (jsonValue(cfg, "animSpeed", v) && !v.empty()) speed = std::clamp(std::atof(v.c_str()), 50.0, 200.0);
-    g.animSeconds = (g.animMode == LockAnim::Shape ? 0.75 : g.animMode == LockAnim::Zoom ? 0.7 : 0.55) * 100.0 / speed;
+    g.animSpeed = speed / 100.0;
     if (jsonValue(cfg, "lockVideo", v) && v == "1") {
         std::string path = readFile(stateDir() + "/video-wallpaper.txt");
         while (!path.empty() && (path.back() == '\n' || path.back() == ' ')) path.pop_back();
@@ -1827,13 +2015,18 @@ void dumpFrames(const std::string& dir) {
         g.animMode = c.mode;
         g.baseRole = c.centered ? "primary_container" : "";
         g.shapeStart = c.centered ? 400 : 0;
-        for (int i = 0; i <= 6; i++) {
-            cairo_surface_t* s = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, W, H);
-            cairo_t* cr = mkcr(s);
-            compose(cr, W, H, cache, entryOpen(i / 6.0));
-            cairo_destroy(cr);
-            cairo_surface_write_to_png(s, (dir + "/" + c.name + "-" + std::to_string(i) + ".png").c_str());
-            cairo_surface_destroy(s);
+        for (const bool exiting : {false, true}) {
+            g.animPhase = exiting ? App::AnimExiting : App::AnimEntering;
+            for (int i = 0; i <= 6; i++) {
+                cairo_surface_t* s = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, W, H);
+                cairo_t* cr = mkcr(s);
+                const double t = i / 6.0;
+                compose(cr, W, H, cache, exiting ? exitOpen(t) : entryOpen(t));
+                cairo_destroy(cr);
+                const std::string path = dir + "/" + c.name + (exiting ? "-exit-" : "-") + std::to_string(i) + ".png";
+                cairo_surface_write_to_png(s, path.c_str());
+                cairo_surface_destroy(s);
+            }
         }
     }
     cairo_surface_destroy(cache);
@@ -1939,6 +2132,8 @@ int main(int argc, char** argv) {
     if (argc >= 3 && std::strcmp(argv[1], "--dump-frames") == 0) { dumpFrames(argv[2]); joinPixWriters(); return 0; }
     if (argc >= 3 && std::strcmp(argv[1], "--dump-player") == 0) { dumpPlayer(argv[2]); joinPixWriters(); return 0; }
 
+    g.liveLockEntry = g.animMode != LockAnim::None && canRevealDesktopOnLock();
+
     g.xkbCtx = xkb_context_new(XKB_CONTEXT_NO_FLAGS);
     g.display = wl_display_connect(nullptr);
     if (!g.display) { std::fprintf(stderr, "end4pC-lock: no Wayland display\n"); return 1; }
@@ -1999,9 +2194,9 @@ int main(int argc, char** argv) {
         tm lt{};
         localtime_r(&now, &lt);
         if (lt.tm_min != lastMinute) { lastMinute = lt.tm_min; redraw = true; }
-        if (redraw) drawAll();
+        if (redraw && g.lock) drawAll();
 #ifdef LOCK_DEBUG
-        if (g.locked && std::chrono::steady_clock::now() - g.lockedAt > std::chrono::seconds(LOCK_DEBUG)) unlockAndExit();
+        if (g.locked && !g.unlocking && std::chrono::steady_clock::now() - g.lockedAt > std::chrono::seconds(LOCK_DEBUG)) startUnlock();
 #endif
     }
     if (g.finished && g.lock) std::fprintf(stderr, "end4pC-lock: the compositor ended the lock\n");

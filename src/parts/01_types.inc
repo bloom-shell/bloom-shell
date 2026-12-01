@@ -350,7 +350,8 @@ struct Config {
     int barShadow = 0;
     std::string islandView = "media";
     int dynamicIsland = 0;
-    std::string lockAnimation = "none";  // none | split_h | split_v | shape: how the lock screen comes in and goes out (src/lock.cpp)
+    std::string lockAnimation = "none";  // none | split_h | split_v | shape | zoom
+    std::string lockAnimationPace = "snappy";
     std::string groupStyle = "free";  // free | transparent | pills | separated (see hasGroupCell)
     int groupSpacing = 2;  // px between the cells of the group styles (2 to 6)
     std::string groupColor = "surface_container_high";

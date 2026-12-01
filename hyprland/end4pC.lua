@@ -241,3 +241,6 @@ do
         end
     end
 end
+
+-- Unlock is animated by the locker after the session lock is released.
+hl.layer_rule({match = {namespace = "end4pC-unlock"}, no_anim = true})
