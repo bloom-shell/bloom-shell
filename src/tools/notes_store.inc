@@ -3,6 +3,7 @@
 // never leaves a half-written note. Included by page_notes.inc (inside the anonymous namespace of tools.cpp).
 }
 #include <dirent.h>
+#include <gio/gio.h>
 #include <signal.h>
 #include <sys/wait.h>
 
@@ -15,6 +16,11 @@ struct Note {
     std::string id, content;
     time_t mtime = 0;
     bool pinned = false;
+    std::string file, etag;
+    bool crlf = false, bom = false;
+
+    bool linked() const { return !file.empty(); }
+    std::string filename() const { return file.substr(file.rfind('/') + 1); }
 };
 
 std::string notesDir() { return configDir() + "/notes"; }
@@ -129,6 +135,83 @@ bool clipboardPaste(std::string& s) {
     return true;
 }
 
+constexpr size_t kMaxLinkedNote = 16 * 1024 * 1024;
+
+bool readLinkedNote(Note& note) {
+    struct stat info{};
+    if (stat(note.file.c_str(), &info) != 0 || !S_ISREG(info.st_mode) || info.st_size > static_cast<off_t>(kMaxLinkedNote)) return false;
+    GFile* file = g_file_new_for_path(note.file.c_str());
+    GError* error = nullptr;
+    gchar* bytes = nullptr;
+    gchar* etag = nullptr;
+    gsize size = 0;
+    const bool loaded = g_file_load_contents(file, nullptr, &bytes, &size, &etag, &error);
+    g_object_unref(file);
+    g_clear_error(&error);
+    const bool valid = loaded && etag && size <= kMaxLinkedNote &&
+        !std::memchr(bytes, 0, size) && g_utf8_validate(bytes, static_cast<gssize>(size), nullptr);
+    if (valid) {
+        note.content.assign(bytes, size);
+        note.etag = etag;
+        note.mtime = info.st_mtime;
+        note.bom = note.content.starts_with("\xef\xbb\xbf");
+        if (note.bom) note.content.erase(0, 3);
+        note.crlf = note.content.find("\r\n") != std::string::npos;
+        for (size_t at = note.content.find('\n'); note.crlf && at != std::string::npos; at = note.content.find('\n', at + 1))
+            note.crlf = at > 0 && note.content[at - 1] == '\r';
+        if (note.crlf) {
+            std::string normalized;
+            normalized.reserve(note.content.size());
+            for (size_t i = 0; i < note.content.size(); i++)
+                if (note.content[i] != '\r' || i + 1 == note.content.size() || note.content[i + 1] != '\n')
+                    normalized += note.content[i];
+            note.content = std::move(normalized);
+        }
+    }
+    g_free(bytes);
+    g_free(etag);
+    return valid;
+}
+
+enum class LinkedSave { Saved, Changed, Failed };
+
+LinkedSave saveLinkedNote(Note& note, const std::string& content) {
+    if (content == note.content) return LinkedSave::Saved;
+    if (content.size() > kMaxLinkedNote || note.etag.empty()) return LinkedSave::Failed;
+    std::string data = note.bom ? "\xef\xbb\xbf" : "";
+    if (note.crlf) {
+        data.reserve(data.size() + content.size());
+        for (char c : content) {
+            if (c == '\n') data += '\r';
+            data += c;
+        }
+    } else data += content;
+    if (data.size() > kMaxLinkedNote) return LinkedSave::Failed;
+
+    GFile* file = g_file_new_for_path(note.file.c_str());
+    GError* error = nullptr;
+    gchar* etag = nullptr;
+    GFileInfo* info = g_file_query_info(file, G_FILE_ATTRIBUTE_ETAG_VALUE, G_FILE_QUERY_INFO_NONE, nullptr, &error);
+    const char* current = info ? g_file_info_get_etag(info) : nullptr;
+    const bool hasCurrent = current != nullptr;
+    const bool changed = (hasCurrent && note.etag != current) || g_error_matches(error, G_IO_ERROR, G_IO_ERROR_NOT_FOUND);
+    if (info) g_object_unref(info);
+    g_clear_error(&error);
+    const bool saved = hasCurrent && !changed && g_file_replace_contents(file, data.data(), data.size(), note.etag.c_str(), false,
+        G_FILE_CREATE_NONE, &etag, nullptr, &error);
+    const bool conflict = changed || g_error_matches(error, G_IO_ERROR, G_IO_ERROR_WRONG_ETAG) ||
+        g_error_matches(error, G_IO_ERROR, G_IO_ERROR_NOT_FOUND);
+    g_clear_error(&error);
+    g_object_unref(file);
+    if (saved) {
+        note.content = content;
+        note.etag = etag ? etag : "";
+        note.mtime = mtimeOf(note.file);
+    }
+    g_free(etag);
+    return saved ? LinkedSave::Saved : conflict ? LinkedSave::Changed : LinkedSave::Failed;
+}
+
 struct NoteStore {
     std::vector<Note> notes;
 
@@ -150,6 +233,39 @@ struct NoteStore {
             }
             closedir(d);
         }
+        std::istringstream linked(readFile(notesDir() + "/.linked"));
+        std::set<std::string> seen;
+        for (std::string file; std::getline(linked, file);) {
+            if (file.empty() || file.front() != '/' || !seen.insert(file).second) continue;
+            Note note;
+            note.id = linkId(file);
+            note.file = std::move(file);
+            note.pinned = pins.count(note.id) > 0;
+            readLinkedNote(note);
+            notes.push_back(std::move(note));
+        }
+    }
+
+    static std::string linkId(const std::string& path) { return "file:" + path; }
+
+    bool saveLinks(const std::string& omit = "") const {
+        std::string data;
+        for (const Note& n : notes)
+            if (n.linked() && n.id != omit) data += n.file + "\n";
+        return makeDirs(notesDir()) && writeFileAtomic(notesDir() + "/.linked", data);
+    }
+
+    int link(const std::string& file) {
+        const std::string id = linkId(file);
+        for (size_t i = 0; i < notes.size(); i++)
+            if (notes[i].id == id || (!notes[i].linked() && pathOf(notes[i].id) == file)) return static_cast<int>(i);
+        Note n;
+        n.id = id;
+        n.file = file;
+        if (!readLinkedNote(n)) return -1;
+        notes.push_back(std::move(n));
+        if (!saveLinks()) { notes.pop_back(); return -1; }
+        return static_cast<int>(notes.size()) - 1;
     }
 
     std::set<std::string> readPins() const {
@@ -187,6 +303,11 @@ struct NoteStore {
 
     bool trash(int index) {
         const Note& n = notes[index];
+        if (n.linked()) {
+            if (!saveLinks(n.id)) return false;
+            notes.erase(notes.begin() + index);
+            return true;
+        }
         if (access(pathOf(n.id).c_str(), F_OK) == 0) {
             if (!makeDirs(trashDir()) || rename(pathOf(n.id).c_str(), (trashDir() + "/" + n.id + ".md").c_str()) != 0) return false;
         }

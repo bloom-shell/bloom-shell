@@ -17,6 +17,9 @@ struct NotesPage final : ToolPage {
     struct CardDoc { std::string src; std::unique_ptr<MdDoc> doc; };
 
     NoteStore store;
+    conv::Proc picker;
+    enum class Picker { Fil3s, KDialog, Zenity };
+    Picker pickerKind = Picker::Fil3s;
     TextEditor ed;
     MdBar mdbar;
     Bubble tip;
@@ -35,12 +38,12 @@ struct NotesPage final : ToolPage {
     bool follow = false, blinkShown = true;
     Clock::time_point blinkBase = Clock::now();
 
-    bool pendingSave = false;
+    bool pendingSave = false, saveBlocked = false;
     Clock::time_point editedAt;
 
     int hoverCard = -1, hoverBtn = 0;
     int hoverTop = TopNone;
-    bool hoverFab = false, hoverClear = false, hoverUndo = false, dragging = false;
+    bool hoverFab = false, hoverOpen = false, hoverClear = false, hoverUndo = false, dragging = false;
     Clock::time_point lastClick{};
     double lastClickX = -99, lastClickY = -99;
 
@@ -50,7 +53,12 @@ struct NotesPage final : ToolPage {
 
     const char* name() const override { return "Notes"; }
     const char* icon() const override { return "notes"; }
-    ~NotesPage() override { flush(); }
+    ~NotesPage() override {
+        if (flush() || openIdx < 0 || !store.notes[openIdx].linked()) return;
+        Note& draft = store.notes[store.create()];
+        draft.content = ed.s;
+        if (!store.save(draft)) std::fprintf(stderr, "end4pC-tools: could not recover unsaved Markdown edits\n");
+    }
 
     void init() override {
         store.importLegacy();
@@ -62,7 +70,9 @@ struct NotesPage final : ToolPage {
         order.clear();
         const std::string q = lowered(query);
         for (size_t i = 0; i < store.notes.size(); i++)
-            if (q.empty() || lowered(store.notes[i].content).find(q) != std::string::npos) order.push_back(static_cast<int>(i));
+            if (q.empty() || lowered(store.notes[i].content).find(q) != std::string::npos ||
+                (store.notes[i].linked() && lowered(store.notes[i].filename()).find(q) != std::string::npos))
+                order.push_back(static_cast<int>(i));
         std::stable_sort(order.begin(), order.end(), [&](int a, int b) {
             const Note &x = store.notes[a], &y = store.notes[b];
             if (x.pinned != y.pinned) return x.pinned;
@@ -82,6 +92,18 @@ struct NotesPage final : ToolPage {
     bool flush() {
         if (!pendingSave || openIdx < 0 || openIdx >= static_cast<int>(store.notes.size())) { pendingSave = false; return true; }
         Note& n = store.notes[openIdx];
+        if (n.linked()) {
+            const LinkedSave result = saveLinkedNote(n, ed.s);
+            if (result == LinkedSave::Saved) {
+                pendingSave = false;
+                saveBlocked = false;
+                status.clear();
+                return true;
+            }
+            fail(result == LinkedSave::Changed ? "File changed on disk. Your edits are still open." : "Could not save the Markdown file");
+            saveBlocked = true;
+            return false;
+        }
         n.content = ed.s;
         if (n.content.empty() && access(NoteStore::pathOf(n.id).c_str(), F_OK) != 0) { pendingSave = false; return true; }
         if (!store.save(n)) {
@@ -94,14 +116,17 @@ struct NotesPage final : ToolPage {
     }
     void markEdited() {
         pendingSave = true;
+        saveBlocked = false;
         editedAt = blinkBase = Clock::now();
         follow = true;
     }
 
     void openNote(int idx, bool fresh = false) {
-        flush();
+        if (!flush()) return;
+        Note& note = store.notes[idx];
+        if (note.linked() && !readLinkedNote(note)) { fail("Could not read the Markdown file"); return; }
         openIdx = idx;
-        ed.set(store.notes[idx].content);
+        ed.set(note.content);
         ed.moveTo(static_cast<int>(ed.s.size()), false);
         view = View::Edit;
         mode = fresh ? Mode::Edit : lastMode;
@@ -118,9 +143,9 @@ struct NotesPage final : ToolPage {
         follow = true;
         blinkBase = Clock::now();
     }
-    void closeEditor() {
-        flush();
-        if (openIdx >= 0 && ed.s.find_first_not_of(" \t\r\n") == std::string::npos) {
+    bool closeEditor() {
+        if (!flush()) return false;
+        if (openIdx >= 0 && !store.notes[openIdx].linked() && ed.s.find_first_not_of(" \t\r\n") == std::string::npos) {
             const bool pinned = store.notes[openIdx].pinned;
             store.discardEmpty(openIdx);
             if (pinned) store.savePins();
@@ -130,12 +155,54 @@ struct NotesPage final : ToolPage {
         view = View::List;
         rebuild();
         clearHover();
+        return true;
     }
     void newNote() {
-        if (view == View::Edit) closeEditor();
+        if (view == View::Edit && !closeEditor()) return;
         query.clear();
         rebuild();
         openNote(store.create(), true);
+    }
+    void launchPicker() {
+        const std::string title = i18n::tr("Open Markdown file");
+        const std::string pattern = "*.md *.MD *.markdown *.MARKDOWN";
+        std::vector<std::string> args;
+        switch (pickerKind) {
+            case Picker::Fil3s: args = {projectDir() + "/build/end4pC-fil3s", "--pick-markdown"}; break;
+            case Picker::KDialog: args = {"kdialog", "--title", title, "--getopenfilename", homeDir() + "/", pattern}; break;
+            case Picker::Zenity: args = {"zenity", "--file-selection", "--title=" + title, "--file-filter=" + pattern}; break;
+        }
+        if (!picker.start(args, false)) fail("Could not open the file dialog");
+    }
+    void pickMarkdown() {
+        if (picker.active() || !flush()) return;
+        pickerKind = Picker::Fil3s;
+        launchPicker();
+    }
+    void finishPicker() {
+        const int code = picker.exitCode();
+        if (pickerKind == Picker::Fil3s && (code == 127 || code == 2 || (code == 0 && picker.output().empty()))) {
+            pickerKind = Picker::KDialog;
+            launchPicker();
+            return;
+        }
+        if (pickerKind == Picker::KDialog && code == 127) { pickerKind = Picker::Zenity; launchPicker(); return; }
+        if (code == 127) { fail("No file dialog found"); return; }
+        if (picker.exitCode() != 0) return;
+        std::string path = picker.output();
+        if (!path.empty() && path.back() == '\n') path.pop_back();
+        if (path.empty() || path.find_first_of("\r\n") != std::string::npos || path.find('\0') != std::string::npos) { fail("Could not read the Markdown file"); return; }
+        const auto ext = lowered(std::filesystem::path(path).extension().string());
+        if (ext != ".md" && ext != ".markdown") { fail("Choose a Markdown file"); return; }
+        std::error_code error;
+        const auto file = std::filesystem::canonical(path, error).string();
+        if (error || file.find_first_of("\r\n") != std::string::npos) { fail("Could not read the Markdown file"); return; }
+        if (view == View::Edit && !closeEditor()) return;
+        const int idx = store.link(file);
+        if (idx < 0) { fail("Could not add the Markdown file"); return; }
+        query.clear();
+        rebuild();
+        openNote(idx, true);
     }
     void togglePin(int idx) {
         store.notes[idx].pinned = !store.notes[idx].pinned;
@@ -143,10 +210,10 @@ struct NotesPage final : ToolPage {
         rebuild();
     }
     void deleteNote(int idx) {
-        if (idx == openIdx) { flush(); pendingSave = false; }
+        if (idx == openIdx && !flush()) return;
         const Note n = store.notes[idx];
-        const bool hadFile = access(NoteStore::pathOf(n.id).c_str(), F_OK) == 0;
-        if (!store.trash(idx)) { fail("Could not delete the note"); return; }
+        const bool hadFile = !n.linked() && access(NoteStore::pathOf(n.id).c_str(), F_OK) == 0;
+        if (!store.trash(idx)) { fail(n.linked() ? "Could not remove the file from Notes" : "Could not delete the note"); return; }
         store.savePins();
         if (hadFile) { hasTrashed = true; trashedId = n.id; trashedPinned = n.pinned; trashedAt = Clock::now(); }
         openIdx = -1;
@@ -192,6 +259,11 @@ struct NotesPage final : ToolPage {
     static Rect pinBtn(const Rect& c) { return {c.x + c.w - 2 * kBtn - 20, c.y + c.h - kBtn - 12, kBtn, kBtn}; }
     static Rect trashBtn(const Rect& c) { return {c.x + c.w - kBtn - 12, c.y + c.h - kBtn - 12, kBtn, kBtn}; }
     Rect fabRect() const { return {W - kFab - 20, H - kFab - 20, kFab, kFab}; }
+    Rect openRect() const {
+        const Rect f = fabRect();
+        const double w = textW("Open Markdown", 15, true) + 62;
+        return {f.x - w - kGap, f.y + 8, w, f.h - 16};
+    }
     Rect clearRect() const { return {W - 48, (kSearchH - kBtn) / 2, kBtn, kBtn}; }
     Rect topRect(int which) const {
         const double y = (kTopH - 48) / 2;
@@ -215,7 +287,7 @@ struct NotesPage final : ToolPage {
     }
     bool chipVisible() const { return !status.empty() || hasTrashed; }
     Rect undoRect() const { const Rect c = chipRect(); const double w = textW("Undo", 15, true) + 36; return {c.x + c.w - w - 6, c.y + 6, w, c.h - 12}; }
-    void clearHover() { hoverCard = -1; hoverBtn = 0; hoverTop = TopNone; hoverFab = hoverClear = hoverUndo = dragging = false; mdbar.hover = mdbar.pressed = -1; bubbleHide(tip); }
+    void clearHover() { hoverCard = -1; hoverBtn = 0; hoverTop = TopNone; hoverFab = hoverOpen = hoverClear = hoverUndo = dragging = false; mdbar.hover = mdbar.pressed = -1; bubbleHide(tip); }
 
     int cardAt(double x, double y) const {
         const Grid gr = grid();
@@ -270,7 +342,7 @@ struct NotesPage final : ToolPage {
         rrect(cr, c.x, c.y, c.w, c.h, kCardR);
         src(cr, hot ? mix(fg, bg, 0.08) : bg);
         cairo_fill(cr);
-        const std::string title = mdPlain(titleOf(n.content));
+        const std::string title = n.linked() ? n.filename() : mdPlain(titleOf(n.content));
         const double tw = c.w - 40 - (n.pinned ? 30 : 0);
         box(cr, title.empty() ? "Untitled" : title, c.x + 20, c.y + 18, tw, 0, 19, true, fg, title.empty() ? 0.6 : 1, !title.empty());
         const double py = c.y + 56, ph = c.h - 56 - 52;
@@ -279,7 +351,7 @@ struct NotesPage final : ToolPage {
         if (n.pinned) ::icon(cr, "pin", c.x + c.w - 20 - 22, c.y + 18, 22, fg, true);
         if (!hot) return;
         roundButton(cr, pinBtn(c), "pin", bg, fg, btn == 1, n.pinned);
-        roundButton(cr, trashBtn(c), "trash-bin-minimalistic", bg, fg, btn == 2);
+        roundButton(cr, trashBtn(c), n.linked() ? "link-broken" : "trash-bin-minimalistic", bg, fg, btn == 2);
     }
     void drawList(cairo_t* cr) {
         drawSearch(cr);
@@ -303,6 +375,13 @@ struct NotesPage final : ToolPage {
         box(cr, msg, (W - mw) / 2, cy + 6, mw + 4, 0, 20, true, g.color("on_surface_variant"), 1, false);
     }
     void drawFab(cairo_t* cr) {
+        const Rect open = openRect();
+        const Color fill = g.color("secondary_container"), ink = g.color("on_secondary_container");
+        rrect(cr, open.x, open.y, open.w, open.h, 16);
+        src(cr, hoverOpen ? mix(ink, fill, 0.1) : fill);
+        cairo_fill(cr);
+        ::icon(cr, "folder-open", open.x + 14, open.y + 12, 24, ink);
+        box(cr, "Open Markdown", open.x + 46, open.y + 14, open.w - 56, 0, 15, true, ink, 1, false);
         const Rect f = fabRect();
         rrect(cr, f.x, f.y + 3, f.w, f.h, 20);
         src(cr, Color{0, 0, 0}, 0.18);
@@ -324,9 +403,15 @@ struct NotesPage final : ToolPage {
         roundButton(cr, topRect(TopMode), mode == Mode::Preview ? "pen" : "eye", bg, fg, hoverTop == TopMode, mode == Mode::Preview);
         roundButton(cr, topRect(TopPin), "pin", bg, fg, hoverTop == TopPin, n.pinned);
         roundButton(cr, topRect(TopCopy), "copy", bg, fg, hoverTop == TopCopy);
-        roundButton(cr, topRect(TopTrash), "trash-bin-minimalistic", bg, g.color(hoverTop == TopTrash ? "error" : "on_surface"), hoverTop == TopTrash);
-        const std::string title = mdPlain(titleOf(ed.s));
-        box(cr, title.empty() ? "Untitled" : title, 64, (kTopH - 26) / 2, W - 64 - 240, 0, 22, true, fg, title.empty() ? 0.5 : 1, !title.empty());
+        roundButton(cr, topRect(TopTrash), n.linked() ? "link-broken" : "trash-bin-minimalistic", bg,
+            g.color(hoverTop == TopTrash && !n.linked() ? "error" : "on_surface"), hoverTop == TopTrash);
+        if (n.linked()) {
+            box(cr, n.filename(), 64, 4, W - 64 - 240, 0, 20, true, fg, 1, true);
+            box(cr, n.file, 64, 31, W - 64 - 240, 0, 12, false, g.color("on_surface_variant"), 1, true);
+        } else {
+            const std::string title = mdPlain(titleOf(ed.s));
+            box(cr, title.empty() ? "Untitled" : title, 64, (kTopH - 26) / 2, W - 64 - 240, 0, 22, true, fg, title.empty() ? 0.5 : 1, !title.empty());
+        }
     }
     void drawPreviewMode(cairo_t* cr, const Rect& t, const Tone& tone) {
         edViewH = t.h;
@@ -431,6 +516,7 @@ struct NotesPage final : ToolPage {
         int top = TopNone;
         if (view == View::Edit) for (int t : {TopBack, TopMode, TopPin, TopCopy, TopTrash}) if (topRect(t).contains(x, y)) top = t;
         const bool fab = view == View::List && fabRect().contains(x, y);
+        const bool opening = view == View::List && openRect().contains(x, y);
         const bool clr = view == View::List && !query.empty() && clearRect().contains(x, y);
         const bool und = hasTrashed && status.empty() && undoRect().contains(x, y);
         int md = -1;
@@ -445,8 +531,8 @@ struct NotesPage final : ToolPage {
                 bubbleShow(tip, t.tip, keys.empty() ? name : name + " (" + keys + ")", r.x, r.y, r.w, r.h, W, H);
             } else bubbleHide(tip);
         }
-        bool changed = mdChanged || card != hoverCard || btn != hoverBtn || top != hoverTop || fab != hoverFab || clr != hoverClear || und != hoverUndo;
-        hoverCard = card; hoverBtn = btn; hoverTop = top; hoverFab = fab; hoverClear = clr; hoverUndo = und;
+        bool changed = mdChanged || card != hoverCard || btn != hoverBtn || top != hoverTop || fab != hoverFab || opening != hoverOpen || clr != hoverClear || und != hoverUndo;
+        hoverCard = card; hoverBtn = btn; hoverTop = top; hoverFab = fab; hoverOpen = opening; hoverClear = clr; hoverUndo = und;
         if (dragging) changed = dragTo(x, y) || changed;
         return changed;
     }
@@ -458,7 +544,7 @@ struct NotesPage final : ToolPage {
         return true;
     }
     bool leave() override {
-        const bool changed = hoverCard >= 0 || hoverTop != TopNone || hoverFab || hoverClear || hoverUndo || mdbar.hover >= 0;
+        const bool changed = hoverCard >= 0 || hoverTop != TopNone || hoverFab || hoverOpen || hoverClear || hoverUndo || mdbar.hover >= 0;
         flush();
         clearHover();
         return changed;
@@ -477,7 +563,7 @@ struct NotesPage final : ToolPage {
             return editCard().contains(x, y) ? Cursor::Text : Cursor::Default;
         }
         if (hasTrashed && status.empty() && undoRect().contains(x, y)) return Cursor::Pointer;
-        if (fabRect().contains(x, y) || cardAt(x, y) >= 0 || (!query.empty() && clearRect().contains(x, y))) return Cursor::Pointer;
+        if (fabRect().contains(x, y) || openRect().contains(x, y) || cardAt(x, y) >= 0 || (!query.empty() && clearRect().contains(x, y))) return Cursor::Pointer;
         return y < kSearchH ? Cursor::Text : Cursor::Default;
     }
 
@@ -486,6 +572,7 @@ struct NotesPage final : ToolPage {
         if (hasTrashed && status.empty() && undoRect().contains(x, y)) { undoDelete(); return true; }
         if (view == View::Edit) return clickEditor(x, y);
         if (fabRect().contains(x, y)) { newNote(); return true; }
+        if (openRect().contains(x, y)) { pickMarkdown(); return true; }
         if (!query.empty() && clearRect().contains(x, y)) { query.clear(); rebuild(); return true; }
         const int card = cardAt(x, y);
         if (card < 0) return false;
@@ -572,7 +659,11 @@ struct NotesPage final : ToolPage {
         blinkBase = Clock::now();
     }
 
-    bool key(const KeyEvent& k) override { return view == View::Edit ? editKey(k) : listKey(k); }
+    bool key(const KeyEvent& k) override {
+        if (k.ctrl && lowerSym(k.sym) == XKB_KEY_o) { pickMarkdown(); return true; }
+        if (k.ctrl && lowerSym(k.sym) == XKB_KEY_s && view == View::Edit) { flush(); return true; }
+        return view == View::Edit ? editKey(k) : listKey(k);
+    }
 
     bool listKey(const KeyEvent& k) {
         const xkb_keysym_t s = lowerSym(k.sym);
@@ -710,9 +801,12 @@ struct NotesPage final : ToolPage {
     bool tick() override {
         const auto now = Clock::now();
         bool redraw = false;
-        if (pendingSave && now - editedAt >= std::chrono::milliseconds(static_cast<int>(kSaveDelayMs))) flush();
+        if (picker.finished()) { finishPicker(); redraw = true; }
+        if (pendingSave && !saveBlocked && now - editedAt >= std::chrono::milliseconds(static_cast<int>(kSaveDelayMs))) {
+            if (!flush()) redraw = true;
+        }
         if (hasTrashed && now - trashedAt > std::chrono::milliseconds(static_cast<int>(kChipMs))) { hasTrashed = false; redraw = true; }
-        if (!status.empty() && now - statusAt > std::chrono::milliseconds(4000)) { status.clear(); redraw = true; }
+        if (!saveBlocked && !status.empty() && now - statusAt > std::chrono::milliseconds(4000)) { status.clear(); redraw = true; }
         if ((view == View::Edit || !query.empty()) && blinkOn() != blinkShown) { blinkShown = blinkOn(); redraw = true; }
         if (std::abs(scrollTarget - scrollPos) > 0.5) {
             scrollPos += (scrollTarget - scrollPos) * 0.35;
@@ -721,7 +815,7 @@ struct NotesPage final : ToolPage {
         if (listEl.step() | edEl.step()) redraw = true;
         return redraw;
     }
-    bool animating() const override { return pendingSave || tipMoving || std::abs(scrollTarget - scrollPos) > 0.5 || listEl.over != 0 || edEl.busy(); }
+    bool animating() const override { return (pendingSave && !saveBlocked) || picker.active() || tipMoving || std::abs(scrollTarget - scrollPos) > 0.5 || listEl.over != 0 || edEl.busy(); }
 };
 }
 

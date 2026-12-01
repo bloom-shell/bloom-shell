@@ -14,6 +14,20 @@ bool hotIn(const Rect& r, const Rect& visible, int id, int arg = 0) {
 }
 
 const Entry& entryAt(int viewIndex) { return pane().entries[static_cast<size_t>(pane().view[static_cast<size_t>(viewIndex)])]; }
+bool markdownFilename(const std::string& name) {
+    const auto extension = extensionOf(name);
+    return extension == "md" || extension == "markdown";
+}
+const Entry* markdownSelection() {
+    const auto& p = pane();
+    if (p.selected.size() != 1) return nullptr;
+    for (const int index : p.view) {
+        const Entry& e = p.entries[static_cast<size_t>(index)];
+        if (e.regular && p.selected.count(e.path)) return &e;
+    }
+    return nullptr;
+}
+
 constexpr double kBarW = 14;  // the room the scroll bar takes at the right of the files
 bool isSelected(const Entry& e) { return pane().selected.count(e.path) > 0; }
 bool inTrash() { return pane().cwd == trashFiles(); }
@@ -186,7 +200,7 @@ void drawHeader(cairo_t* cr, int W) {
     const double searchW = g.split ? splitX - 12 - x : std::clamp(W * 0.2, 150.0, 260.0);
     const double searchX = splitX - 12 - searchW;
     if (!g.split) drawCrumbs(cr, {x, y, searchX - 12 - x, h});
-    discButton(cr, {splitX, y, h, h}, BtnSplit, "sidebar-minimalistic", g.split);
+    if (!g.pickMarkdown) discButton(cr, {splitX, y, h, h}, BtnSplit, "sidebar-minimalistic", g.split);
     drawField(cr, {searchX, y, searchW, h}, SearchField, pane().search, 1, i18n::tr("Search"), true);
     discButton(cr, {viewX, y, h, h}, BtnView, pane().mode == ViewMode::Icons ? "widget" : pane().mode == ViewMode::Compact ? "widget-2" : "list");
     discButton(cr, {sortX, y, h, h}, BtnSort, pane().descending ? "sort-from-top-to-bottom" : "sort-from-bottom-to-top");
@@ -835,6 +849,19 @@ std::string diskSpaceLabel(const fs::space_info& space, bool percent) {
 
 void drawStatus(cairo_t* cr, const Rect& bar) {
     const Pane& p = pane();
+    if (g.pickMarkdown) {
+        const auto* selected = markdownSelection();
+        const Rect open{bar.x + bar.w - 100, bar.y, 100, bar.h};
+        const Color ink = color(selected ? "on_primary" : "on_surface_variant");
+        const bool hovered = selected && hot(open, PickOpen);
+        rrect(cr, open.x, open.y, open.w, open.h, open.h / 2);
+        src(cr, selected ? mix(ink, color("primary"), hovered ? 0.12 : 0) : color("surface_container_high"));
+        cairo_fill(cr);
+        text(cr, i18n::tr("Open"), open.x, open.y + (open.h - 19) / 2, 14, true, ink, selected ? 1 : 0.55, open.w, 1);
+        const std::string label = selected ? selected->name : i18n::tr("Choose a Markdown file");
+        text(cr, label, bar.x + 8, bar.y + (bar.h - 18) / 2, 13, false, color("on_surface_variant"), 1, bar.w - 120);
+        return;
+    }
     std::string summary;
     if (p.loading) summary = i18n::tr("Loading…");
     else if (p.selectionFolders + p.selectionFiles > 0) {
@@ -1003,7 +1030,7 @@ void drawContent(cairo_t* cr, const Rect& card) {
         const std::string msg = p.loading ? i18n::tr("Loading…") : !p.loadError.empty() ? p.loadError : !p.search.s.empty() ? i18n::tr("No file matches your search") : i18n::tr("This folder is empty");
         if (!emptyFolder) text(cr, msg, area.x, area.y + area.h / 2 - 10, 16, false, color("on_surface_variant"), 0.8, area.w, 1);
         else {  // an empty folder: a Material shape with an empty box, what it says, and two buttons to put something in it
-            const bool offer = !inTrash();
+            const bool offer = !g.pickMarkdown && !inTrash();
             const double shape = 120, textH = 24, btnH = 40, group = shape + 20 + textH + (offer ? 24 + btnH : 0);
             const double top = area.y + std::max(0.0, (area.h - group) / 2), cx = area.x + area.w / 2;
             shapePath(cr, "Cookie9Sided", cx - shape / 2, top, shape);

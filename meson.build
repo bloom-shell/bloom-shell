@@ -70,8 +70,9 @@ text_input = [
   custom_target('text-input-v3-code', input: text_input_xml, output: 'text-input-unstable-v3-protocol.c',
     command: [scanner, 'private-code', '@INPUT@', '@OUTPUT@']),
 ]
+gio = dependency('gio-2.0')
 executable('end4pC-tools', 'src/tools.cpp', generated, text_input,
-  dependencies: [wayland_client, pangocairo, pangoft2, fontconfig, gdkpixbuf, rsvg, xkb, threads],
+  dependencies: [wayland_client, pangocairo, pangoft2, fontconfig, gdkpixbuf, rsvg, xkb, threads, gio],
   install: false)
 
 executable('end4pC-lock', 'src/lock.cpp', generated,
@@ -143,7 +144,6 @@ else
 endif
 
 # Fil3s: the file manager (src/files/). Light on purpose: no libraries beyond the ones every window of the shell already uses.
-gio = dependency('gio-2.0')
 executable('end4pC-fil3s', 'src/files/fil3s.cpp', generated,
   dependencies: [wayland_client, pangocairo, pangoft2, fontconfig, gdkpixbuf, rsvg, xkb, threads, gio],
   install: false)

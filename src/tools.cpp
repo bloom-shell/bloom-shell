@@ -39,6 +39,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
 #include <fstream>
 #include <future>
 #include <thread>
@@ -547,9 +548,9 @@ Rect imeCaretFor(const std::string& value, size_t at, Rect field, double px) {
 }
 
 #include "tools/page_translator.inc"
+#include "tools/page_converter.inc"
 #include "tools/page_notes.inc"
 #include "tools/page_freeform.inc"
-#include "tools/page_converter.inc"
 #include "tools/page_video.inc"
 #include "tools/page_timers.inc"
 #include "tools/textbox.inc"

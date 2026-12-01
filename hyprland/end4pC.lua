@@ -115,6 +115,15 @@ hl.window_rule({
     decorate    = false,
 })
 
+-- Fil3s picker opens in front of Tools without changing normal Fil3s windows.
+hl.window_rule({
+    name  = "end4pC-fil3s-picker",
+    match = { class = "^end4pC-fil3s-picker$" },
+    float  = true,
+    center = true,
+    size   = "960 620",
+})
+
 -- Task Manager (end4pC-tools tasks): the same kind of window as Tools, with a name of its own.
 hl.window_rule({
     name  = "end4pC-tasks",

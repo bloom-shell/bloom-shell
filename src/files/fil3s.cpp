@@ -3,6 +3,7 @@
 // a thread, thumbnails decoded in workers, no toolkit. It looks like the rest of the shell and does the everyday things: browse, search, copy, move,
 // rename, trash, convert images / video / audio with one click, make and extract archives.
 //   end4pC-fil3s [folder]     without arguments it opens your home folder
+//   end4pC-fil3s --pick-markdown [folder]     writes the selected path to stdout
 #include <cairo.h>
 #include <fcntl.h>
 #include <limits.h>
@@ -66,7 +67,7 @@ struct Field {
 constexpr int kDefaultW = 1180, kDefaultH = 720, kMinW = 760, kMinH = 480;
 constexpr double kPad = 16, kHeaderH = 56, kSideW = 248, kRadius = 28;
 
-enum Id { None, PreviewClose, PreviewOpen, PreviewPrev, PreviewNext, BtnStyle, BtnBack, BtnForward, BtnUp, BtnClose, BtnView, BtnSort, BtnSplit, BtnHidden, BtnNew, AddressBar, AddressField, BtnGo, BtnCopyPath, Crumb, SideEmpty, ScrollThumb, ScrollTrack, PlaceRow, Item, SearchField, SearchClear, MenuRow, DialogOk, DialogCancel, DialogField, Scrim, StatusCancel, DiskSpace, EmptyNewFile, EmptyNewFolder, Empty };
+enum Id { None, PreviewClose, PreviewOpen, PreviewPrev, PreviewNext, BtnStyle, BtnBack, BtnForward, BtnUp, BtnClose, BtnView, BtnSort, BtnSplit, BtnHidden, BtnNew, AddressBar, AddressField, BtnGo, BtnCopyPath, Crumb, SideEmpty, ScrollThumb, ScrollTrack, PlaceRow, Item, SearchField, SearchClear, MenuRow, DialogOk, DialogCancel, DialogField, Scrim, StatusCancel, PickOpen, DiskSpace, EmptyNewFile, EmptyNewFolder, Empty };
 struct Hit { Rect r; int id, arg, pane; };
 enum class ViewMode { Icons, Details, Compact };
 enum class IconStyle { Classic, Manila, Tonal, Stack, Squircle, Expressive };  // how folders and files are drawn (the button of the header)
@@ -166,6 +167,8 @@ struct App {
     Buffer buffers[3];
     int width = kDefaultW, height = kDefaultH;
     bool configured = false, running = true, dirty = true;
+    bool pickMarkdown = false;
+    std::string pickedPath;
 
     xkb_context* xkbCtx = nullptr;
     xkb_keymap* xkbMap = nullptr;
