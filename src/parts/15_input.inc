@@ -26,6 +26,11 @@ bool anyPopupOpen(const App& app) {
 void syncCatcher(App& app) {
     const bool pinnedMediaOnly = app.mediaPinned && app.media.open() && !(app.sel.open() || app.launcher.open() || app.power.open() || app.cc.open() || app.panel.open() || app.clockP.open() || app.tmenu.open() || app.amenu.open() || app.btMenu.open() || app.dmenu.open());
     const bool want = anyPopupOpen(app) && !pinnedMediaOnly;
+    if (app.deskEditControlsHidden != want) {
+        app.deskEditControlsHidden = want;
+        for (DeskWidget* widget : deskList(app))
+            if (widget->editing) deskDraw(app, *widget, true);
+    }
     if (want && !app.catSurface && app.compositor && app.layerShell && app.shm) {
         app.catSurface = wl_compositor_create_surface(app.compositor);
         app.catLayer = zwlr_layer_shell_v1_get_layer_surface(app.layerShell, app.catSurface, nullptr, ZWLR_LAYER_SHELL_V1_LAYER_TOP, "end4pC-catcher");

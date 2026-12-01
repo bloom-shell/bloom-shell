@@ -2,6 +2,7 @@
 constexpr int kDeskAlts = 4;
 constexpr int kDeskRoom = 22;
 constexpr int kDeskEditExtra = 48;
+int deskTopRoom(const DeskWidget& d) { return kDeskRoom + (d.editing ? kDeskEditExtra : 0); }
 constexpr int kDeskEdges[8] = {1 | 4, 4, 2 | 4, 2, 2 | 8, 8, 1 | 8, 1};
 constexpr int kDeskMove = 5003, kDeskTap = 5004, kDeskHandle = 5010, kDeskDone = 5020, kDeskTidy = 5021;
 
@@ -82,10 +83,10 @@ int deskUsableH(const App& app) {
 
 void deskSurfSize(const App& app, const DeskWidget& d, int& sw, int& sh) {
     sw = d.w + 2 * kDeskRoom;
-    sh = d.h + 2 * kDeskRoom + (d.editing ? kDeskEditExtra : 0);
+    sh = d.h + deskTopRoom(d) + kDeskRoom + (d.editing ? kDeskEditExtra : 0);
     if (wmKind() != Wm::Niri || d.ml < 0) return;
     sw = std::min(sw, std::max(1, deskUsableW(app, d.ml - kDeskRoom, 1)));
-    sh = std::min(sh, std::max(1, deskUsableH(app) - (d.mt - kDeskRoom)));
+    sh = std::min(sh, std::max(1, deskUsableH(app) - (d.mt - deskTopRoom(d))));
 }
 
 Rect rectIntersect(const Rect& a, const Rect& b) {
@@ -169,7 +170,7 @@ void deskDraw(App& app, DeskWidget& d, bool force) {
     deskSurfSize(app, d, cardSW, cardSH);
     const int W = d.w, H = d.h, SW = big ? d.fullW : cardSW, SH = big ? d.fullH : cardSH;
     const int gapNow = deskGap(app);
-    const double ox = big ? d.ml : kDeskRoom, oy = big ? d.mt : kDeskRoom;
+    const double ox = big ? d.ml : kDeskRoom, oy = big ? d.mt : deskTopRoom(d);
     hidpi::Frame hf;
     if (!hidpi::begin(hf, SW, SH, d.scale.factor(), "end4pC-widget")) return;
     cairo_surface_t* surface = hf.surface;
@@ -194,21 +195,22 @@ void deskDraw(App& app, DeskWidget& d, bool force) {
     const bool unlocked = !app.cfg.widgetsLocked;
     d.hits.clear();
     const bool handles = unlocked && !d.noMove;
+    const bool showEdit = handles && d.editing && !app.deskEditControlsHidden;
     const double tapW = W, tapH = H;
     if (!handles && d.tap) d.hits.push_back({kDeskTap, Rect{0, 0, tapW, tapH}});
     if (handles) d.hits.push_back({kDeskMove, Rect{0, 0, static_cast<double>(W), d.moveZone < 0 ? static_cast<double>(H) : std::min<double>(d.moveZone, H)}});
     if (d.paint) d.paint(app, d, cr, W, H);
 
-    if (handles && !d.editing) {
+    if (handles && (!d.editing || !d.resizable)) {
         const bool hot = d.hover == kDeskMove || (d.drag && d.moveMode);
         roundedRect(cr, W / 2.0 - 18, 8, 36, 4, 2);
         if (d.lightHandle) cairo_set_source_rgba(cr, 1, 1, 1, hot ? 0.95 : 0.55);
         else setSource(cr, app.color(hot ? "primary" : "outline"), hot ? 1.0 : 0.5);
         cairo_fill(cr);
     }
-    if (handles && d.resizable && d.editing) {
+    if (showEdit && d.resizable) {
         const double r = std::min<double>(d.radius, std::min(W, H) / 2.0), o = r * (1 - std::cos(M_PI / 4));
-        const Color accent = app.color("primary"), ring = app.color("on_primary");
+        const Color accent = app.color("primary");
         roundedRect(cr, 1, 1, W - 2, H - 2, std::max(0.0, r - 1));
         setSource(cr, accent, 0.35);
         cairo_set_line_width(cr, 1);
@@ -234,27 +236,65 @@ void deskDraw(App& app, DeskWidget& d, bool force) {
             cairo_stroke(cr);
             d.hits.push_back({kDeskHandle + i, Rect{px[i] - 14, py[i] - 14, 28, 28}});
         }
-        auto button = [&](const Rect& box, const char* label, int id, bool filled) {
+    }
+    if (showEdit) {
+        const Color accent = app.color("primary");
+        constexpr int labelW = 88, buttonGap = 8, offset = 8;
+        int buttonH = 32;
+        constexpr int compactW = 32;
+        int buttonW = W < 2 * labelW + buttonGap ? compactW : labelW;
+        int toolbarW = 2 * buttonW + buttonGap;
+        double x = (W - toolbarW) / 2.0;
+        const auto fits = [&](int y) {
+            return d.mt + y >= 0 && d.mt + y + buttonH <= deskUsableH(app) &&
+                oy + y >= 0 && oy + y + buttonH <= SH &&
+                !deskOverlaps(app, d, d.ml + static_cast<int>(x), d.mt + y, toolbarW, buttonH);
+        };
+        const int below = H + offset, above = -offset - buttonH;
+        int y = fits(below) ? below : above;
+        if (!fits(y) && buttonW == labelW) {
+            buttonW = compactW;
+            toolbarW = 2 * buttonW + buttonGap;
+            x = (W - toolbarW) / 2.0;
+            y = fits(below) ? below : above;
+        }
+        if (!fits(y)) {
+            // Keep the fallback clear of the resize grips, even on an 80px image.
+            buttonW = std::min(buttonW, (W - 32 - buttonGap) / 2);
+            x = (W - (2 * buttonW + buttonGap)) / 2.0;
+            if (H < 96) buttonH = 24;
+            y = 16;
+        }
+        const bool icons = buttonW != labelW;
+        auto button = [&](const Rect& box, const char* label, const char* icon, int id, bool filled) {
             const bool hot = d.hover == id;
             roundedRect(cr, box.x, box.y, box.w, box.h, box.h / 2);
             if (filled) setSource(cr, accent, hot ? 1.0 : 0.92);
             else { setSource(cr, app.color("surface_container_highest"), hot ? 1.0 : 0.92); }
             cairo_fill(cr);
+            d.hits.push_back({id, box});
+            const Color ink = app.color(filled ? "on_primary" : "on_surface");
+            if (icons) {
+                constexpr double size = 16;
+                drawIcon(cr, icon, box.x + (box.w - size) / 2, box.y + (box.h - size) / 2, size, ink, false);
+                return;
+            }
             PangoLayout* dl = pango_cairo_create_layout(cr);
             PangoFontDescription* dfd = pango_font_description_from_string("Sans Bold 11");
             pango_layout_set_font_description(dl, dfd);
             pango_font_description_free(dfd);
+            pango_layout_set_width(dl, (buttonW - 12) * PANGO_SCALE);
+            pango_layout_set_ellipsize(dl, PANGO_ELLIPSIZE_END);
             pango_layout_set_text(dl, i18n::tr(label), -1);
             int tw = 0, th = 0;
             pango_layout_get_pixel_size(dl, &tw, &th);
-            setSource(cr, filled ? ring : app.color("on_surface"));
+            setSource(cr, ink);
             cairo_move_to(cr, box.x + (box.w - tw) / 2, box.y + (box.h - th) / 2);
             pango_cairo_show_layout(cr, dl);
             g_object_unref(dl);
-            d.hits.push_back({id, box});
         };
-        button({W / 2.0 - 92, H + 12.0, 88, 34}, "Tidy", kDeskTidy, false);
-        button({W / 2.0 + 4, H + 12.0, 88, 34}, "Done", kDeskDone, true);
+        button({x, y, buttonW, buttonH}, "Tidy", "sort-vertical", kDeskTidy, false);
+        button({x + buttonW + buttonGap, y, buttonW, buttonH}, "Done", "check-circle", kDeskDone, true);
     }
 
     cairo_destroy(cr);
@@ -272,8 +312,18 @@ void deskDraw(App& app, DeskWidget& d, bool force) {
         });
     wl_region* region = wl_compositor_create_region(app.compositor);
     if (big) wl_region_add(region, 0, 0, SW, SH);
-    else if (d.editing) wl_region_add(region, kDeskRoom - 12, kDeskRoom - 12, W + 24, H + 24 + kDeskEditExtra);
-    else wl_region_add(region, kDeskRoom, kDeskRoom, W, H);
+    else {
+        wl_region_add(region, kDeskRoom, deskTopRoom(d), W, H);
+        if (showEdit) {
+            for (const auto& [id, r] : d.hits) {
+                if (id != kDeskTidy && id != kDeskDone && (id < kDeskHandle || id >= kDeskHandle + 8)) continue;
+                const auto hit = rectIntersect({ox + r.x, oy + r.y, r.w, r.h}, {0, 0, static_cast<double>(SW), static_cast<double>(SH)});
+                if (hit.w <= 0 || hit.h <= 0) continue;
+                const int l = static_cast<int>(std::floor(hit.x)), t = static_cast<int>(std::floor(hit.y));
+                wl_region_add(region, l, t, static_cast<int>(std::ceil(hit.x + hit.w)) - l, static_cast<int>(std::ceil(hit.y + hit.h)) - t);
+            }
+        }
+    }
     wl_surface_set_input_region(d.surface, region);
     wl_region_destroy(region);
     hidpi::present(d.surface, buffer, hf, d.scale);
@@ -293,7 +343,7 @@ void onDeskConfigure(void* data, zwlr_layer_surface_v1* layer, uint32_t serial, 
     }
     if (d->reqW && (static_cast<int>(w) != d->reqW || static_cast<int>(h) != d->reqH)) return;
     if (!d->reqW && w > 0) d->w = static_cast<int>(w) - 2 * kDeskRoom;
-    if (!d->reqW && h > 0) d->h = static_cast<int>(h) - 2 * kDeskRoom - (d->editing ? kDeskEditExtra : 0);
+    if (!d->reqW && h > 0) d->h = static_cast<int>(h) - deskTopRoom(*d) - kDeskRoom - (d->editing ? kDeskEditExtra : 0);
     const bool wasSettling = d->settling;
     d->pending = d->settling = false;
     d->configured = true;
@@ -405,7 +455,7 @@ void deskOpen(App& app, DeskWidget& d) {
     deskSurfSize(app, d, d.reqW, d.reqH);
     d.full = d.fullReady = d.settling = false;
     zwlr_layer_surface_v1_set_size(d.layer, d.reqW, d.reqH);
-    zwlr_layer_surface_v1_set_margin(d.layer, d.mt - kDeskRoom, 0, 0, d.ml - kDeskRoom);
+    zwlr_layer_surface_v1_set_margin(d.layer, d.mt - deskTopRoom(d), 0, 0, d.ml - kDeskRoom);
     zwlr_layer_surface_v1_set_exclusive_zone(d.layer, 0);
     zwlr_layer_surface_v1_set_keyboard_interactivity(d.layer, d.wantsKeys ? ZWLR_LAYER_SURFACE_V1_KEYBOARD_INTERACTIVITY_ON_DEMAND : ZWLR_LAYER_SURFACE_V1_KEYBOARD_INTERACTIVITY_NONE);
     zwlr_layer_surface_v1_add_listener(d.layer, &kDeskListener, &d);
@@ -516,7 +566,22 @@ void deskRequestSize(App& app, DeskWidget& d, int w, int h) {
     d.settling = true;
     d.settlingSince = std::chrono::steady_clock::now();
     zwlr_layer_surface_v1_set_size(d.layer, d.reqW, d.reqH);
+    zwlr_layer_surface_v1_set_margin(d.layer, d.mt - deskTopRoom(d), 0, 0, d.ml - kDeskRoom);
     deskDraw(app, d, true);
+}
+
+void deskSetEditing(App& app, DeskWidget& d, bool editing) {
+    if (d.editing == editing) return;
+    if (editing) {
+        for (DeskWidget* other : deskList(app)) {
+            if (other == &d || !other->open() || !other->editing) continue;
+            other->editing = false;
+            if (other->full) deskDraw(app, *other, true);
+            else deskRequestSize(app, *other, other->w, other->h);
+        }
+    }
+    d.editing = editing;
+    if (!d.full) deskRequestSize(app, d, d.w, d.h);
 }
 
 // Starts a drag: the surface becomes the whole usable area and moves to the TOP layer, so the pointer stays inside it
@@ -530,7 +595,7 @@ void deskRaiseFull(App& app, DeskWidget& d) {
     d.armed = false;
     d.frameMode = 0;
     d.frameOx = d.ml - kDeskRoom;
-    d.frameOy = d.mt - kDeskRoom;
+    d.frameOy = d.mt - deskTopRoom(d);
     d.lastGx = d.pressX + d.frameOx;  // (the press happened on the small surface)
     d.lastGy = d.pressY + d.frameOy;
     d.reqW = d.reqH = 0;
@@ -552,7 +617,7 @@ void deskLeaveFull(App& app, DeskWidget& d) {
     d.settling = true;
     d.settlingSince = std::chrono::steady_clock::now();
     zwlr_layer_surface_v1_set_size(d.layer, d.reqW, d.reqH);
-    zwlr_layer_surface_v1_set_margin(d.layer, d.mt - kDeskRoom, 0, 0, d.ml - kDeskRoom);
+    zwlr_layer_surface_v1_set_margin(d.layer, d.mt - deskTopRoom(d), 0, 0, d.ml - kDeskRoom);
     d.configured = true;
     deskDraw(app, d, true);
 }
@@ -701,7 +766,7 @@ void deskMotion(App& app, DeskWidget& d) {
         deskDraw(app, d);
         return;
     }
-    const int id = deskIdAt(d, app.pointerX - kDeskRoom, app.pointerY - kDeskRoom);
+    const int id = deskIdAt(d, app.pointerX - kDeskRoom, app.pointerY - deskTopRoom(d));
     if (id != d.hover) {
         d.hover = id;
         deskDraw(app, d);
@@ -710,10 +775,11 @@ void deskMotion(App& app, DeskWidget& d) {
 }
 
 void deskClick(App& app, DeskWidget& d) {
-    const int id = deskIdAt(d, app.pointerX - kDeskRoom, app.pointerY - kDeskRoom);
+    if (d.glide.on) return;
+    const int id = deskIdAt(d, app.pointerX - kDeskRoom, app.pointerY - deskTopRoom(d));
     if (id == kDeskTap) { if (d.tap) d.tap(app, d); return; }
     if (id == kDeskTidy) { deskTidy(app, d); return; }
-    if (id == kDeskDone) { d.editing = false; deskRequestSize(app, d, d.w, d.h); updateCursor(app); return; }
+    if (id == kDeskDone) { deskSetEditing(app, d, false); updateCursor(app); return; }
     if (id == kDeskMove || (id >= kDeskHandle && id < kDeskHandle + 8)) {
         d.moved = false;
         d.pressX = app.pointerX;
@@ -723,10 +789,10 @@ void deskClick(App& app, DeskWidget& d) {
             d.edge = kDeskEdges[id - kDeskHandle];
             d.rsl = d.ml; d.rst = d.mt; d.rsw = d.w; d.rsh = d.h;
             d.rpx = d.ml + (app.pointerX - kDeskRoom);
-            d.rpy = d.mt + (app.pointerY - kDeskRoom);
+            d.rpy = d.mt + (app.pointerY - deskTopRoom(d));
         }
         d.gx = app.pointerX - kDeskRoom;
-        d.gy = app.pointerY - kDeskRoom;
+        d.gy = app.pointerY - deskTopRoom(d);
         d.grabRight = d.w - d.gx;
         d.grabBottom = d.h - d.gy;
         d.busy = d.dirty = false;
@@ -745,10 +811,8 @@ void deskClick(App& app, DeskWidget& d) {
 }
 
 void deskToggleEdit(App& app, DeskWidget& d) {
-    if (d.drag || d.pressed || app.cfg.widgetsLocked || d.noMove || !d.resizable) return;
-    d.editing = !d.editing;
-    if (d.full) deskDraw(app, d);
-    else deskRequestSize(app, d, d.w, d.h);
+    if (d.drag || d.pressed || d.glide.on || app.cfg.widgetsLocked || d.noMove) return;
+    deskSetEditing(app, d, !d.editing);
     updateCursor(app);
 }
 
@@ -763,6 +827,7 @@ void deskRelease(App& app) {
         }
         if (!d->drag) continue;
         const bool tapped = d->moveMode && !d->moved && d->tap;
+        if (d->moveMode && d->moved && !app.cfg.widgetsLocked) deskSetEditing(app, *d, true);
         d->drag = d->moveMode = false; d->snap = {};
         d->busy = d->dirty = false;
         if (d->moved) d->pinned = true;
@@ -815,7 +880,7 @@ void deskSync(App& app) {
         }
         if (app.cfg.widgetsLocked && d->drag) { d->drag = d->moveMode = false; d->snap = {}; deskSave(*d); deskLeaveFull(app, *d); }
         if (gapChanged && deskFit(app, *d)) {
-            zwlr_layer_surface_v1_set_margin(d->layer, d->mt - kDeskRoom, 0, 0, d->ml - kDeskRoom);
+            zwlr_layer_surface_v1_set_margin(d->layer, d->mt - deskTopRoom(*d), 0, 0, d->ml - kDeskRoom);
             deskSave(*d);
         }
         deskDraw(app, *d);

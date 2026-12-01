@@ -166,7 +166,7 @@ void textWTap(App& app, DeskWidget& d) {
         textWKeyboard(d, ZWLR_LAYER_SURFACE_V1_KEYBOARD_INTERACTIVITY_EXCLUSIVE);
     }
     X.ed.layout(std::max(20.0, d.w - 2 * kTwPad));
-    X.ed.moveTo(X.ed.indexAt(app.pointerX - kDeskRoom - X.ox, app.pointerY - kDeskRoom - X.oy), false);
+    X.ed.moveTo(X.ed.indexAt(app.pointerX - kDeskRoom - X.ox, app.pointerY - deskTopRoom(X) - X.oy), false);
     deskDraw(app, d);
 }
 bool textWTyping(const DeskWidget& d) { return static_cast<const TextW&>(d).typingOn; }

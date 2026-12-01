@@ -1924,6 +1924,7 @@ struct App {
     wl_surface* catSurface = nullptr;
     zwlr_layer_surface_v1* catLayer = nullptr;
     bool onCatcher = false;
+    bool deskEditControlsHidden = false;
     Osd osd;
     int musicFd = -1;
     pid_t musicPid = 0;

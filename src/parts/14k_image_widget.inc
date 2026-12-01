@@ -10,7 +10,7 @@ void imageWLoad(ImageW& X, const std::string& path) {
 }
 
 void imageWEditButton(App& app, DeskWidget& d, cairo_t* cr, int W, int H) {
-    if (!d.editing) return;
+    if (!d.editing || app.deskEditControlsHidden) return;
     PangoLayout* layout = pango_cairo_create_layout(cr);
     PangoFontDescription* fd = pango_font_description_from_string("Sans Bold");
     pango_font_description_set_absolute_size(fd, 13 * PANGO_SCALE);
@@ -19,19 +19,25 @@ void imageWEditButton(App& app, DeskWidget& d, cairo_t* cr, int W, int H) {
     pango_layout_set_text(layout, i18n::tr("Change image"), -1);
     int tw = 0, th = 0;
     pango_layout_get_pixel_size(layout, &tw, &th);
-    constexpr double kIcon = 18, kGap = 8, kPad = 16, kH = 36;
-    const double bw = kPad + kIcon + kGap + tw + kPad, bx = (W - bw) / 2.0, by = H - kH - 18;
+    constexpr double kGap = 8, kPad = 16;
+    const double labelledWidth = 2 * kPad + 18 + kGap + tw;
+    const bool compact = labelledWidth > W - 32 || H < 96;
+    const double iconSize = compact ? 16 : 18, height = compact ? 24 : 36;
+    const double bw = compact ? 32 : labelledWidth, bx = (W - bw) / 2.0, by = H - height - 16;
     const bool hot = d.hover == kDeskTap;
-    roundedRect(cr, bx, by, bw, kH, kH / 2);
+    roundedRect(cr, bx, by, bw, height, height / 2);
     setSource(cr, app.color(hot ? "secondary_container" : "surface_container_highest"), hot ? 1.0 : 0.92);
     cairo_fill(cr);
     const Color ink = app.color(hot ? "on_secondary_container" : "on_surface");
-    drawIcon(cr, "gallery", bx + kPad, by + (kH - kIcon) / 2.0, kIcon, ink, true);
-    setSource(cr, ink);
-    cairo_move_to(cr, bx + kPad + kIcon + kGap, by + (kH - th) / 2.0);
-    pango_cairo_show_layout(cr, layout);
+    drawIcon(cr, "gallery", bx + (compact ? (bw - iconSize) / 2 : kPad),
+             by + (height - iconSize) / 2, iconSize, ink, true);
+    if (!compact) {
+        setSource(cr, ink);
+        cairo_move_to(cr, bx + kPad + iconSize + kGap, by + (height - th) / 2.0);
+        pango_cairo_show_layout(cr, layout);
+    }
     g_object_unref(layout);
-    d.hits.push_back({kDeskTap, Rect{bx, by, bw, kH}});
+    d.hits.push_back({kDeskTap, Rect{bx, by, bw, height}});
 }
 
 void imageWPaint(App& app, DeskWidget& d, cairo_t* cr, int W, int H) {
@@ -58,7 +64,14 @@ void imageWPaint(App& app, DeskWidget& d, cairo_t* cr, int W, int H) {
         return;
     }
     const int isz = static_cast<int>(std::clamp(std::min(W, H) / 3.0, 28.0, 90.0));
-    drawIcon(cr, "gallery", (W - isz) / 2.0, H / 2.0 - isz / 2.0 - 8, isz, app.color("on_primary_container"), true);
+    const bool showPrompt = W >= 112 && H >= 96;
+    drawIcon(cr, "gallery", (W - isz) / 2.0, (H - isz) / 2.0 - (showPrompt ? 8 : 0), isz, app.color("on_primary_container"), true);
+    if (!showPrompt) {
+        endClipGroup(cr, cut);
+        cairo_restore(cr);
+        imageWEditButton(app, d, cr, W, H);
+        return;
+    }
     PangoLayout* layout = pango_cairo_create_layout(cr);
     PangoFontDescription* fd = pango_font_description_from_string("Sans");
     pango_font_description_set_absolute_size(fd, 14 * PANGO_SCALE);

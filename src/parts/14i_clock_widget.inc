@@ -536,7 +536,7 @@ void clockWTick(App& app, std::chrono::steady_clock::time_point now, int& timeou
             const int nw = static_cast<int>(fw), nh = static_cast<int>(fh);
             X.w = nw; X.h = nh;
             if (deskFit(app, X)) {
-                zwlr_layer_surface_v1_set_margin(X.layer, X.mt - kDeskRoom, 0, 0, X.ml - kDeskRoom);
+                zwlr_layer_surface_v1_set_margin(X.layer, X.mt - deskTopRoom(X), 0, 0, X.ml - kDeskRoom);
                 deskSave(X);
             }
             deskRequestSize(app, X, nw, nh);
