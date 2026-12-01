@@ -390,6 +390,7 @@ void openPkgbuild(const Pkg& p) {
     g.pkgbuildOpen = true;
     g.pkgbuildLoading = true;
     g.pkgbuild.clear();
+    g.pkgbuildCopy = PkgbuildCopy::Ready;
     g.pkgbuildScroll = 0;
     g.dirty = true;
     std::thread([name = p.id, base = p.packageBase, needsMetadata = p.makeDepends.empty(), serial]() mutable {
@@ -767,12 +768,22 @@ void onClick(uint32_t button) {
         if (id == DialogSecond && isInstalled(p)) {
             enqueue("remove", p);
             closeTopDialog();
-        } else if (id == PackageWebsite && (p.url.starts_with("https://") || p.url.starts_with("http://"))) {
+        } else if (id == PackageWebsite && hasPackageWebsite(p)) {
             spawn({"xdg-open", p.url});
         } else if (id == AurPageLink && sw::validPackageName(p.id)) {
             spawn({"xdg-open", "https://aur.archlinux.org/packages/" + urlEncode(p.id)});
         } else if (id == AurRetry && !g.pkgbuildLoading && g.pkgbuild.empty()) {
             openPkgbuild(p);
+        } else if (id == AurCopy && loaded && g.pkgbuildCopy != PkgbuildCopy::Pending) {
+            g.pkgbuildCopy = PkgbuildCopy::Pending;
+            std::thread([script = g.pkgbuild, serial = g.pkgbuildSerial] {
+                const bool copied = runWrite({"wl-copy", "--type", "text/plain;charset=utf-8"}, script);
+                post([copied, serial] {
+                    if (!g.pkgbuildOpen || g.pkgbuildSerial != serial) return;
+                    g.pkgbuildCopy = copied ? PkgbuildCopy::Copied : PkgbuildCopy::Failed;
+                    g.dirty = true;
+                });
+            }).detach();
         } else if (id == AurConfirm && loaded) {
             g.pkgbuildConfirmed = !g.pkgbuildConfirmed;
         } else if (id == DialogMain && loaded && g.pkgbuildConfirmed) {
@@ -796,7 +807,7 @@ void onClick(uint32_t button) {
         if (g.helpOpen) return;
         if (id == BtnClose) g.running = false;
         else if (id == BtnHelp) g.helpOpen = true;
-        else if (id == PackageWebsite && (p.url.starts_with("https://") || p.url.starts_with("http://"))) {
+        else if (id == PackageWebsite && hasPackageWebsite(p)) {
             spawn({"xdg-open", p.url});
         } else if (id == DialogMain) {
             if (!isInstalled(p) || !updateOf(p).empty()) {

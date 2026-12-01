@@ -787,10 +787,26 @@ void drawPkgbuildCode(cairo_t* cr, const Rect& box) {
     }
 }
 
+bool hasPackageWebsite(const Pkg& p) {
+    return p.url.starts_with("https://") || p.url.starts_with("http://");
+}
+
 double drawPackageHeader(cairo_t* cr, int W, const Pkg& p) {
     const double x = 2 * kPad, width = W - 2 * x;
     const std::string back = i18n::tr("Back");
-    pillButton(cr, {x, 72, pillWidth(back), 34}, DialogClose, 0, back, 1);
+    const double backWidth = pillWidth(back);
+    pillButton(cr, {x, 72, backWidth, 34}, DialogClose, 0, back, 1);
+    double linkX = x + backWidth + 8;
+    if (hasPackageWebsite(p)) {
+        const std::string website = i18n::tr("Website");
+        const double websiteWidth = pillWidth(website);
+        pillButton(cr, {linkX, 72, websiteWidth, 34}, PackageWebsite, 0, website, 2);
+        linkX += websiteWidth + 8;
+    }
+    if (p.src == Source::Aur && sw::validPackageName(p.id)) {
+        const std::string aurPage = i18n::tr("AUR page");
+        pillButton(cr, {linkX, 72, pillWidth(aurPage), 34}, AurPageLink, 0, aurPage, 2);
+    }
     drawTile(cr, p, x, 120, 72);
     const bool installed = isInstalled(p);
     const double tx = x + 88, headerWidth = width - 88;
@@ -830,12 +846,9 @@ double drawPackageFacts(cairo_t* cr, int W, double y, const Pkg& p) {
     add("Installed size", installedSize);
     add("License", p.license);
     add("Maintainer", p.maintainer);
-    const bool website = p.url.starts_with("https://") || p.url.starts_with("http://");
-    const bool aurPage = p.src == Source::Aur;
-    const size_t count = facts.size() + (website || aurPage ? 1 : 0);
     const int cols = std::max(1, static_cast<int>(width / 141));
     const double cell = width / cols;
-    const double h = 44 * ((count + cols - 1) / cols) + 10;
+    const double h = 44 * ((facts.size() + cols - 1) / cols) + 10;
     src(cr, color("surface_container_high"));
     rrect(cr, x, y, width, h, 16);
     cairo_fill(cr);
@@ -844,22 +857,6 @@ double drawPackageFacts(cairo_t* cr, int W, double y, const Pkg& p) {
         const double ty = y + 10 + (i / cols) * 44;
         text(cr, i18n::tr(facts[i].first), tx, ty, 12, false, color("on_surface_variant"), 1, cell - 22);
         text(cr, facts[i].second, tx, ty + 18, 14, true, color("on_surface"), 1, cell - 22);
-    }
-    if (website || aurPage) {
-        const double tx = x + 13 + (facts.size() % cols) * cell;
-        const double ty = y + 10 + (facts.size() / cols) * 44;
-        text(cr, i18n::tr("Links"), tx, ty, 12, false, color("on_surface_variant"));
-        double left = tx;
-        auto link = [&](const char* label, int id) {
-            const std::string title = i18n::tr(label);
-            const double w = std::min(textWidth(title, 12, true), tx + cell - left - 12);
-            if (w <= 0) return;
-            const bool hover = hot({left, ty + 16, w + 2, 21}, id);
-            text(cr, title, left, ty + 18, 12, true, color(hover ? "on_surface" : "primary"), 1, w + 2);
-            left += w + 12;
-        };
-        if (website) link("Website", PackageWebsite);
-        if (aurPage) link("AUR page", AurPageLink);
     }
     return y + h + 12;
 }
@@ -895,13 +892,21 @@ void drawPackagePage(cairo_t* cr, int W, int H) {
         text(cr, warning, x, y, 13, false, color("error"), 1, width);
         y += 19;
     }
+    const bool loaded = !g.pkgbuildLoading && !g.pkgbuild.empty();
+    const std::string copy = i18n::tr("Copy");
+    const std::string copied = i18n::tr("Copied");
+    const std::string failed = i18n::tr("Copy failed");
+    const double copyWidth = std::max({pillWidth(copy), pillWidth(copied), pillWidth(failed)});
+    const auto& copyLabel = g.pkgbuildCopy == PkgbuildCopy::Copied ? copied : g.pkgbuildCopy == PkgbuildCopy::Failed ? failed : copy;
+    pillButton(cr, {W - x - copyWidth, y + 5, copyWidth, 34}, AurCopy, 0, copyLabel, 1,
+               loaded && g.pkgbuildCopy != PkgbuildCopy::Pending);
     text(cr, "PKGBUILD", x, y, 17, true, color("on_surface"));
-    text(cr, i18n::tr("This script runs when the package is built. Read it before continuing."), x, y + 26, 13, false, color("on_surface_variant"), 1, width);
+    text(cr, i18n::tr("This script runs when the package is built. Read it before continuing."), x, y + 26, 13, false,
+         color("on_surface_variant"), 1, width - copyWidth - 12);
 
     const double footer = H - 72;
     const Rect code{x, y + 46, width, std::max(48.0, footer - y - 56)};
     drawPkgbuildCode(cr, code);
-    const bool loaded = !g.pkgbuildLoading && !g.pkgbuild.empty();
     const std::string confirm = i18n::tr("I have read the PKGBUILD and trust it");
     const Rect checkbox{x, footer, 22, 22};
     const bool hover = loaded && hot({x, footer - 4, 33 + textWidth(confirm, 14, false), 30}, AurConfirm);

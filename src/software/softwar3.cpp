@@ -66,10 +66,11 @@ constexpr int kDefaultW = 1100, kDefaultH = 760, kMinW = 720, kMinH = 520;
 constexpr double kPad = 16, kHead = 44, kTabsY = 76, kTabH = 36, kContentY = 126, kRadius = 28;
 
 enum Id { None, BtnSettings, BtnHelp, BtnClose, SearchBox, SearchClear, TabBtn, FilterBtn, CatBtn, Card, HeroCard, ToggleBtn, AurHelperBtn, DialogClose, DialogMain, DialogSecond, DialogThird, PackageWebsite, AurPageLink, AurConfirm, AurRetry,
-          UpdateAll, UpdateWithAur, Refresh, TransactionDetails, TransactionClose, TransactionYes, TransactionNo, TransactionSend, Scrim, Content };
+          AurCopy, UpdateAll, UpdateWithAur, Refresh, TransactionDetails, TransactionClose, TransactionYes, TransactionNo, TransactionSend, Scrim, Content };
 struct Hit { Rect r; int id, arg; };
 #include "../gui/pageslide.h"
 enum class AurAction { Install, Update, Rebuild };
+enum class PkgbuildCopy { Ready, Pending, Copied, Failed };
 enum class Tab { Discover = 0, Installed = 1, Updates = 2, Settings = 3 };
 
 struct Buffer {
@@ -168,6 +169,7 @@ struct App {
     bool detailLoading = false;
     std::string pkgbuild;   // the PKGBUILD shown for review
     bool pkgbuildOpen = false, pkgbuildLoading = false, pkgbuildConfirmed = false;
+    PkgbuildCopy pkgbuildCopy = PkgbuildCopy::Ready;
     std::string detailInstalledVersion;
     uint64_t detailSerial = 0;
     uint64_t pkgbuildSerial = 0;
