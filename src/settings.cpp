@@ -3972,10 +3972,12 @@ void drawPageBody(cairo_t* cr, int pi, double scroll, bool live) {
             }
             continue;
         }
+        const bool disabled = r.key == "wallpaperTransitionMs" && g.val["wallpaperTransition"] == "none";
+        const double opacity = disabled ? 0.38 : 1.0;
         const double ty = rl.y + oy + (rl.h - rl.textH) / 2;
         const double tx0 = (r.kind == Webapp || r.kind == Rule) ? kPadX + 46 : kPadX;
-        const double th = text(cr, r.title, tx0, ty, 16, false, onSurface, std::floor((cardW() - 2 * kPadX) * 0.40));
-        text(cr, descOf(r), tx0, ty + th + 3, 12.5, false, variant, std::floor((cardW() - 2 * kPadX) * 0.40));
+        const double th = text(cr, r.title, tx0, ty, 16, false, onSurface, std::floor((cardW() - 2 * kPadX) * 0.40), opacity);
+        text(cr, descOf(r), tx0, ty + th + 3, 12.5, false, variant, std::floor((cardW() - 2 * kPadX) * 0.40), opacity);
 
         if (r.kind == Toggle) {
             const bool on = valInt(r) != 0;
@@ -4228,23 +4230,27 @@ void drawPageBody(cairo_t* cr, int pi, double scroll, bool live) {
             const int v = valInt(r);
             const double f = std::clamp(double(v - r.min) / std::max(1, r.max - r.min), 0.0, 1.0);
             const double mid = rl.ctrl.y + oy + 14, inner = tr.w - 8, hx = tr.x + 4 + f * inner;
-            const bool active = live && dv.row == static_cast<int>(i);
-            const bool hot = live && hv.row == static_cast<int>(i);
+            const bool active = live && !disabled && dv.row == static_cast<int>(i);
+            const bool hot = live && !disabled && hv.row == static_cast<int>(i);
             const double hw = active ? 3 : 4;
             rrect(cr, tr.x, mid - 3, std::max(0.0, hx - hw - 4 - tr.x), 6, 3);
-            src(cr, primary);
+            src(cr, disabled ? onSurface : primary, opacity);
             cairo_fill(cr);
             rrect(cr, hx + hw + 4, mid - 3, std::max(0.0, tr.x + tr.w - hx - hw - 4), 6, 3);
-            src(cr, g.color("secondary_container"));
+            src(cr, g.color("secondary_container"), opacity);
             cairo_fill(cr);
             rrect(cr, hx - hw / 2, mid - (hot || active ? 14 : 12), hw, hot || active ? 28 : 24, hw / 2);
-            src(cr, primary);
+            src(cr, disabled ? onSurface : primary, opacity);
             cairo_fill(cr);
             const std::string label = std::to_string(v) + (r.unit.empty() ? "" : (r.unit == "%" ? "%" : " " + r.unit));
             double lw = 0, lh = 0;
             measure(label, 14, false, 0, lw, lh);
-            text(cr, label, rl.ctrlX + rl.ctrlW - lw, mid - lh / 2, 14, false, variant);
-            if (live) g.hits.push_back({{tr.x - 6, rl.ctrl.y, tr.w + 12, rl.ctrl.h}, static_cast<int>(i), -1, Slider});
+            text(cr, label, rl.ctrlX + rl.ctrlW - lw, mid - lh / 2, 14, false, variant, 0, opacity);
+            if (live && disabled) {
+                if (hv.row == static_cast<int>(i)) g.hoverHit = -1;
+                if (dv.row == static_cast<int>(i)) g.dragHit = -1;
+            }
+            if (live && !disabled) g.hits.push_back({{tr.x - 6, rl.ctrl.y, tr.w + 12, rl.ctrl.h}, static_cast<int>(i), -1, Slider});
         } else {
             const bool focus = live && g.focusRow == static_cast<int>(i);
             const Rect f = {rl.ctrlX, rl.ctrl.y + oy, rl.ctrlW, 38};
