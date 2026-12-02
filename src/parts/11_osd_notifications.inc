@@ -274,10 +274,25 @@ void drawNotifPanel(App& app);
 
 BarPopupAnchor notifToastWidgetAnchor(App& app, Bar* bound = nullptr) {
     auto placement = barPopupAnchor(app, bound, "widget", notifWidgetCentre);
-    if (bound || placement.followsWidget) return placement;
-    for (const auto& bar : app.bars) {
+    if (placement.followsWidget) return placement;
+    if (!bound) for (const auto& bar : app.bars) {
         auto candidate = barPopupAnchor(app, bar.get(), "widget", notifWidgetCentre);
         if (candidate.followsWidget) return candidate;
+    }
+    if (islandActive(app) && !inBarLayout(app, "notifications")) {
+        auto islandCentre = [](const Bar& bar, bool vertical) {
+            if (vertical) {
+                for (const auto& item : sideItems(bar))
+                    if (item.id == HitIsland) return item.r.y + item.r.h / 2;
+            } else if (hasSlot(bar, "island")) return slotX(bar, "island") + islandExtent(*bar.app) / 2;
+            return -1.0;
+        };
+        auto island = barPopupAnchor(app, bound, "widget", islandCentre);
+        if (island.followsWidget || bound) return island;
+        for (const auto& bar : app.bars) {
+            island = barPopupAnchor(app, bar.get(), "widget", islandCentre);
+            if (island.followsWidget) return island;
+        }
     }
     return placement;
 }

@@ -204,8 +204,7 @@ double icPanelHeight(const App& app) {
 std::vector<int> icPanelLoop(const App& app) {
     std::vector<int> loop{-1};
     for (int i : island_panels::order(app.cfg.islandPanelOrder)) {
-        if (islandPanelAvailable(app, static_cast<island_panels::Id>(i)) &&
-            (i != island_panels::Player || !app.musicStatus.empty())) loop.push_back(i);
+        if (islandPanelReady(app, i)) loop.push_back(i);
     }
     return loop;
 }
@@ -221,9 +220,13 @@ void icSelectPanel(App& app, int panel) {
 
 void icCyclePanel(App& app, int direction) {
     const auto loop = icPanelLoop(app);
-    const auto at = std::find(loop.begin(), loop.end(), g_icPanel);
-    const int count = static_cast<int>(loop.size()), index = at - loop.begin();
-    icSelectPanel(app, loop[(index + direction + count) % count]);
+    const auto at = std::find(loop.begin(), loop.end(), app.ic.open() ? g_icPanel : islandSelectedPanel(app));
+    const int count = static_cast<int>(loop.size()), index = at == loop.end() ? 0 : at - loop.begin();
+    const int selected = loop[(index + direction + count) % count];
+    app.islandSelectedPanel = selected;
+    if (app.ic.open()) icSelectPanel(app, selected);
+    syncCava(app);
+    drawAll(app);
 }
 
 std::vector<IcItem> icPanelItems(const App& app) {
@@ -1366,7 +1369,7 @@ bool islandBarBody(const Bar& bar, double& x0, double& x1) {
 
 double placeSideIslandCard(IslandCard& C, const Bar& bar, double start, double end) {
     const App& app = *bar.app;
-    const double margin = app.cfg.frame + (C.notch ? 0 : kBarGap);
+    const double margin = app.cfg.frame + (app.cfg.barStyle == "float" || app.cfg.barStyle == "island" ? kBarGap : 0);
     const double center = margin + (start + end) / 2.0;
     C.surfW = static_cast<int>(kIcSideNotifW + 2 * kIcRoom + kIcMenuW + kIcMenuGap);
     // Leave room for a notification with three actions to replace any open card.
@@ -1387,8 +1390,8 @@ void openIslandCard(App& app, Bar* bar) {
     if (C.open()) return;
     double bx0 = 0, bx1 = 0;
     if (!islandBarBody(*bar, bx0, bx1)) return;
-    if (!g_icPowerMode && !g_icLive.active && !islandNotifShown(app) && !islandShowsRec(app) && islandShowsMusic(app))
-        g_icPanel = island_panels::Player;
+    if (!g_icPowerMode && !g_icLive.active && !islandNotifShown(app) && !islandShowsRec(app))
+        icSelectPanel(app, islandSelectedPanel(app));
     C.vertical = sideBar(app);
     C.notch = app.cfg.barStyle == "split";
     C.flip = barAtEnd(app);
@@ -1397,7 +1400,7 @@ void openIslandCard(App& app, Bar* bar) {
     if (C.vertical) {
         surfaceTop = placeSideIslandCard(C, *bar, bx0, bx1);
     } else {
-        const double sideMargin = app.cfg.frame + (split ? 0 : kBarGap);
+        const double sideMargin = app.cfg.frame + (app.cfg.barStyle == "float" || app.cfg.barStyle == "island" ? kBarGap : 0);
         const double barH = bar->height, screenW = bar->width + 2.0 * sideMargin;
         const double cx = sideMargin + (bx0 + bx1) / 2.0;
         const double ear = split ? kNotchEar : 0;
@@ -1421,7 +1424,7 @@ void openIslandCard(App& app, Bar* bar) {
     C.layer = zwlr_layer_shell_v1_get_layer_surface(app.layerShell, C.surface, bar->output, ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY, "end4pC-island-card");
     constexpr uint32_t kB = ZWLR_LAYER_SURFACE_V1_ANCHOR_BOTTOM, kT = ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP,
                        kL = ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT, kR = ZWLR_LAYER_SURFACE_V1_ANCHOR_RIGHT;
-    const int edgeM = static_cast<int>(app.cfg.frame + (split ? 0 : kBarGap) - kIcRoom);
+    const int edgeM = static_cast<int>(app.cfg.frame + (app.cfg.barStyle == "float" || app.cfg.barStyle == "island" ? kBarGap : 0) - kIcRoom);
     if (C.vertical) {
         zwlr_layer_surface_v1_set_anchor(C.layer, kT | (C.flip ? kR : kL));
         zwlr_layer_surface_v1_set_margin(C.layer, static_cast<int>(surfaceTop), C.flip ? edgeM : 0, 0, C.flip ? 0 : edgeM);
@@ -1829,12 +1832,7 @@ void islandToggleView(App& app, int direction) {
         drawIslandCard(app);
         return;
     }
-    // The collapsed island still switches between clock and playback.
-    if (islandPanelAvailable(app, island_panels::Player) && !app.musicStatus.empty()) {
-        if (setConfig(app, "islandView", islandShowsMusic(app) ? "clock" : "media").empty()) applyConfig(app);
-        syncCava(app);
-        drawAll(app);
-    }
+    icCyclePanel(app, direction);
 }
 
 void islandLive(App& app, const std::string& key, const std::string& icon, const std::string& label, const std::string& value,
