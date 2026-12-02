@@ -132,16 +132,18 @@ bool barModulesRead(App& app) {
 bool awinRead(App& app);
 
 void drawClockPanel(App& app);
+void drawIslandCard(App& app);
 
 void barModulesApply(App& app) {
     if (!barModulesRead(app)) return;
     if (inBarLayout(app, "weather") || inBarLayout(app, "aiusage")) drawAll(app);
     if (app.clockP.open() && app.clockP.kind == 2) drawClockPanel(app);
+    if (app.ic.open()) drawIslandCard(app);
 }
 
 void barModulesSync(App& app) {
     const bool daily = app.deskClock.open() && app.cfg.clockStyle == "daily";
-    weatherSvcWant(app, inBarLayout(app, "weather") || app.weather.open() || daily);
+    weatherSvcWant(app, inBarLayout(app, "weather") || islandPanelAvailable(app, island_panels::Weather) || app.weather.open() || daily);
     weatherSvcConfigure(app);
     aiSvcWant(app, inBarLayout(app, "aiusage"));
     if (inBarLayout(app, "activewindow")) awinRead(app);

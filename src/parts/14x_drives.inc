@@ -350,12 +350,23 @@ void onDrivesClosed(void* d, zwlr_layer_surface_v1*) { closeDrivesMenu(*static_c
 const zwlr_layer_surface_v1_listener kDrivesListener = {onDrivesConfigure, onDrivesClosed};
 
 void openDrivesMenu(App& app, Bar* bar) {
+    const auto placement = barPopupAnchor(app, bar, app.cfg.widgetPanelPositions[bar_popup_settings::Drives],
+        [](const Bar& candidate, bool vertical) {
+            if (vertical) {
+                for (const auto& item : sideItems(candidate))
+                    if (item.id == HitDrives) return item.r.y + item.r.h / 2;
+            } else if (hasSlot(candidate, "drives")) return slotX(candidate, "drives") + kQuickBox / 2.0;
+            return -1.0;
+        });
+    bar = placement.bar;
     if (!bar || !app.layerShell || !app.compositor || !app.shm || app.drives.list.empty()) return;
     closeAllPopups(app);
     DrivesMenu& M = app.drivesMenu;
     M.bar = bar;
-    M.ax = app.pointerX;
-    M.ay = app.pointerY;
+    const double along = placement.position - placement.gap - app.cfg.frame;
+    const double across = barThickness(app) / 2.0;
+    M.ax = sideBar(app) ? across : along;
+    M.ay = sideBar(app) ? along : across;
     M.hover = M.pressed = -1;
     M.configured = false;
     M.note.clear();
@@ -363,7 +374,7 @@ void openDrivesMenu(App& app, Bar* bar) {
     drivesLayout(app);
     M.surface = wl_compositor_create_surface(app.compositor);
     attachScale(app, M.scale, M.surface, [&app] { drawDrivesMenu(app); });
-    M.layer = zwlr_layer_shell_v1_get_layer_surface(app.layerShell, M.surface, nullptr, ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY, "end4pC-drives-menu");
+    M.layer = zwlr_layer_shell_v1_get_layer_surface(app.layerShell, M.surface, bar->output, ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY, "end4pC-drives-menu");
     const PopOrigin origin = placePopupBeside(app, M.layer, M.ax, M.ay, M.cardW, M.cardH, bar);
     M.ox = origin.x;
     M.oy = origin.y;

@@ -1,3 +1,5 @@
+#include "island_panels.h"
+#include "bar_popup_settings.h"
 #include <cairo.h>
 #include "i18n.h"
 #include "identity.h"
@@ -186,7 +188,7 @@ std::string jsonString(const std::string& text, const std::string& key, const st
 }
 constexpr const char* kCollageDefaultTree = R"({"t":"leaf","id":1,"img":""})";
 
-enum Kind { Toggle, Choice, Slider, Text, Info, Action, Webapp, Chip, Widgets, Gallery, Accent, Swatch, Split, Scheme, WCards, ThemeCards, CollageLayout, IconStyle, PresetCards, DisplayMap, StyleCards, Rule };
+enum Kind { Toggle, Choice, Slider, Text, Info, Action, Webapp, Chip, BarSectionsMenu, Widgets, Gallery, Accent, Swatch, Split, Scheme, WCards, ThemeCards, CollageLayout, IconStyle, PresetCards, DisplayMap, StyleCards, Rule, IslandWheel };
 std::vector<std::pair<std::string, std::string>> cwpShapeOpts();
 using Opts = std::vector<std::pair<std::string, std::string>>;
 
@@ -402,13 +404,10 @@ std::vector<Page> makePages() {
         {Choice, "barPosition", "Position", "Which edge of the screen the bar sits on.", {{"top", "Top"}, {"bottom", "Bottom"}, {"left", "Left"}, {"right", "Right"}}},
         {Choice, "barStyle", "Style", "Shape of the bar.", {{"panel", "Panel"}, {"float", "Float"}, {"island", "Island"}, {"hug", "Hug"}, {"notch", "Notch"}, {"split", "Split hug"}}},
         {Slider, "notchWidth", "Notch width", "How wide the Notch bar is, as a share of the screen. 0 makes it only as wide as its widgets need.", {}, 0, 100, 5, "%"},
-        {Slider, "islandRounding", "Island rounding", "How round the corners of each island are, as a share of its height. 50 makes them fully round.", {}, 0, 50, 1, "%"},
-        {Toggle, "dynamicIsland", "Dynamic island", "A small island in the middle of a horizontal or vertical bar. Shows the avatar and time, or the cover and visualizer while music plays. Island and Split hug bars only.", {}},
         {Choice, "groupStyle", "Group style", "How the widgets sit on the bar. Free: each widget has its own look, as you set it in Widgets. The others put every widget on a cell of the bar (Pills: one chain per zone; Separated: a pill each; Transparent: no cells). Their widgets use a look without frame, and the look can not be changed from the popups of the bar, except in Separated: there you can pick any look from them.", {{"free", "Free"}, {"transparent", "Transparent"}, {"pills", "Pills"}, {"separated", "Separated"}}},
         {Swatch, "groupColor", "Group color", "The color of the cells.", {{"surface", "Layer 0"}, {"surface_container_low", "Layer 1"}, {"surface_container", "Layer 2"}, {"surface_container_high", "Surface container high"}, {"surface_container_highest", "Surface container highest"}, {"primary_container", "Primary container"}, {"secondary_container", "Secondary container"}, {"tertiary_container", "Tertiary container"}}},
         {Text, "groupColor", "Custom group color", "Or type your own color, like #1e1e2e, and press Enter. Type - for the default."},
         {Action, "groupLooksReset", "Widget looks", "Back to the looks the Separated style gives the widgets, undoing the ones picked from their popups in the bar.", {}, 0, 100, 1, "Reset"},
-        {Toggle, "islandClick", "Expand island on click", "The island opens when you click it instead of when the pointer rests on it.", {}},
         {Choice, "barScreens", "Bar on screens", "Which screens get the bar. The other ones keep their wallpaper but have no bar.", {}},
         {Toggle, "barShadow", "Bar shadow", "A soft shadow under the bar, in every style. With the bar background off, the widgets keep their own shadow.", {}},
         {Toggle, "barBackground", "Bar background", "Turn it off to hide the bar's background: only the widgets stay, floating over the desktop.", {}},
@@ -422,6 +421,7 @@ std::vector<Page> makePages() {
         {Slider, "groupSpacing", "Spacing", "The space between the cells of the bar. 2 px by default.", {}, 2, 6, 1, "px"},
         {Slider, "sideBarSpacing", "Spacing", "The space between the widgets of the bar. 4 px by default.", {}, 0, 24, 1, "px"},
         {Widgets, "layoutEditor", "Widgets", "Drag a widget to move it between the left, center and right of the bar (top, middle and bottom in a vertical one). Right-click one to hide it, or drop it on Hidden."},
+        {Toggle, "dynamicIsland", "Dynamic island", "A small island in the middle of a horizontal or vertical bar. Shows the avatar and time, or the cover and visualizer while music plays. Island and Split hug bars only.", {}},
         {Choice, "workspaceStyle", "Workspaces", "Icons, numbered squares, dots, a pill, ticks or numbered rings.", {{"icons", "Icons"}, {"default", "Squares"}, {"gnome", "Dots"}, {"pill", "Pill"}, {"bar", "Bars"}, {"ring", "Rings"}, {"m3", "M3"}}},
         {Choice, "workspaceStyle", "Workspaces", "Dots or M3: the group styles use these two.", {{"gnome", "Dots"}, {"m3", "M3"}}},
         {Choice, "workspaceNumbers", "Numbers style", "How the workspaces are numbered: 1 2 3, Roman numerals (I II III) or Chinese characters (一 二 三). Only the looks that show numbers.", {{"normal", "Normal"}, {"roman", "Roman"}, {"han", "Han chars"}}},
@@ -430,16 +430,17 @@ std::vector<Page> makePages() {
         {Toggle, "workspaceApps", "Show apps in workspaces", "Shows the icon of the biggest window of each workspace instead of its number or icon. Not for the dots and bar styles.", {}},
         {Slider, "workspaces", "Workspace count", "How many workspaces the bar shows.", {}, 1, 10, 1, ""},
         {Toggle, "batteryPercent", "Show the percentage", "The battery level next to the battery icon in the bar.", {}},
+        {Choice, "batteryPanelPosition", "Panel position", "Where the panel opens. Start and End mean left and right on horizontal bars, or top and bottom on vertical bars.", {{"widget", "Next to widget"}, {"start", "Start"}, {"center", "Center"}, {"end", "End"}}},
         {Toggle, "networkAlways", "Always show the icon", "Show the network icon even when it is connected. Off: it only appears while there is no connection.", {}},
         {Toggle, "networkSpeed", "Show the speed", "Upload and download speed next to the icon, two small lines.", {}},
         {Choice, "mediaHorizontalStyle", "Horizontal player style", "Classic shows track details and controls. Compact uses a single button like the vertical bar.", {{"classic", "Classic"}, {"compact", "Compact"}}},
         {Toggle, "mediaAlways", "Always show the player", "Keep the Player visible when idle on vertical bars and in Compact mode.", {}},
-        {Choice, "mediaPopupPosition", "Player shortcut popup position", "Start and End mean left and right on a horizontal bar, or top and bottom on a vertical bar.",
-         {{"widget", "Next to Player"}, {"start", "Start"}, {"center", "Center"}, {"end", "End"}}},
-        {Choice, "mediaClickPopupPosition", "Player click popup position", "Where the player opens when you click its bar widget.",
-         {{"widget", "Next to Player"}, {"start", "Start"}, {"center", "Center"}, {"end", "End"}}},
-        {Choice, "notificationPanelPosition", "Notification panel position", "Where the panel opens when you click the Notifications widget. Start and End mean left and right on horizontal bars, or top and bottom on vertical bars.",
-         {{"widget", "Next to Notifications"}, {"start", "Start"}, {"center", "Center"}, {"end", "End"}}},
+        {Choice, "mediaPopupPosition", "Player shortcut popup position", "Where the panel opens. Start and End mean left and right on horizontal bars, or top and bottom on vertical bars.",
+         {{"widget", "Next to widget"}, {"start", "Start"}, {"center", "Center"}, {"end", "End"}}},
+        {Choice, "mediaClickPopupPosition", "Player click popup position", "Where the panel opens. Start and End mean left and right on horizontal bars, or top and bottom on vertical bars.",
+         {{"widget", "Next to widget"}, {"start", "Start"}, {"center", "Center"}, {"end", "End"}}},
+        {Choice, "notificationPanelPosition", "Notification panel position", "Where the panel opens. Start and End mean left and right on horizontal bars, or top and bottom on vertical bars.",
+         {{"widget", "Next to widget"}, {"start", "Start"}, {"center", "Center"}, {"end", "End"}}},
         {Toggle, "privacyAlways", "Always show the indicators", "Show the privacy icons even when nothing is using them. Off: they only appear while an app uses the microphone, a camera or the screen.", {}},
         {Toggle, "privacyMic", "Microphone", "Show when an app is listening to the microphone.", {}},
         {Toggle, "privacyCam", "Camera", "Show when an app is using a camera.", {}},
@@ -455,6 +456,7 @@ std::vector<Page> makePages() {
         {Toggle, "trayPinDefault", "Pin tray icons", "Keep the tray icons in the bar. Off: they sit behind the arrow. Right-click an icon, or middle-click it, to send it the other way.", {}},
         {Toggle, "trayTint", "Tint tray icons", "Draw the tray icons in one color, the shell's, instead of their own.", {}},
         {Toggle, "resCpu", "CPU", "The processor's load.", {}},
+        {Choice, "resourcePanelPosition", "Panel position", "Where the panel opens. Start and End mean left and right on horizontal bars, or top and bottom on vertical bars.", {{"widget", "Next to widget"}, {"start", "Start"}, {"center", "Center"}, {"end", "End"}}},
         {Toggle, "resRam", "RAM", "How much of the memory is in use.", {}},
         {Toggle, "resTemp", "CPU temperature", "The processor's temperature, on a scale up to 100 °C.", {}},
         {Toggle, "resDisk", "Disk", "How full the main disk is.", {}},
@@ -467,11 +469,21 @@ std::vector<Page> makePages() {
         {Slider, "resWarnMem", "RAM warning", "It turns red at this use.", {}, 50, 100, 5, "%"},
         {Slider, "resWarnSwap", "Swap warning", "It turns red at this use.", {}, 50, 100, 5, "%"},
         {Toggle, "aiClaude", "Claude Code", "The tokens used in the current 5 hour window, as a percentage. It shows only while Claude Code has left data on this machine.", {}},
+        {Choice, "aiPanelPosition", "Panel position", "Where the panel opens. Start and End mean left and right on horizontal bars, or top and bottom on vertical bars.", {{"widget", "Next to widget"}, {"start", "Start"}, {"center", "Center"}, {"end", "End"}}},
         {Slider, "aiTokenLimit", "Claude limit", "How many thousands of tokens count as 100 % of the window. Anthropic does not publish the number of your plan, so set the one you reach.", {}, 100, 5000, 100, "k"},
         {Toggle, "aiCodex", "Codex", "The usage limit Codex reports. It shows only while Codex has left data on this machine.", {}},
         {Toggle, "aiCodexResets", "Codex resets", "Show the usage resets available on your account, as a number on the icon and a list in the popup. To know them it asks Codex over the network with your own login, every 5 minutes (read only). Off unless you switch it on.", {}},
         {Choice, "aiCodexPercent", "Codex percentage", "Show the percentage left or used for Codex.", {{"available", "Remaining"}, {"used", "Used"}}},
         {Choice, "aiCodexWindow", "Codex bar limit", "Choose which Codex limit the bar displays.", {{"5h", "5h"}, {"weekly", "Weekly"}}},
+        {Choice, "clockPanelPosition", "Panel position", "Where the panel opens. Start and End mean left and right on horizontal bars, or top and bottom on vertical bars.", {{"widget", "Next to widget"}, {"start", "Start"}, {"center", "Center"}, {"end", "End"}}},
+        {Choice, "weatherPanelPosition", "Panel position", "Where the panel opens. Start and End mean left and right on horizontal bars, or top and bottom on vertical bars.", {{"widget", "Next to widget"}, {"start", "Start"}, {"center", "Center"}, {"end", "End"}}},
+        {Choice, "audioPanelPosition", "Panel position", "Where the panel opens. Start and End mean left and right on horizontal bars, or top and bottom on vertical bars.", {{"widget", "Next to widget"}, {"start", "Start"}, {"center", "Center"}, {"end", "End"}}},
+        {Choice, "controlCenterShortcutPosition", "Panel position", "Where the panel opens. Start and End mean left and right on horizontal bars, or top and bottom on vertical bars.", {{"widget", "Next to widget"}, {"start", "Start"}, {"center", "Center"}, {"end", "End"}}},
+        {Choice, "powerPanelPosition", "Panel position", "Where the standalone power menu opens. With Dynamic Island enabled, Power opens inside the island.", {{"widget", "Next to widget"}, {"start", "Start"}, {"center", "Center"}, {"end", "End"}}},
+        {Choice, "drivesPanelPosition", "Panel position", "Where the Removable Drives panel opens. Start and End mean left and right on horizontal bars, or top and bottom on vertical bars.", {{"widget", "Next to widget"}, {"start", "Start"}, {"center", "Center"}, {"end", "End"}}},
+        {Toggle, "islandClick", "Expand island on click", "The island opens when you click it instead of when the pointer rests on it.", {}},
+        {Toggle, "islandTransparent", "Transparent island", "Lighten the Home wallpaper and show more of the desktop behind the other panels.", {}},
+        {IslandWheel, "islandLoop", "Island panel loop", "Drag panels between the wheel and Hidden, or around the wheel to reorder. A panel is available when its matching widget is off the bar.", {}},
     }});
     p.push_back({"Interface", "layers-minimalistic", {
         {Toggle, "animEnabled", "Animations", "Popups, menus, the launcher and the wallpaper picker grow and settle with a motion. Off: they appear and go at once.", {}},
@@ -487,8 +499,6 @@ std::vector<Page> makePages() {
         {Split, "cornerTR", "Top right", "What a click in this corner opens.", {{"none", "Nothing"}, {"controlcenter", "Control center"}, {"media", "Player"}, {"wallpapers", "Wallpapers"}, {"launcher", "Launcher"}, {"overview", "Overview"}, {"notifications", "Notifications"}, {"power", "Power menu"}, {"lock", "Lock screen"}, {"settings", "Settings"}, {"tasks", "Task manager"}}},
         {Split, "cornerBL", "Bottom left", "What a click in this corner opens.", {{"none", "Nothing"}, {"controlcenter", "Control center"}, {"media", "Player"}, {"wallpapers", "Wallpapers"}, {"launcher", "Launcher"}, {"overview", "Overview"}, {"notifications", "Notifications"}, {"power", "Power menu"}, {"lock", "Lock screen"}, {"settings", "Settings"}, {"tasks", "Task manager"}}},
         {Split, "cornerBR", "Bottom right", "What a click in this corner opens.", {{"none", "Nothing"}, {"controlcenter", "Control center"}, {"media", "Player"}, {"wallpapers", "Wallpapers"}, {"launcher", "Launcher"}, {"overview", "Overview"}, {"notifications", "Notifications"}, {"power", "Power menu"}, {"lock", "Lock screen"}, {"settings", "Settings"}, {"tasks", "Task manager"}}},
-        {Choice, "controlCenterShortcutPosition", "Control center shortcut position", "Where the control center opens from a key bind or the command (a click on the avatar always opens it under the avatar). Right and Left are the sides of a horizontal bar. Under the avatar needs the Avatar widget in the bar.",
-         {{"end", "Right"}, {"start", "Left"}, {"widget", "Under the avatar"}}},
         {Toggle, "lockOnStart", "Lock on startup", "Show the lock screen when the shell starts with the session, so the desktop is not left open after an automatic login. Restarting the shell does not lock again.", {}},
         {Choice, "lockAnimation", "Lock animation", "How the lock screen comes in and goes out. Split: two halves slide in from the top and bottom (or from the sides) and meet in the middle. Shape: the shape of the centered wallpaper grows from the center until it fills the screen, and shrinks back when you unlock. Zoom: the lock screen settles from a bigger picture with a small rebound, fading in over the desktop.", {{"none", "None"}, {"split_h", "Split top and bottom"}, {"split_v", "Split sides"}, {"shape", "Shape"}, {"zoom", "Zoom"}}},
         {Choice, "lockAnimationPace", "Lock animation pace", "Choose how quickly the lock screen moves.",
@@ -683,12 +693,12 @@ std::vector<Page> makePages() {
     for (auto& pg : p) {
         if (pg.name == "General") sections(pg, {{"language", "Language"}, {"preferredPlayer", "Apps"}, {"clock24", "Time"}, {"volumeMax", "Audio"}, {"batteryLow", "Battery"}});
         else if (pg.name == "Appearance") sections(pg, {{"colorMode", "Colors"}, {"fontFamily", "Font & Icons"}, {"theme", "Themes"}, {"presetSave", "Presets"}, {"templateKitty", "Templates"}});
-        else if (pg.name == "Bar") sections(pg, {{"barPosition", "Position & Style"}, {"layoutFor", "Widgets"}, {"workspaceStyle", "Workspaces"}, {"networkAlways", "Network"}, {"mediaHorizontalStyle", "Player"}, {"notificationPanelPosition", "Notifications"}, {"privacyAlways", "Privacy"}, {"quick:picker", "Quick actions"}, {"trayPinDefault", "Tray"}, {"batteryPercent", "Battery"}, {"resCpu", "Resources"}, {"aiClaude", "AI usage"}});
+        else if (pg.name == "Bar") sections(pg, {{"barPosition", "Position & Style"}, {"layoutFor", "Widgets"}, {"workspaceStyle", "Workspaces"}, {"networkAlways", "Network"}, {"mediaHorizontalStyle", "Player"}, {"notificationPanelPosition", "Notifications"}, {"privacyAlways", "Privacy"}, {"quick:picker", "Quick actions"}, {"trayPinDefault", "Tray"}, {"batteryPercent", "Battery"}, {"resCpu", "Resources"}, {"aiClaude", "AI usage"}, {"clockPanelPosition", "Clock"}, {"weatherPanelPosition", "Weather"}, {"audioPanelPosition", "Volume"}, {"controlCenterShortcutPosition", "Control Center"}, {"powerPanelPosition", "Power"}, {"drivesPanelPosition", "Removable Drives"}, {"islandClick", "Dynamic Island"}});
         else if (pg.name == "Hyprland") sections(pg, {{"mon:map", "Displays"}, {"hypr:general:layout", "Layout"}, {"hypr:input:kb_layout", "Keyboard"}, {"hypr:input:sensitivity", "Mouse"}, {"hypr:input:touchpad:natural_scroll", "Touchpad"}, {"idle:lock", "Idle"}, {"hypr:decoration:rounding", "Look"}, {"borderColor", "Borders"}, {"hypr:animations:enabled", "Animations"}, {"hypr:general:resize_on_border", "Windows"}, {"hypr:misc:focus_on_activate", "Misc"}, {"rule:add", "Rules"}});
         else if (pg.name == "Niri") sections(pg, {{"niri:gaps", "Layout"}, {"niri:radius", "Windows"}, {"niri:follow", "Behavior"}, {"niri:repeatDelay", "Input"}, {"niriReset", "Reset"}});
         else if (pg.name == "Desktop") sections(pg, {{"wallpaperTransition", "Wallpaper"}, {"centeredWallpaper", "Centered wallpaper"}, {"collage", "Multiple wallpapers"}, {"wcards", "Widgets"}, {"cookieSides", "Cookie clock"}, {"visualizerFps", "Visualizer"}, {"customTextFont", "Text"}});
         else if (pg.name == "System") sections(pg, {{"sys:cursor", "Cursor"}, {"sys:icons", "Icons"}, {"sys:font", "Fonts"}, {"sys:app:browser", "Default Apps"}, {"screenshotDir", "Capture"}, {"doNotDisturb", "Notifications"}, {"periphSummary", "Devices"}});
-        else if (pg.name == "Interface") sections(pg, {{"animEnabled", "Animations"}, {"hotCorners", "Hot Corners"}, {"controlCenterShortcutPosition", "Control center"}, {"lockOnStart", "Lock screen"}, {"dock", "Dock"}, {"osdPosition", "OSD"}, {"overviewLive", "Overview"}, {"switcherStyle", "Window switcher"}, {"magnifier", "Accessibility"}});
+        else if (pg.name == "Interface") sections(pg, {{"animEnabled", "Animations"}, {"hotCorners", "Hot Corners"}, {"lockOnStart", "Lock screen"}, {"dock", "Dock"}, {"osdPosition", "OSD"}, {"overviewLive", "Overview"}, {"switcherStyle", "Window switcher"}, {"magnifier", "Accessibility"}});
         else if (pg.name == "Services") sections(pg, {{"weatherUnit", "Weather"}, {"updatesEnable", "Updates"}, {"lyricsProvider", "Lyrics"}, {"webappAdd", "Webapps"}, {"searchEngine", "Search"}, {"scoreOdds", "Score"}});
         // Every dropdown of System and the font of the shell has the same width: it must not depend on the options, which arrive later (the list of installed
         // fonts is read when the page opens), or the button grows when they do.
@@ -875,7 +885,9 @@ void loadConfig() {
     g.val.insert({"wallpaperGpuTransitions", "0"});
     g.val.insert({"mediaPopupPosition", "center"});
     g.val.insert({"mediaClickPopupPosition", "widget"});
+    for (const auto& panel : bar_popup_settings::entries) g.val.insert({panel.key, "widget"});
     g.val.insert({"notificationPanelPosition", "widget"});
+    g.val["powerPanelPosition"] = "center";
     g.val.insert({"controlCenterShortcutPosition", "end"});
     g.val.insert({"aiCodexPercent", "used"});
     g.val.insert({"aiCodexResets", "0"});
@@ -909,6 +921,7 @@ void loadConfig() {
     g.val.insert({"barShadow", "0"});
     g.val.insert({"dynamicIsland", "0"});
     g.val.insert({"islandClick", "0"});
+    g.val.insert({"islandTransparent", "0"});
     g.val.insert({"groupStyle", "free"});
     g.val.insert({"groupSpacing", "2"});
     g.val.insert({"groupColor", "surface_container_high"});
@@ -977,6 +990,15 @@ void loadConfig() {
     g.val.insert({"peripheralNotify", "1"});
     g.val.insert({"peripheralLow", "20"});
     g.val.insert({"peripheralCritical", "5"});
+    for (const auto& panel : island_panels::entries) {
+        std::string value;
+        g.val[panel.key] = jsonValue(t, panel.key, value) ? value : "1";
+    }
+    {
+        std::string order;
+        g.val["islandPanelOrder"] = jsonValue(t, "islandPanelOrder", order)
+            ? island_panels::serialize(island_panels::order(order)) : island_panels::defaultOrder;
+    }
     for (const auto& pg : g.pages)
         for (const auto& r : pg.rows) {
             std::string v;
@@ -1661,7 +1683,6 @@ void sendSet(const std::string& key, const std::string& value) {
     g.val[key] = value;
     ipc("set " + key + " " + (value.empty() ? "-" : value));
     if (key == "updatesAur" || key == "updatesFlatpak") refreshUpdSummary();
-    if ((key == "dynamicIsland" || key == "barStyle") && g.val["layoutFor"] != "v" && edCenterLocked()) g.lay[1].clear();
     if (key == "fontFamily" || key == "fontWeightText" || key == "fontWeightTitle") {  // live: this window changes at once, the shell gets the same setting
         const std::string fam = key == "fontFamily" ? (value == "-" ? "" : value) : (g.val["fontFamily"] == "-" ? "" : g.val["fontFamily"]);
         applyShellFont(fam, std::atoi(g.val["fontWeightText"].c_str()), std::atoi(g.val["fontWeightTitle"].c_str()));
@@ -2842,17 +2863,121 @@ void drawAbout(cairo_t* cr, double scroll, bool live, bool hotTile, bool hotDots
     }
 }
 
-// Is the widget in the bar that is on screen? (The settings of a widget only show for the layout of the bar in use: the horizontal one for a top or
-// bottom bar, the vertical one for a left or right bar; the other layout is only edited, it is not what you see.)
+// The Dynamic Island occupies the center even if the saved layout has widgets there.
 bool moduleUsed(const std::string& id) {
     const bool barIsSide = g.val["barPosition"] == "left" || g.val["barPosition"] == "right";
     const bool editingSide = g.val["layoutFor"] == "v";
+    const bool island = g.val["dynamicIsland"] == "1" && (g.val["barStyle"] == "island" || g.val["barStyle"] == "split");
     if (barIsSide == editingSide) {
-        for (const auto& l : g.lay) if (std::find(l.begin(), l.end(), id) != l.end()) return true;
+        for (int zone = 0; zone < 3; ++zone)
+            if ((!island || zone != 1) && std::find(g.lay[zone].begin(), g.lay[zone].end(), id) != g.lay[zone].end()) return true;
         return false;
     }
-    return g.otherLayout.find("\"" + id + "\"") != std::string::npos;
+    const std::string name = '"' + id + '"';
+    for (const char* zone : {"left", "center", "right"}) {
+        if (island && std::string_view(zone) == "center") continue;
+        const size_t key = g.otherLayout.find(std::string(1, '"') + zone + '"');
+        if (key == std::string::npos) continue;
+        const size_t start = g.otherLayout.find('[', key);
+        if (start == std::string::npos) continue;
+        const size_t end = g.otherLayout.find(']', start);
+        const size_t found = g.otherLayout.find(name, start);
+        if (found != std::string::npos && end != std::string::npos && found < end) return true;
+    }
+    return false;
 }
+bool islandOptionAvailable(int id) {
+    if (g.val["dynamicIsland"] != "1" || (g.val["barStyle"] != "island" && g.val["barStyle"] != "split")) return false;
+    return !moduleUsed(island_panels::entries[id].module) &&
+           ((id != island_panels::Battery && id != island_panels::Volume) || !moduleUsed("status"));
+}
+const char* barSectionWidget(const std::string& section) {
+    if (section == "Power") return "power";
+    if (section == "Removable Drives") return "drives";
+    if (section == "Clock") return "clock";
+    if (section == "Weather") return "weather";
+    if (section == "Volume") return "volume";
+    if (section == "Control Center") return "avatar";
+    if (section == "Workspaces") return "workspaces";
+    if (section == "Player") return "media";
+    if (section == "Notifications") return "notifications";
+    if (section == "Quick actions") return "quickactions";
+    if (section == "Tray") return "systray";
+    if (section == "AI usage") return "aiusage";
+    if (section == "Network") return "network";
+    if (section == "Privacy") return "privacy";
+    if (section == "Battery") return "battery";
+    if (section == "Resources") return "resources";
+    return nullptr;
+}
+bool islandSettingsDim(const std::string& section) {
+    return section == "Dynamic Island" && (g.val["dynamicIsland"] != "1" ||
+           (g.val["barStyle"] != "island" && g.val["barStyle"] != "split"));
+}
+int islandWheelId(int opt) { return opt >= island_panels::Count ? opt - island_panels::Count : opt; }
+struct IslandWheelPress { int id = -1; double x = 0, y = 0; bool fromList = false, moved = false; };
+IslandWheelPress g_islandWheelPress;
+constexpr double kIslandWheelRadius = 188;
+constexpr double kIslandOptionH = 34, kIslandOptionPad = 13, kIslandOptionIcon = 16, kIslandOptionGap = 6;
+constexpr double kIslandOptionFont = 14;
+Clock::time_point g_islandWheelPulse;
+bool islandWheelAnimating(Clock::time_point now) {
+    return g_islandWheelPulse != Clock::time_point{} && now - g_islandWheelPulse < std::chrono::milliseconds(510);
+}
+void pulseIslandWheel() {
+    if (g.val["animEnabled"] != "0") g_islandWheelPulse = Clock::now();
+}
+const char* islandOptionLabel(int id) {
+    return i18n::tr(id < 0 ? "Home" : island_panels::entries[id].title);
+}
+double islandOptionWidth(int id) {
+    double w = 0, h = 0;
+    measure(islandOptionLabel(id), kIslandOptionFont, false, 0, w, h);
+    return std::ceil(w) + 2 * kIslandOptionPad + kIslandOptionIcon + kIslandOptionGap;
+}
+struct IslandWheelLayout {
+    double width, radius, listWidth;
+    bool stacked;
+};
+
+IslandWheelLayout islandWheelLayout(double contentWidth) {
+    double listWidth = 80, chipWidth = islandOptionWidth(-1);
+    for (const auto id : island_panels::loop) {
+        const double width = islandOptionWidth(id);
+        listWidth = std::max(listWidth, width + 16);
+        chipWidth = std::max(chipWidth, width);
+    }
+    constexpr double gap = 12;
+    const double sideWidth = contentWidth - listWidth - gap;
+    const bool stacked = sideWidth < 2 * 154 + chipWidth;
+    const double width = stacked ? contentWidth : sideWidth;
+    return {width, std::clamp((width - chipWidth) / 2, 1.0, kIslandWheelRadius), listWidth, stacked};
+}
+void drawIslandOption(cairo_t* cr, int id, const Rect& r, bool active, bool enabled, double alpha = 1) {
+    const auto* entry = id < 0 ? nullptr : &island_panels::entries[id];
+    const Color ink = g.color(active ? "on_secondary_container" : "on_surface");
+    cairo_push_group(cr);
+    rrect(cr, r.x, r.y, r.w, r.h, r.h / 2);
+    src(cr, g.color(active ? "secondary_container" : "surface_container_highest"));
+    cairo_fill(cr);
+    icon(cr, entry ? entry->icon : "home", r.x + kIslandOptionPad, r.y + (r.h - kIslandOptionIcon) / 2, kIslandOptionIcon, ink);
+    const std::string label = islandOptionLabel(id);
+    double w = 0, h = 0;
+    measure(label, kIslandOptionFont, false, 0, w, h);
+    const double tx = r.x + kIslandOptionPad + kIslandOptionIcon + kIslandOptionGap;
+    text(cr, label, tx, r.y + (r.h - h) / 2, kIslandOptionFont, false, ink);
+    if (!enabled) {
+        cairo_move_to(cr, tx, r.y + r.h / 2);
+        cairo_line_to(cr, tx + w, r.y + r.h / 2);
+        src(cr, ink);
+        cairo_set_line_width(cr, 1);
+        cairo_stroke(cr);
+    }
+    cairo_pop_group_to_source(cr);
+    cairo_paint_with_alpha(cr, enabled ? alpha : alpha * 0.43);
+}
+
+
 bool rowAvailable(const Row& r) {
     if (r.key == "niri:status") return g.val["niri:status"].compare(0, 5, "error") == 0;
     if (r.key == "niri:borderWidth") return g.val["niri:border"] == "1";
@@ -2895,36 +3020,24 @@ bool rowAvailable(const Row& r) {
     if (r.key == "notchWidth") return g.val["barStyle"] == "notch";
     if (r.key == "groupStyle") return g.val["barPosition"] == "top" || g.val["barPosition"] == "bottom";
     if (r.key == "groupColor") return (g.val["barPosition"] == "top" || g.val["barPosition"] == "bottom") && g.val["groupStyle"] != "free" && g.val["groupStyle"] != "transparent";
-    if (r.key == "islandClick") return g.val["dynamicIsland"] == "1" && (g.val["barStyle"] == "island" || g.val["barStyle"] == "split");
     if (r.key == "dynamicIsland") return g.val["barStyle"] == "island" || g.val["barStyle"] == "split";
-    if (r.key == "islandRounding") return g.val["barStyle"] == "island";
     if (r.key == "iconStyle") return g.val["materialIcons"] != "1";
-    if (r.key == "workspaces") return moduleUsed("workspaces") && compositorName() != "Niri";  // niri's workspaces are dynamic: the bar shows the ones that exist
+    if (r.key == "workspaces") return compositorName() != "Niri";  // niri's workspaces are dynamic: the bar shows the ones that exist
     if (r.key == "workspaceStyle") {  // the full list, or Dots / M3 only in the group styles
         const bool grp = (g.val["barPosition"] == "top" || g.val["barPosition"] == "bottom") && g.val["groupStyle"] != "free";
-        return moduleUsed("workspaces") && (r.opts.size() == 2) == grp;
+        return (r.opts.size() == 2) == grp;
     }
-    if (r.key == "workspaceNumbers") return moduleUsed("workspaces") && (g.val["workspaceStyle"] == "default" || g.val["workspaceStyle"] == "pill" || g.val["workspaceStyle"] == "ring" || g.val["workspaceStyle"] == "m3");
-    if (r.key == "batteryPercent") return moduleUsed("battery");
+    if (r.key == "workspaceNumbers") return (g.val["workspaceStyle"] == "default" || g.val["workspaceStyle"] == "pill" || g.val["workspaceStyle"] == "ring" || g.val["workspaceStyle"] == "m3");
     if (r.key == "specialWorkspaceIndicator" || r.key == "specialWorkspacePlacement")
-        return compositorName() == "Hyprland" && moduleUsed("workspaces") &&
+        return compositorName() == "Hyprland" &&
                (r.key != "specialWorkspacePlacement" || g.val["specialWorkspaceIndicator"] == "focus" || g.val["specialWorkspaceIndicator"] == "compact");
-    if (r.key == "workspaceApps") return moduleUsed("workspaces") && g.val["workspaceStyle"] != "gnome" && g.val["workspaceStyle"] != "bar";
-    if (r.key == "trayPinDefault" || r.key == "trayTint") return moduleUsed("systray");
-    if (r.key == "mediaAlways" || r.key == "mediaHorizontalStyle" || r.key == "mediaClickPopupPosition") return moduleUsed("media");
-    if (r.key == "notificationPanelPosition") return moduleUsed("notifications");
-    if (r.key == "networkAlways" || r.key == "networkSpeed") return moduleUsed("network");
+    if (r.key == "workspaceApps") return g.val["workspaceStyle"] != "gnome" && g.val["workspaceStyle"] != "bar";
     if (r.key == "overviewLive" || r.key == "overviewLauncher" || r.key == "overviewIcon" || r.key == "overviewPosition") return compositorName() == "Hyprland";
-    if (r.key.compare(0, 7, "privacy") == 0) return moduleUsed("privacy");
-    if (r.key.compare(0, 6, "quick:") == 0) return moduleUsed("quickactions");
     if (r.key == "resStyle") {  // the full list, or without Bars in the group styles
         const bool grp = (g.val["barPosition"] == "top" || g.val["barPosition"] == "bottom") && g.val["groupStyle"] != "free";
-        return moduleUsed("resources") && (r.opts.size() == 5) == grp;
+        return (r.opts.size() == 5) == grp;
     }
-    for (const char* k : {"resCpu", "resRam", "resTemp", "resDisk", "resSwap", "resValue", "resInterval", "resWarnCpu", "resWarnMem", "resWarnSwap"})
-        if (r.key == k) return moduleUsed("resources");
-    if (r.key == "aiCodexWindow" || r.key == "aiCodexPercent" || r.key == "aiCodexResets") return moduleUsed("aiusage") && g.val["aiCodex"] == "1";
-    if (r.key == "aiClaude" || r.key == "aiCodex" || r.key == "aiTokenLimit") return moduleUsed("aiusage");
+    if (r.key == "aiCodexWindow" || r.key == "aiCodexPercent" || r.key == "aiCodexResets") return g.val["aiCodex"] == "1";
     return true;
 }
 std::vector<std::string> sectionNames(const Page& pg) {
@@ -2933,6 +3046,13 @@ std::vector<std::string> sectionNames(const Page& pg) {
         if (!r.section.empty() && rowAvailable(r) && std::find(out.begin(), out.end(), r.section) == out.end()) out.push_back(r.section);
     return out;
 }
+bool barSectionDim(const Page& pg, const std::string& section) {
+    if (pg.name != "Bar") return false;
+    const char* module = barSectionWidget(section);
+    return (module && !moduleUsed(module)) || islandSettingsDim(section);
+}
+bool g_unusedBarSections = false;
+
 bool hasChips(const Page& pg) { return sectionNames(pg).size() > 1; }
 std::string activeSection(int pi) {
     const auto names = sectionNames(g.pages[pi]);
@@ -2952,13 +3072,24 @@ double cardW();
 std::vector<Rect> chipRects(int pi) {
     std::vector<Rect> out;
     double cx = kPadX, cy = kChipsY;
-    for (const auto& n : sectionNames(g.pages[pi])) {
-        double tw = 0, th = 0;
-        measure(n, 14, false, 0, tw, th);
-        const double w = tw + 32;
+    const Page& pg = g.pages[pi];
+    auto place = [&](double w) {
         if (cx > kPadX && cx + w > cardW() - kPadX) { cx = kPadX; cy += kChipH + kChipGap; }
         out.push_back({cx, cy, w, kChipH});
         cx += w + kChipGap;
+    };
+    bool hidden = false;
+    for (const auto& n : sectionNames(pg)) {
+        if (barSectionDim(pg, n)) { out.push_back({}); hidden = true; continue; }
+        double tw = 0, th = 0;
+        measure(n, 14, false, 0, tw, th);
+        place(tw + 32);
+    }
+    if (hidden) {
+        const auto active = activeSection(pi);
+        double w = 0, h = 0;
+        measure(barSectionDim(pg, active) ? active : i18n::tr("Unused sections"), 14, false, 0, w, h);
+        place(w + 47);
     }
     return out;
 }
@@ -2977,7 +3108,7 @@ void edLists(std::vector<std::string> out[4]) {
     for (int k = 0; k < 3; k++) if (k != 1 || !edCenterLocked()) out[k] = g.lay[k];
     for (const auto& m : kMods) {
         bool used = false;
-        for (int k = 0; k < 3; k++) if (std::find(g.lay[k].begin(), g.lay[k].end(), m.id) != g.lay[k].end()) used = true;
+        for (int k = 0; k < 3; k++) if (std::find(out[k].begin(), out[k].end(), m.id) != out[k].end()) used = true;
         if (!used || repeatableMod(m.id)) out[3].push_back(m.id);
     }
     if (g.drag.on) {
@@ -3393,6 +3524,18 @@ Layout layoutPage(int pi) {
             rl.textH = th + 3 + dh;
             rl.y = y;
             rl.h = 22 + rl.textH + 16 + galHeight(cw - 2 * kPadX) + 22;
+            y += rl.h;
+            L.rows.push_back(rl);
+            continue;
+        }
+        if (r.kind == IslandWheel) {
+            double w = 0, th = 0, dh = 0;
+            measure(r.title, 16, false, cw - 2 * kPadX, w, th);
+            measure(descOf(r), 12.5, false, cw - 2 * kPadX, w, dh);
+            rl.y = y;
+            rl.textH = th + 3 + dh;
+            const auto wheel = islandWheelLayout(cw - 2 * kPadX);
+            rl.h = rl.textH + 2 * wheel.radius + (wheel.stacked ? 324 : 100);
             y += rl.h;
             L.rows.push_back(rl);
             continue;
@@ -3899,6 +4042,109 @@ void drawPageBody(cairo_t* cr, int pi, double scroll, bool live) {
             }
             continue;
         }
+        if (r.kind == IslandWheel) {
+            using namespace island_panels;
+            const double width = cardW() - 2 * kPadX;
+            const double y = rl.y + oy + 22;
+            const double alpha = islandSettingsDim(r.section) ? 0.48 : 1.0;
+            const double th = text(cr, r.title, kPadX, y, 16, false, onSurface, width, alpha);
+            text(cr, descOf(r), kPadX, y + th + 3, 12.5, false, variant, width, alpha);
+            const auto [wheelW, radius, listW, stacked] = islandWheelLayout(width);
+            const double cx = kPadX + wheelW / 2, cy = y + rl.textH + radius + 33;
+            const double listX = stacked ? kPadX : kPadX + width - listW;
+            const auto order = island_panels::order(g.val["islandPanelOrder"]);
+            std::vector<int> visible{-1}, hidden;
+            for (const Id id : order) {
+                if (g.val[entries[id].key] == "1" && islandOptionAvailable(id)) visible.push_back(id);
+                else hidden.push_back(id);
+            }
+
+            cairo_new_path(cr);
+            cairo_arc(cr, cx, cy, radius, 0, 2 * M_PI);
+            src(cr, variant, 0.27 * alpha);
+            cairo_set_line_width(cr, 1.5);
+            cairo_stroke(cr);
+            const auto now = Clock::now();
+            const double pulse = islandWheelAnimating(now)
+                ? std::chrono::duration<double>(now - g_islandWheelPulse).count() / 0.51 : 1.0;
+            const int arrows = visible.size() == 1 ? 3 : static_cast<int>(visible.size());
+            auto slotAngle = [arrows, radius](size_t slot) {
+                // Keep the outer chips above or below the shortcuts in the center.
+                if (radius < 154 && arrows == 6) {
+                    constexpr double turns[] = {0, 1, 3, 4, 5, 7, 8};
+                    return -M_PI / 2 + turns[slot] * M_PI / 4;
+                }
+                if (arrows == 4) {
+                    constexpr double turns[] = {0, 1, 4, 7, 8};
+                    return -M_PI / 2 + turns[slot] * M_PI / 4;
+                }
+                if (arrows == 5) {
+                    constexpr double turns[] = {0, 1, 3, 5, 7, 8};
+                    return -M_PI / 2 + turns[slot] * M_PI / 4;
+                }
+                return -M_PI / 2 + slot * 2 * M_PI / arrows;
+            };
+            for (int n = 0; n < arrows; ++n) {
+                const double angle = (slotAngle(n) + slotAngle(n + 1)) / 2 + 0.12 * std::sin(pulse * M_PI);
+                cairo_save(cr);
+                cairo_translate(cr, cx + radius * std::cos(angle), cy + radius * std::sin(angle));
+                cairo_rotate(cr, angle + M_PI / 2);
+                cairo_move_to(cr, -4, -4);
+                cairo_line_to(cr, 2, 0);
+                cairo_line_to(cr, -4, 4);
+                src(cr, variant, alpha * (0.70 + 0.22 * std::sin(pulse * M_PI)));
+                cairo_set_line_width(cr, 2);
+                cairo_set_line_cap(cr, CAIRO_LINE_CAP_ROUND);
+                cairo_set_line_join(cr, CAIRO_LINE_JOIN_ROUND);
+                cairo_stroke(cr);
+                cairo_restore(cr);
+            }
+            auto hit = [&](const Rect& r, int opt) {
+                if (live) g.hits.push_back({{r.x, r.y - oy, r.w, r.h}, static_cast<int>(i), opt, IslandWheel});
+            };
+            if (!islandSettingsDim(r.section))
+                hit({kPadX, cy - radius - 21, wheelW, 2 * radius + 42}, -1);
+            const double listY = stacked ? cy + radius + 25 : cy - 110;
+            const double dropX = stacked ? listX : kPadX + wheelW;
+            const double dropY = stacked ? listY : y + rl.textH;
+            const Rect dropArea{dropX, dropY, cardW() - dropX, rl.y + oy + rl.h - dropY};
+            const double pitch = kIslandOptionH + 5;
+            const Rect hiddenLane{listX, listY, listW, 32 + std::max<size_t>(1, hidden.size()) * pitch};
+            rrect(cr, hiddenLane.x, hiddenLane.y, hiddenLane.w, hiddenLane.h, 14);
+            src(cr, g.color("surface_container"), alpha);
+            cairo_fill(cr);
+            hit(dropArea, -2);
+            text(cr, i18n::tr("Hidden"), listX + 10, hiddenLane.y + 8, 12, true, onSurface, 0, alpha);
+            if (hidden.empty())
+                text(cr, i18n::tr("Drop here"), listX + 10, hiddenLane.y + 34, 11, false, variant, 0, 0.7);
+            for (size_t slot = 0; slot < hidden.size(); ++slot) {
+                const int id = hidden[slot];
+                const bool enabled = islandOptionAvailable(id);
+                const Rect tile{listX + 8, hiddenLane.y + 26 + slot * pitch, islandOptionWidth(id), kIslandOptionH};
+                if (enabled) hit(tile, id + Count);
+                drawIslandOption(cr, id, tile, false, enabled, g_islandWheelPress.id == id && g_islandWheelPress.moved ? 0.3 : 1);
+            }
+            const int shortcuts[] = {Notifications, Controls, Workspace};
+            for (int slot = 0; slot < 3; ++slot) {
+                const int id = shortcuts[slot];
+                const double chipW = islandOptionWidth(id);
+                const Rect tile{cx - chipW / 2, cy - kIslandOptionH / 2 + (slot - 1) * pitch, chipW, kIslandOptionH};
+                const bool enabled = islandOptionAvailable(id);
+                if (enabled) hit(tile, id);
+                drawIslandOption(cr, id, tile, g.val[entries[id].key] == "1" && enabled, enabled);
+            }
+            for (size_t slot = 0; slot < visible.size(); ++slot) {
+                const double angle = slotAngle(slot);
+                const double bx = cx + radius * std::cos(angle), by = cy + radius * std::sin(angle);
+                const int id = visible[slot];
+                const double chipW = islandOptionWidth(id);
+                const Rect tile{bx - chipW / 2, by - kIslandOptionH / 2, chipW, kIslandOptionH};
+                if (id >= 0) hit(tile, id);
+                drawIslandOption(cr, id, tile, true, !islandSettingsDim(r.section),
+                                 g_islandWheelPress.id == id && g_islandWheelPress.moved ? 0.3 : 1);
+            }
+            continue;
+        }
         if (r.kind == DisplayMap) {
             const double tw0 = cardW() - 2 * kPadX;
             const double th0 = text(cr, r.title, kPadX, rl.y + oy + 22, 16, false, onSurface, tw0);
@@ -3967,15 +4213,24 @@ void drawPageBody(cairo_t* cr, int pi, double scroll, bool live) {
                     hot = g.hoverHit == static_cast<int>(g.hits.size()) - 1;
                 }
                 rrect(cr, c.r.x, cy, c.r.w, c.r.h, 17);
-                const Color base = c.lane == 3 ? chip : g.color("secondary_container");
+                const bool suspended = c.lane == 3 && edCenterLocked() &&
+                    std::find(g.lay[1].begin(), g.lay[1].end(), c.id) != g.lay[1].end();
+                const Color base = suspended ? g.color("tertiary_container") : c.lane == 3 ? chip : g.color("secondary_container");
                 src(cr, hot ? mix(primary, base, 0.14) : base);
                 cairo_fill(cr);
-                const Color ink = c.lane == 3 ? onSurface : g.color("on_secondary_container");
+                const Color ink = suspended ? g.color("on_tertiary_container") : c.lane == 3 ? onSurface : g.color("on_secondary_container");
                 icon(cr, m ? m->icon : "widget-4", c.r.x + 14, cy + 9, 16, ink);
                 text(cr, m ? m->label : c.id, c.r.x + 36, cy + (c.r.h - 17) / 2, 14, false, ink);
             }
             continue;
         }
+        const char* module = pg.name == "Bar" ? barSectionWidget(r.section) : nullptr;
+        struct DimWidgetRow {
+            cairo_t* cr;
+            bool dim;
+            ~DimWidgetRow() { if (dim) { cairo_pop_group_to_source(cr); cairo_paint_with_alpha(cr, 0.48); } }
+        } dimRow{cr, (module && !moduleUsed(module)) || islandSettingsDim(r.section)};
+        if (dimRow.dim) cairo_push_group(cr);
         const bool disabled = r.key == "wallpaperTransitionMs" && g.val["wallpaperTransition"] == "none";
         const double opacity = disabled ? 0.38 : 1.0;
         const double ty = rl.y + oy + (rl.h - rl.textH) / 2;
@@ -4462,6 +4717,7 @@ void drawPageHeader(cairo_t* cr, int pi, double scroll, bool live) {
             }
         }
         for (size_t k = 0; k < names.size(); k++) {
+            if (crs[k].w == 0) continue;
             double tw = 0, th = 0;
             measure(names[k], 14, false, 0, tw, th);
             const Rect c = {crs[k].x, crs[k].y, crs[k].w, kChipH};
@@ -4477,8 +4733,42 @@ void drawPageHeader(cairo_t* cr, int pi, double scroll, bool live) {
                 src(cr, outline); cairo_set_line_width(cr, 1); cairo_stroke(cr);
             }
             if (hot) { rrect(cr, c.x, c.y, c.w, c.h, kChipRadius); src(cr, onSurface, 0.08); cairo_fill(cr); }
-            text(cr, names[k], c.x + 16, c.y + (c.h - th) / 2, 14, false, on ? g.color("on_secondary_container") : variant);
+            const char* module = pg.name == "Bar" ? barSectionWidget(names[k]) : nullptr;
+            text(cr, names[k], c.x + 16, c.y + (c.h - th) / 2, 14, false,
+                 on ? g.color("on_secondary_container") : variant, 0, (module && !moduleUsed(module)) || islandSettingsDim(names[k]) ? 0.48 : 1.0);
         }
+        if (crs.size() > names.size()) {
+            const Rect arrow = crs.back();
+            if (live) g.hits.push_back({{arrow.x, arrow.y + scroll, arrow.w, arrow.h}, -2, 0, BarSectionsMenu});
+            rrect(cr, arrow.x, arrow.y, arrow.w, arrow.h, kChipRadius);
+            src(cr, g.color(g_unusedBarSections || barSectionDim(pg, active) ? "secondary_container" : "surface_container_high"));
+            cairo_fill(cr);
+            const std::string title = barSectionDim(pg, active) ? active : i18n::tr("Unused sections");
+            text(cr, title, arrow.x + 14, arrow.y + 6, 14, false, onSurface);
+            icon(cr, g_unusedBarSections ? "alt-arrow-up" : "alt-arrow-down", arrow.x + arrow.w - 26, arrow.y + 7, 18, onSurface);
+
+            if (live && g_unusedBarSections) {
+                const double width = 190, x = std::min(arrow.x, cardW() - kPadX - width);
+                const double h = 10 + 26 * std::count_if(names.begin(), names.end(), [&](const auto& name) { return barSectionDim(pg, name); });
+                const double top = arrow.y + arrow.h + 4;
+                rrect(cr, x, top, width, h, 12);
+                src(cr, g.color("surface_container_highest"));
+                cairo_fill(cr);
+                double y = top + 5;
+                for (size_t i = 0; i < names.size(); ++i) {
+                    if (!barSectionDim(pg, names[i])) continue;
+                    g.hits.push_back({{x, y + scroll, width, 26}, -2, static_cast<int>(i), Chip});
+                    if (names[i] == active || g.hoverHit == static_cast<int>(g.hits.size()) - 1) {
+                        rrect(cr, x + 4, y, width - 8, 26, 6);
+                        src(cr, g.color("secondary_container"));
+                        cairo_fill(cr);
+                    }
+                    text(cr, names[i], x + 12, y + 5, 12, false, onSurface);
+                    y += 26;
+                }
+            }
+        }
+
     }
 }
 
@@ -5002,6 +5292,12 @@ void render() {
         drawPage(cr, g.page, g.scroll + g_scrollEl.over, true);
     }
     drawDragGhost(cr);
+    if (g_islandWheelPress.moved) {
+        const double chipW = islandOptionWidth(g_islandWheelPress.id);
+        drawIslandOption(cr, g_islandWheelPress.id,
+            {g.px - (kMargin + kSideW + kGap) - chipW / 2,
+             g.py - kMargin - kIslandOptionH / 2, chipW, kIslandOptionH}, true, true);
+    }
 
     cairo_reset_clip(cr);
     cairo_identity_matrix(cr);
@@ -5126,7 +5422,7 @@ void finishDrag() {
     const EdDrag d = g.drag;
     g.drag = EdDrag{};
     g.dirty = true;
-    if (!d.moved || d.hoverLane < 0) return;
+    if (!d.moved || d.hoverLane < 0 || (d.from == 3 && d.hoverLane == 3)) return;
     std::vector<std::string> lists[3] = {g.lay[0], g.lay[1], g.lay[2]};
     if (!repeatableMod(d.id)) for (auto& l : lists) l.erase(std::remove(l.begin(), l.end(), d.id), l.end());
     else if (d.from < 3 && d.fromIdx < static_cast<int>(lists[d.from].size())) lists[d.from].erase(lists[d.from].begin() + d.fromIdx);
@@ -5260,6 +5556,10 @@ void motion() {
     if (g_mapDrag.on) { mapDragMotion(); return; }
     if (g.selDrag) { dragSelect(); return; }
     if (g.drag.on) { dragMotion(); return; }
+    if (g_islandWheelPress.id >= 0) {
+        g_islandWheelPress.moved = std::hypot(g.px - g_islandWheelPress.x, g.py - g_islandWheelPress.y) > 5;
+        g.dirty = true;
+    }
     const double lx = g.px - (kMargin + kSideW + kGap), ly = g.py - kMargin;
     if (g.dragHit >= 0) { setSliderFrom(g.dragHit, false); return; }
     int side = -1, hit = -1;
@@ -5350,6 +5650,10 @@ bool searchClick() {
 }
 
 void click() {
+    if (g_unusedBarSections && (g.hoverHit < 0 || g.hoverHit >= static_cast<int>(g.hits.size()) || g.hits[g.hoverHit].kind != BarSectionsMenu)) {
+        g_unusedBarSections = false;
+        g.dirty = true;
+    }
     if (searchClick()) return;
     if (closeRect().contains(g.px, g.py)) { commitText(); g.running = false; return; }
     const auto sr = sideRects();
@@ -5358,6 +5662,7 @@ void click() {
     if (g.hoverHit < 0 || g.hoverHit >= static_cast<int>(g.hits.size())) { commitText(); if (!g_splitOpen.empty()) { g_splitOpen.clear(); g.dirty = true; } return; }
     const Hit h = g.hits[g.hoverHit];
     if (h.kind != Split && !g_splitOpen.empty()) { g_splitOpen.clear(); g.dirty = true; }
+    if (h.kind == BarSectionsMenu) { g_unusedBarSections = !g_unusedBarSections; g.dirty = true; return; }
     if (h.kind == Chip) {
         commitText();
         if (h.opt != g.secSel[g.page] && g.animT >= 1) {
@@ -5366,6 +5671,7 @@ void click() {
             g.secPrevScroll = g.scroll;
         }
         g.secSel[g.page] = h.opt;
+        if (activeSection(g.page) == "Dynamic Island") pulseIslandWheel();
         savePage();
         g.scroll = 0;
     g_scrollEl.over = 0;
@@ -5479,7 +5785,11 @@ void click() {
     if (h.row < 0) { if (h.opt == kAboutDotsOpt) runDotsUpdate(); else runSystemUpdate(); return; }
     const Row& r = g.pages[g.page].rows[h.row];
     if (h.kind != Text && g.focusRow >= 0) commitText();
-    if (h.kind == Toggle) sendSet(r.key, valInt(r) ? "0" : "1");
+    if (h.kind == IslandWheel && h.opt >= 0 && islandOptionAvailable(islandWheelId(h.opt))) {
+        g_islandWheelPress = {islandWheelId(h.opt), g.px, g.py, h.opt >= island_panels::Count};
+        g.dirty = true;
+    }
+    else if (h.kind == Toggle) sendSet(r.key, valInt(r) ? "0" : "1");
     else if (h.kind == Choice && r.key == "lockScreens") {
         const auto& clicked = r.opts[h.opt].first;
         auto selected = splitOn(g.val[r.key], ',');
@@ -5712,12 +6022,46 @@ void onPMotion(void*, wl_pointer*, uint32_t, wl_fixed_t x, wl_fixed_t y) {
     g.py = wl_fixed_to_double(y);
     motion();
 }
+void finishIslandWheelDrag() {
+    const auto press = g_islandWheelPress;
+    g_islandWheelPress = {};
+    g.dirty = true;
+    const auto id = static_cast<island_panels::Id>(press.id);
+    if (!islandOptionAvailable(id)) return;
+    const Hit hit = g.hoverHit >= 0 && g.hoverHit < static_cast<int>(g.hits.size()) ? g.hits[g.hoverHit] : Hit{};
+    const char* key = island_panels::entries[id].key;
+    auto order = island_panels::order(g.val["islandPanelOrder"]);
+    const auto from = std::find(order.begin(), order.end(), id);
+    if (!press.moved) {
+        if (from == order.end() && hit.kind == IslandWheel && hit.opt == id)
+            sendSet(key, g.val[key] == "1" ? "0" : "1");
+        return;
+    }
+    if (from == order.end() || hit.kind != IslandWheel) return;
+    pulseIslandWheel();
+    if (hit.opt == -2 || hit.opt >= island_panels::Count) {
+        if (!press.fromList) sendSet(key, "0");
+        return;
+    }
+    const auto target = static_cast<island_panels::Id>(hit.opt);
+    const auto to = std::find(order.begin(), order.end(), target);
+    if (hit.opt != -1 && (to == order.end() || target == id)) return;
+    const bool after = to == order.end() || to > from;
+    std::erase(order, id);
+    const auto at = hit.opt == -1 ? order.end() : std::find(order.begin(), order.end(), target) + (after ? 1 : 0);
+    order.insert(at, id);
+    sendSet("islandPanelOrder", island_panels::serialize(order));
+    if (press.fromList) sendSet(key, "1");
+
+}
+
 void onPButton(void*, wl_pointer*, uint32_t, uint32_t, uint32_t button, uint32_t state) {
     if (button == 0x111) {
         if (state == WL_POINTER_BUTTON_STATE_PRESSED && !g.drag.on) hideWidget();
         return;
     }
     if (button != 0x110) return;
+    if (state != WL_POINTER_BUTTON_STATE_PRESSED && g_islandWheelPress.id >= 0) { finishIslandWheelDrag(); return; }
     if (state != WL_POINTER_BUTTON_STATE_PRESSED && g_mapDrag.on) { mapDragFinish(); return; }
     if (state != WL_POINTER_BUTTON_STATE_PRESSED && g.selDrag) { g.selDrag = false; g.dirty = true; return; }
     if (state == WL_POINTER_BUTTON_STATE_PRESSED) click();
@@ -5905,7 +6249,7 @@ int main() {
 
         const auto before = Clock::now();
         int timeout = 1000;
-        if (g.animT < 1 || g.dragHit >= 0 || g_bubbleMoving || g_springsMoving || searchFlashing() || g.secAnim.moving() || g.sideAnim.moving() || g.pillA != g.pillTarget || g.selDrag || g_scrollEl.over != 0 || g_searchEl.over != 0 || (!g_splitOpen.empty() && g_splitT < 1)) timeout = 16;
+        if (islandWheelAnimating(before) || g.animT < 1 || g.dragHit >= 0 || g_bubbleMoving || g_springsMoving || searchFlashing() || g.secAnim.moving() || g.sideAnim.moving() || g.pillA != g.pillTarget || g.selDrag || g_scrollEl.over != 0 || g_searchEl.over != 0 || (!g_splitOpen.empty() && g_splitT < 1)) timeout = 16;
         else if (g.focusRow >= 0 || g.searchOpen || g.createPid > 0 || g.updChecking || collagePickBusy()) timeout = 200;
         if (g.repeatKey) timeout = std::min<long>(timeout, std::max<long>(1, std::chrono::duration_cast<std::chrono::milliseconds>(g.repeatAt - before).count()));
 
@@ -5924,6 +6268,10 @@ int main() {
         }
         if (g_rulesRebuild) { g_rulesRebuild = false; rebuildRuleRows(); }
         if (g.configured && g.animT >= 1 && !g_sysStarted) sysPreload();
+        if (g_islandWheelPulse != Clock::time_point{}) {
+            if (!islandWheelAnimating(now)) g_islandWheelPulse = {};
+            g.dirty = true;
+        }
         if (g_bubbleMoving) g.dirty = true;
         if (g.selDrag && std::chrono::duration<double>(now - g.dragTick).count() >= 0.04) {
             g.dragTick = now;

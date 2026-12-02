@@ -317,12 +317,10 @@ void handleClient(App& app, int listenFd) {
         const std::string a = cmd.size() > 10 ? cmd.substr(10) : "open";
         AudioMenu& A = app.amenu;
         if (a.rfind("open", 0) == 0) {
-            double x = 1635, y = 22;
-            std::sscanf(a.c_str(), "open %lf %lf", &x, &y);
-            app.pointerX = x;
-            app.pointerY = y;
-            Bar* bar = app.hoverBar ? app.hoverBar : (app.bars.empty() ? nullptr : app.bars[0].get());
-            if (bar && !A.open()) openAudioMenu(app, bar);
+            double x = 0, y = 0;
+            const bool hasCoordinates = std::sscanf(a.c_str(), "open %lf %lf", &x, &y) == 2;
+            if (hasCoordinates) { app.pointerX = x; app.pointerY = y; }
+            if (!A.open()) openAudioMenu(app, hasCoordinates ? app.hoverBar : nullptr, hasCoordinates);
         } else if (a.rfind("tab ", 0) == 0) {
             const std::string t = a.substr(4);
             amSetTab(app, t == "input" ? AudioMenu::TabInput : t == "apps" ? AudioMenu::TabApps : AudioMenu::TabOutput);
@@ -572,13 +570,10 @@ void handleClient(App& app, int listenFd) {
         reply = (P.mic.empty() ? "" : "mic: " + P.mic + "\n") + (P.cam.empty() ? "" : "cam: " + P.cam + "\n") + (P.screen.empty() ? "" : "screen: " + P.screen + "\n");
         if (reply.empty()) reply = "nothing in use";
     }
-    else if (cmd == "drives") {  // opens the removable drives popup at its bar button (for a key bind or a test)
-        Bar* bar = mainBar(app);
-        if (bar && !sideBar(app) && hasSlot(*bar, "drives") && drivesVisible(app)) {
-            app.pointerX = slotX(*bar, "drives") + kQuickBox / 2.0 + app.cfg.frame;
-            app.pointerY = bar->height / 2.0;
-            toggleDrivesMenu(app, bar);
-            reply = app.drivesMenu.open() ? "open" : "closed";
+    else if (cmd == "drives") {
+        if (drivesVisible(app)) {
+            toggleDrivesMenu(app, nullptr);
+            reply = app.drivesMenu.open() && !popIsOut(app.drivesMenu.anim) ? "open" : "closed";
         } else reply = "no drives";
     }
     else if (cmd == "visualizer" || cmd.rfind("visualizer ", 0) == 0) deskVizToggle(app, cmd.size() > 11 ? cmd.substr(11) : "toggle", reply);
@@ -751,6 +746,8 @@ bool readWmEvents(App& app, int fd, std::string& pending, std::string& hyprActiv
     pending.append(buf, n);
     size_t nl;
     bool changed = false;
+    const int previousWorkspace = app.workspace;
+    const auto previousSpecial = app.monitorWorkspaces.special;
     WmEvents ev;
     while ((nl = pending.find('\n')) != std::string::npos) {
         std::string line = pending.substr(0, nl);
@@ -790,6 +787,10 @@ bool readWmEvents(App& app, int fd, std::string& pending, std::string& hyprActiv
         changed = true;
         if (app.clockP.open() && app.clockP.kind == 5) drawClockPanel(app);
     }
+    if ((previousWorkspace != app.workspace || (app.cfg.specialWorkspaceIndicator != "off" &&
+        previousSpecial != app.monitorWorkspaces.special)) && islandPanelAvailable(app, island_panels::Workspace))
+        islandLive(app, "workspace", "widget-2", i18n::tr("Workspace"), std::to_string(app.workspace),
+                   "primary", "on_surface", 1.4);
     if (changed) drawAll(app);
     return true;
 }

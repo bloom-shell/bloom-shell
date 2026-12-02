@@ -1,20 +1,20 @@
 
 bool anyPopupOpen(const App& app);
 void islandPowerActivate(App& app, int i);
-void islandToggleView(App& app);
+void islandToggleView(App& app, int direction);
 void islandRegion(App& app);
 void retractIslandCard(App& app);
 
-constexpr double kIcW = 380, kIcH = 180, kIcPad = 22, kIcMPad = 16, kIcRoom = 20, kIcOver = 56,
-               kIcRadius = 28;
+constexpr double kIcW = 380, kIcH = 180, kIcPad = 22, kIcMPad = 16, kIcRoom = 20, kIcOver = 56;
 constexpr double kIcImg = kIcH - 2 * kIcMPad, kIcImgRadius = 22;
+constexpr double kIcPlayerTextW = kIcW - 2 * kIcMPad - kIcImg - 12;
 constexpr double kIcPlay = 52, kIcSide = 44, kIcGap = 6, kIcBarH = 4;
 constexpr int kIcLeaveMs = 250;
 
 struct IcItem { int id; Rect r; };
-constexpr double kIcSideContentW = 160, kIcSideMusicH = 236, kIcSideIdleH = 296;
+constexpr double kIcSideContentW = 160, kIcSideMusicH = 236, kIcSideIdleH = 208;
+constexpr double kIcSideActionGap = 6;
 constexpr double kIcSideNotifW = 184, kIcSideRecW = 72, kIcSideRecH = 144;
-constexpr double kIcSideActionH = 40, kIcSideActionGap = 6;
 std::vector<IcItem> icItems(bool side) {
     if (side) {
         constexpr double cy = 195, cx = kIcSideContentW / 2, gap = 48;
@@ -22,8 +22,12 @@ std::vector<IcItem> icItems(bool side) {
                 {1, {cx - kIcPlay / 2, cy - kIcPlay / 2, kIcPlay, kIcPlay}},
                 {2, {cx + gap - kIcSide / 2, cy - kIcSide / 2, kIcSide, kIcSide}}};
     }
-    const double y = kIcH - kIcMPad - kIcPlay, x = kIcMPad, sy = y + (kIcPlay - kIcSide) / 2;
-    return {{1, {x, y, kIcPlay, kIcPlay}}, {0, {x + kIcPlay + kIcGap, sy, kIcSide, kIcSide}}, {2, {x + kIcPlay + kIcGap + kIcSide + 2, sy, kIcSide, kIcSide}}};
+    const double cy = kIcH - kIcMPad - kIcPlay / 2;
+    const double cx = kIcMPad + kIcPlayerTextW / 2;
+    const double step = (kIcPlay + kIcSide) / 2 + kIcGap;
+    return {{0, {cx - step - kIcSide / 2, cy - kIcSide / 2, kIcSide, kIcSide}},
+            {1, {cx - kIcPlay / 2, cy - kIcPlay / 2, kIcPlay, kIcPlay}},
+            {2, {cx + step - kIcSide / 2, cy - kIcSide / 2, kIcSide, kIcSide}}};
 }
 constexpr int kIcNClose = 20, kIcNCard = 21, kIcNAct = 30;
 constexpr double kIcNIcon = 52, kIcNClosePx = 26, kIcNBtnH = 32;
@@ -165,21 +169,144 @@ constexpr double kIcMeterH = 132, kIcSideLiveH = 132, kIcSideLiveW = 104;
 constexpr double kIcSideTrackW = 132, kIcSideTrackH = 144;
 constexpr double kIcSidePowerW = 148, kIcSidePowerStep = 48;
 constexpr double kIcSidePowerH = 2 * kIcPPad + kPowerCount * kIcSidePowerStep;
+constexpr int kIcImage = 10, kIcLock = 11, kIcSettings = 12, kIcPower = 13, kIcPick = 14, kIcReset = 15;
+constexpr int kIcBell = 102, kIcControls = 103, kIcBackground = 104, kIcRow = 110;
+constexpr int kIcClearNotifications = 105;
+constexpr double kIcRadius = 28;
+constexpr int kIcBackgroundMenu = island_panels::Count;
+constexpr double kIcMenuW = 304, kIcMenuGap = 8;
+int g_icPanel = -1, g_icMenu = -1;
+int g_icTrayPage = 0, g_icNotifPage = 0, g_icMixScroll = 0;
+struct IcMixerDrag { int id = -1, stream = -1, pct = 0, sent = -1; Rect track; std::chrono::steady_clock::time_point last; };
+IcMixerDrag g_icMixerDrag;
+bool islandMixerDragging() { return g_icMixerDrag.id >= 0; }
+constexpr int kIcTrayItems = 6;
+int icMixerLimit(const App& app) { return sideBar(app) ? 2 : 3; }
+int icMixerRows(const App& app) { return std::min(1 + static_cast<int>(app.amenu.apps.size()), 1 + icMixerLimit(app)); }
+int icTrayCount(const App& app) { return std::min(kIcTrayItems, static_cast<int>(app.tray.size())); }
+
+double icPanelWidth(const App& app) {
+    const bool side = sideBar(app);
+    if (g_icPanel == island_panels::Tray) return side ? 42 : std::max(72, 12 + icTrayCount(app) * 32);
+    if (g_icPanel == island_panels::Volume) return side ? 20 + icMixerRows(app) * 43 : 170;
+    if (g_icPanel == island_panels::Weather) return side ? 50 : app.barWeather.ok ? app.weatherBarW + 12 : 48;
+    return side ? 46 : (app.batPresent || lowPeripheral(app)) ? batteryW(app) + 12 : 48;
+}
+
+double icPanelHeight(const App& app) {
+    if (g_icPanel == island_panels::Volume) return sideBar(app) ? 126 : 10 + 29 * icMixerRows(app);
+    if (g_icPanel == island_panels::Tray) return sideBar(app) ? 12 + std::max(1, icTrayCount(app)) * 29 : 42;
+    if (!sideBar(app)) return kQuickBox + 10;
+    if (g_icPanel == island_panels::Weather) return 58;
+    return app.cfg.batteryPercent ? 53 : 38;
+}
+
+std::vector<int> icPanelLoop(const App& app) {
+    std::vector<int> loop{-1};
+    for (int i : island_panels::order(app.cfg.islandPanelOrder)) {
+        if (islandPanelAvailable(app, static_cast<island_panels::Id>(i)) &&
+            (i != island_panels::Player || !app.musicStatus.empty())) loop.push_back(i);
+    }
+    return loop;
+}
+
+void icSelectPanel(App& app, int panel) {
+    g_icMixerDrag = {};
+    g_icPanel = panel;
+    g_icMenu = -1;
+    if (panel == island_panels::Player) pollMedia(app);
+    if (panel == island_panels::Volume) { g_icMixScroll = 0; startAudioDevicesJob(app); }
+    if (panel == island_panels::Tray) g_icTrayPage = 0;
+}
+
+void icCyclePanel(App& app, int direction) {
+    const auto loop = icPanelLoop(app);
+    const auto at = std::find(loop.begin(), loop.end(), g_icPanel);
+    const int count = static_cast<int>(loop.size()), index = at - loop.begin();
+    icSelectPanel(app, loop[(index + direction + count) % count]);
+}
+
+std::vector<IcItem> icPanelItems(const App& app) {
+    const bool side = sideBar(app);
+    const double w = icPanelWidth(app);
+    std::vector<IcItem> items;
+    if (g_icPanel == island_panels::Volume) {
+        const int first = std::clamp(g_icMixScroll, 0, std::max(0, static_cast<int>(app.amenu.apps.size()) - icMixerLimit(app)));
+        for (int row = 0; row < icMixerRows(app); ++row) {
+            const int id = kIcRow + (row ? first + row : 0) * 2;
+            const double x = 10 + 43 * row;
+            const double y = 5 + 29 * row;
+            items.push_back({id, side ? Rect{x + 8, 11, 27, 25} : Rect{8, y + 2, 24, 24}});
+            items.push_back({id + 1, side ? Rect{x + 8, 43, 27, 58} : Rect{38, y, w - 48, 29}});
+        }
+    } else if (g_icPanel == island_panels::Tray) {
+        const int first = std::min(g_icTrayPage * 6, std::max(0, (static_cast<int>(app.tray.size()) - 1) / 6) * 6);
+        const int count = std::min(6, static_cast<int>(app.tray.size()) - first);
+        const int cols = side ? 1 : std::max(1, count);
+        for (int i = 0; i < count; ++i)
+            items.push_back({kIcRow + first + i, {6 + (i % cols) * (w - 12) / cols, 6 + (i / cols) * 29., (w - 12) / cols, 29}});
+    }
+    return items;
+}
+
+Rect icMenuRect(const App& app) {
+    if (g_icMenu < 0) return {};
+    const IslandCard& c = app.ic;
+    const double w = g_icMenu == island_panels::Controls ? kIcMenuW : g_icMenu == kIcBackgroundMenu ? 180 : 246;
+    const double h = g_icMenu == island_panels::Controls ? 170 : g_icMenu == kIcBackgroundMenu ?
+        (app.userW.customImage.empty() ? 50 : 90) : app.notifs.empty() ? 61 : 44 + 42 * std::min(3, static_cast<int>(app.notifs.size()));
+    const bool left = c.vertical ? c.flip : c.exp.x + c.exp.w + w + kIcMenuGap > c.surfW;
+    const double x = left ? c.exp.x - w - kIcMenuGap : c.exp.x + c.exp.w + kIcMenuGap;
+    const double y = c.vertical ? c.exp.y : c.flip ? c.exp.y + c.exp.h - h : c.exp.y;
+    return {x, y, w, h};
+}
+
+std::vector<IcItem> icMenuItems(const App& app) {
+    const Rect menu = icMenuRect(app);
+    std::vector<IcItem> items;
+    if (g_icMenu == island_panels::Controls) {
+        for (int i = 0; i < 6; ++i)
+            items.push_back({kIcRow + i, {menu.x + 9 + (i % 2) * 145., menu.y + 10 + (i / 2) * 51., 141, 46}});
+    } else if (g_icMenu == kIcBackgroundMenu) {
+        items.push_back({kIcPick, {menu.x + 7, menu.y + 5, menu.w - 14, 40}});
+        if (!app.userW.customImage.empty()) items.push_back({kIcReset, {menu.x + 7, menu.y + 45, menu.w - 14, 40}});
+    } else if (g_icMenu == island_panels::Notifications) {
+        if (!app.notifs.empty()) items.push_back({kIcClearNotifications, {menu.x + menu.w - 73, menu.y + 6, 65, 29}});
+        const int first = std::clamp(g_icNotifPage, 0, std::max(0, static_cast<int>(app.notifs.size()) - 3));
+        for (int i = 0; i < 3 && first + i < static_cast<int>(app.notifs.size()); ++i)
+            items.push_back({kIcRow + first + i, {menu.x + 8, menu.y + 38 + i * 42., menu.w - 16, 40}});
+    }
+    return items;
+}
+
 double islandCardW(const App& app) {
     const bool side = sideBar(app);
     if (g_icPowerMode) return side ? kIcSidePowerW : icPowerGeom().w;
     if (islandNotifShown(app)) return side ? kIcSideNotifW : kIcW;
+    if (g_icLive.active && g_icLive.key == "workspace") return side ? 64 : g_icLiveW;
     if (g_icLive.active) return side ? (islandVerticalMeter(app) ? kSideBarW : g_icLive.track ? kIcSideTrackW : kIcSideLiveW) : g_icLiveW;
+    if (g_icPanel >= 0 && g_icPanel != island_panels::Player) return icPanelWidth(app);
+    if (g_icPanel == island_panels::Player) return side ? kIcSideContentW : kIcW;
     if (islandShowsRec(app)) return side ? kIcSideRecW : kIcW;
     return side ? kIcSideContentW : kIcW;
 }
+double icHomeHeight(const App& app) {
+    if (!sideBar(app)) return kIcH;
+    return kIcSideIdleH - (!islandPanelAvailable(app, island_panels::Notifications) &&
+                           !islandPanelAvailable(app, island_panels::Controls) ? 26 : 0);
+}
+
 double islandCardH(const App& app) {
     const bool side = sideBar(app);
     if (g_icPowerMode) return side ? kIcSidePowerH : kIcPH;
     if (islandNotifShown(app)) return g_icNotifH;
+    if (g_icLive.active && g_icLive.key == "workspace" && side) return std::min(342., 18. + wsShown(app) * 16 +
+        (app.ic.bar ? wsPlacement(*app.ic.bar, 0, true).total : 0));
     if (g_icLive.active) return side ? (islandVerticalMeter(app) ? kIcMeterH : g_icLive.track ? kIcSideTrackH : kIcSideLiveH) : kBarHeight;
+    if (g_icPanel >= 0 && g_icPanel != island_panels::Player) return icPanelHeight(app);
+    if (g_icPanel == island_panels::Player) return app.musicStatus.empty() ? 106 : side ? kIcSideMusicH : kIcH;
     if (islandShowsRec(app)) return side ? kIcSideRecH : kIcRecH;
-    return side ? (islandShowsMusic(app) ? kIcSideMusicH : kIcSideIdleH) : kIcH;
+    return icHomeHeight(app);
 }
 std::vector<IcItem> icPowerItems(bool side) {
     std::vector<IcItem> v;
@@ -194,43 +321,42 @@ std::vector<IcItem> icPowerItems(bool side) {
     return v;
 }
 
-constexpr int kIcImage = 10, kIcLock = 11, kIcSettings = 12, kIcPower = 13, kIcPick = 14, kIcReset = 15;
 constexpr double kIcPowerW = 50, kIcSettingsW = 30;
-constexpr double kIcCorner = 32, kIcCornerPad = 12;
 constexpr double kIcBanner = 112, kIcAv = 44, kIcEdge = 14, kIcRound = 36, kIcRoundGap = 6;
-bool islandIdle(const App& app) { return !islandShowsMusic(app); }
-int islandBaseMode(const App& app) { return islandShowsRec(app) ? 2 : islandShowsMusic(app) ? 1 : 0; }
+int islandBaseMode(const App& app) { return islandShowsRec(app) ? 2 : 0; }
 std::vector<IcItem> icIdleItems(const App& app) {
     if (sideBar(app)) {
-        const double x = kIcSideContentW - kIcCornerPad - kIcCorner;
-        std::vector<IcItem> v{{kIcPick, {x, kIcCornerPad, kIcCorner, kIcCorner}}};
-        if (!app.userW.customImage.empty())
-            v.push_back({kIcReset, {x - kIcCorner - 6, kIcCornerPad, kIcCorner, kIcCorner}});
-        v.push_back({kIcImage, {0, 0, kIcSideContentW, kIcBanner}});
-        constexpr double first = kIcSideIdleH - 3 * kIcSideActionH - 2 * kIcSideActionGap - kIcEdge;
-        const double w = kIcSideContentW - 2 * kIcEdge;
-        v.push_back({kIcSettings, {kIcEdge, first, w, kIcSideActionH}});
-        v.push_back({kIcLock, {kIcEdge, first + kIcSideActionH + kIcSideActionGap, w, kIcSideActionH}});
-        v.push_back({kIcPower, {kIcEdge, first + 2 * (kIcSideActionH + kIcSideActionGap), w, kIcSideActionH}});
-        return v;
+        std::vector<IcItem> items{{kIcBackground, {kIcSideContentW - 39, 10, 29, 29}},
+                                  {kIcImage, {0, 0, kIcSideContentW, kIcBanner}}};
+        for (int i = 0; i < 3; ++i)
+            items.push_back({i == 0 ? kIcSettings : i == 1 ? kIcLock : kIcPower,
+                             {20. + i * 42, icHomeHeight(app) - 42, 36, 32}});
+        return items;
     }
-    const double y = kIcH - kIcEdge - kIcRound, xPower = kIcW - kIcEdge - kIcPowerW, xLock = xPower - kIcRoundGap - kIcRound, xSet = xLock - kIcRoundGap - kIcSettingsW;
-    std::vector<IcItem> v;
-    v.push_back({kIcPick, {kIcW - kIcCornerPad - kIcCorner, kIcCornerPad, kIcCorner, kIcCorner}});
-    if (!app.userW.customImage.empty()) v.push_back({kIcReset, {kIcW - kIcCornerPad - 2 * kIcCorner - 6, kIcCornerPad, kIcCorner, kIcCorner}});
-    v.push_back({kIcImage, {0, 0, kIcW, kIcBanner}});
-    v.push_back({kIcPower, {xPower, y, kIcPowerW, kIcRound}});
-    v.push_back({kIcLock, {xLock, y, kIcRound, kIcRound}});
-    v.push_back({kIcSettings, {xSet, y, kIcSettingsW, kIcRound}});
-    return v;
+    const double y = kIcH - kIcEdge - kIcRound;
+    const double power = kIcW - kIcEdge - kIcPowerW, lock = power - kIcRoundGap - kIcRound;
+    return {{kIcBackground, {kIcW - 42, 12, 30, 30}}, {kIcImage, {0, 0, kIcW, kIcBanner}},
+            {kIcPower, {power, y, kIcPowerW, kIcRound}}, {kIcLock, {lock, y, kIcRound, kIcRound}},
+            {kIcSettings, {lock - kIcRoundGap - kIcSettingsW, y, kIcSettingsW, kIcRound}}};
 }
 std::vector<IcItem> icCurrentItems(const App& app) {
     const bool side = sideBar(app);
     if (g_icPowerMode) return icPowerItems(side);
     if (islandNotifShown(app)) return g_icNotifItems;
     if (g_icLive.active) return {};
+    if (g_icPanel >= 0 && g_icPanel != island_panels::Player) return icPanelItems(app);
+    if (g_icPanel == island_panels::Player) return icItems(side);
     if (islandShowsRec(app)) return {icRecItem(side)};
-    return islandIdle(app) ? icIdleItems(app) : icItems(side);
+    std::vector<IcItem> items;
+    const double y = side ? 134 : 12;
+    const bool bell = islandPanelAvailable(app, island_panels::Notifications);
+    const bool controls = islandPanelAvailable(app, island_panels::Controls);
+    const double x = side ? (bell && controls ? 45 : 64) : kIcW - (bell && controls ? 120 : 82);
+    if (bell) items.push_back({kIcBell, {x, y, 32, 32}});
+    if (controls) items.push_back({kIcControls, {x + (bell ? 38 : 0), y, 32, 32}});
+    const auto home = icIdleItems(app);
+    items.insert(items.end(), home.begin(), home.end());
+    return items;
 }
 int icItemAt(const std::vector<IcItem>& items, double x, double y) {
     for (const IcItem& it : items) if (it.r.contains(x, y)) return it.id;
@@ -242,8 +368,9 @@ void islandBodyPath(cairo_t* cr, const IslandCard& C, double r) {
     double x0 = C.col.x + (C.exp.x - C.col.x) * r, x1 = C.col.x + C.col.w + (C.exp.x + C.exp.w - C.col.x - C.col.w) * r;
     double y0 = C.col.y + (C.exp.y - C.col.y) * r, y1 = C.col.y + C.col.h + (C.exp.y + C.exp.h - C.col.y - C.col.h) * r;
     const double thickness = C.vertical ? C.col.w : C.col.h;
+    const double expandedRadius = kIcRadius;
     if (!C.notch) {
-        const double rad = thickness / 2.0 + (kIcRadius - thickness / 2.0) * t;
+        const double rad = thickness / 2.0 + (expandedRadius - thickness / 2.0) * t;
         roundedRect(cr, x0, y0, x1 - x0, y1 - y0, rad);
         return;
     }
@@ -256,7 +383,7 @@ void islandBodyPath(cairo_t* cr, const IslandCard& C, double r) {
         std::swap(x1, y1);
     }
     const double e = kNotchEar, r0 = std::min(kFloatRadius + 2, thickness / 2.0 - 1);
-    const double rad = std::min(r0 + (kIcRadius - r0) * t, std::min(x1 - x0, y1 - y0) / 2.0);
+    const double rad = std::min(r0 + (expandedRadius - r0) * t, std::min(x1 - x0, y1 - y0) / 2.0);
     if (C.flip) { cairo_translate(cr, 0, y0 + y1); cairo_scale(cr, 1, -1); }
     cairo_new_sub_path(cr);
     cairo_move_to(cr, x0 - e, y0);
@@ -272,23 +399,35 @@ void islandBodyPath(cairo_t* cr, const IslandCard& C, double r) {
 }
 
 bool g_icTicking = false;
-std::chrono::steady_clock::time_point g_icTickSince{};
+std::chrono::steady_clock::time_point g_icTickSince{}, g_icMenuTickSince{};
 std::string g_icTickKey;
-void icText(cairo_t* cr, PangoLayout* L, const std::string& s, double px, bool bold, double x, double cy, const Color& c, double alpha, double maxW) {
+void icText(cairo_t* cr, PangoLayout* L, const std::string& s, double px, bool bold, double x, double cy, const Color& c, double alpha, double maxW, bool centered = false,
+            std::chrono::steady_clock::time_point since = g_icTickSince) {
     pango_layout_set_ellipsize(L, PANGO_ELLIPSIZE_NONE);
     pango_layout_set_width(L, -1);
     const int fw = clkTextWidth(L, s, px, bold);
-    if (fw <= maxW) { clkText(cr, L, s, px, bold, x, cy, c, alpha); return; }
-    int tw = 0, th = 0;
-    pango_layout_get_pixel_size(L, &tw, &th);
+    if (fw <= maxW) {
+        clkText(cr, L, s, px, bold, centered ? x + (maxW - fw) / 2 : x, cy, c, alpha);
+        return;
+    }
+    int th = 0;
+    pango_layout_get_pixel_size(L, nullptr, &th);
     constexpr double kGap = 36, kWait = 0.8, kSpeed = 42;
-    const double secs = std::chrono::duration<double>(std::chrono::steady_clock::now() - g_icTickSince).count() - kWait;
+    const double secs = std::chrono::duration<double>(std::chrono::steady_clock::now() - since).count() - kWait;
     const double off = secs > 0 ? std::fmod(secs * kSpeed, fw + kGap) : 0;
     cairo_save(cr);
     cairo_rectangle(cr, x, cy - th / 2.0 - 1, maxW, th + 2);
     cairo_clip(cr);
-    clkText(cr, L, s, px, bold, x - off, cy, c, alpha);
-    clkText(cr, L, s, px, bold, x - off + fw + kGap, cy, c, alpha);
+    setSource(cr, c, alpha);
+    if (off < fw) {
+        cairo_move_to(cr, x - off, cy - th / 2.0);
+        pango_cairo_show_layout(cr, L);
+    }
+    const double wrapX = fw + kGap - off;
+    if (wrapX < maxW) {
+        cairo_move_to(cr, x + wrapX, cy - th / 2.0);
+        pango_cairo_show_layout(cr, L);
+    }
     cairo_restore(cr);
     g_icTicking = true;
 }
@@ -329,19 +468,10 @@ void islandContentPaint(App& app, cairo_t* cr) {
         cairo_fill(cr);
         drawIcon(cr, "music_note", imgX + (artSize - 48) / 2.0, imgY + (artSize - 48) / 2.0, 48, app.color("on_surface_variant"));
     }
-    const double tw = side ? kIcSideContentW - 2 * kIcMPad : imgX - kIcMPad - 12;
-    pango_layout_set_width(L, static_cast<int>(tw * PANGO_SCALE));
-    pango_layout_set_ellipsize(L, PANGO_ELLIPSIZE_END);
+    const double tw = side ? kIcSideContentW - 2 * kIcMPad : kIcPlayerTextW;
     const double titleCy = side ? 123 : kIcMPad + 14, artistCy = side ? 145 : titleCy + 14 + 6 + 9;
-    if (side) {
-        clkText(cr, L, musicTitleShown(app), 15, true, kIcMPad, titleCy, app.color("on_surface"), 1, tw, 1);
-        clkText(cr, L, app.musicArtist, 12, false, kIcMPad, artistCy, app.color("on_surface_variant"), 1, tw, 1);
-    } else {
-        icText(cr, L, musicTitleShown(app), 22, true, kIcMPad, titleCy, app.color("on_surface"), 1, tw);
-        icText(cr, L, app.musicArtist, 14, false, kIcMPad, artistCy, app.color("on_surface_variant"), 1, tw);
-    }
-    pango_layout_set_width(L, -1);
-    pango_layout_set_ellipsize(L, PANGO_ELLIPSIZE_NONE);
+    icText(cr, L, musicTitleShown(app), side ? 15 : 22, true, kIcMPad, titleCy, app.color("on_surface"), 1, tw, true);
+    icText(cr, L, app.musicArtist, side ? 12 : 14, false, kIcMPad, artistCy, app.color("on_surface_variant"), 1, tw, true);
     const double pos = mediaPositionNow(app.media), len = app.media.length;
     const IcSeekGeom SG = icSeekGeom(side);
     cairo_save(cr);
@@ -628,6 +758,60 @@ void islandSideLivePaint(const App& app, cairo_t* cr) {
 
 void islandLivePaint(App& app, cairo_t* cr) {
     if (islandVerticalMeter(app)) { islandMeterPaint(app, cr); return; }
+    if (g_icLive.key == "workspace" && app.ic.bar) {
+        const Bar& bar = *app.ic.bar;
+        const bool side = app.ic.vertical;
+        const double w = app.ic.exp.w, h = app.ic.exp.h;
+        const int count = wsShown(app);
+        const bool ticks = barStyleWs(app);
+        const double pitch = ticks ? (side ? 16 : 12) : (side ? 16 : 22);
+        const auto placement = wsPlacement(bar, count * pitch, side);
+        const double begin = std::max(0.0, ((side ? h : w) - placement.total) / 2);
+        auto* layout = pango_cairo_create_layout(cr);
+        for (int slot = 1; slot <= count; ++slot) {
+            const int id = wsIdOf(bar, slot);
+            const bool active = wsIsActive(bar, slot), busy = app.occupied.count(id) > 0;
+            const double at = begin + placement.regular + (slot - 0.5) * pitch;
+            const double cx = side ? w / 2 : at, cy = side ? at : h / 2;
+            const Color ink = app.color(active ? "primary" : busy ? "on_surface_variant" : "outline_variant");
+            if (ticks) {
+                const double length = wsTickLen(bar, slot), tw = side ? length : kWsTickW, th = side ? kWsTickW : length;
+                roundedRect(cr, cx - tw / 2, cy - th / 2, tw, th, kWsTickW / 2);
+                setSource(cr, wsTickColor(bar, slot));
+                cairo_fill(cr);
+            } else if (iconStyleWs(app)) {
+                if (auto* icon = wsAppIcon(app, id)) drawWsAppIcon(cr, icon, cx, cy, 15);
+                else if (id >= 1 && id <= static_cast<int>(std::size(kSideWsIcons)))
+                    drawIcon(cr, kSideWsIcons[id - 1], cx - 7.5, cy - 7.5, 15, ink, active);
+                else clkText(cr, layout, wsNumberText(app, id), 9, true, cx - 8, cy, ink, 1, 16, 1);
+            } else if (numberedStyle(app) || ringStyleWs(app) || pillStyle(app) || m3Ws(app)) {
+                roundedRect(cr, cx - 8, cy - 7, 16, 14, numberedStyle(app) ? 4 : 7);
+                setSource(cr, app.color(active ? "primary_container" : "surface_container_high"));
+                if (!active && ringStyleWs(app)) { cairo_set_line_width(cr, 1); cairo_stroke(cr); }
+                else cairo_fill(cr);
+                if (auto* icon = wsAppIcon(app, id)) drawWsAppIcon(cr, icon, cx, cy, 12);
+                else clkText(cr, layout, wsNumberText(app, id), 8, true, cx - 8, cy,
+                             active ? app.color("on_primary_container") : ink, 1, 16, 1);
+            } else {
+                roundedRect(cr, cx - (active ? 5 : 3), cy - 3, active ? 10 : 6, 6, 3);
+                setSource(cr, ink);
+                cairo_fill(cr);
+            }
+        }
+        const auto badge = [&](Hit id, double at, double length) {
+            at += begin;
+            const Rect rect = side ? Rect{10, at, w - 20, length} : Rect{at, (h - 24) / 2, length, 24};
+            drawSpecialWorkspace(cr, pango_layout_get_context(layout), bar, rect, side, id);
+        };
+        if (const auto* name = wsSpecialName(bar))
+            badge(HitSpecialWs, placement.overlay, side ? kSpecialWsInitialHeight : wsSpecialLength(app, *name));
+        if (placement.showCompact)
+            badge(HitSpecialWsCompact, placement.compact, side ? kSpecialWsInitialHeight : wsSpecialCompactWidth(bar, app.monitorWorkspaces.special.size()));
+        if (placement.showClosed)
+            badge(HitSpecialWsClosed, placement.closed, side ? kSpecialWsInitialHeight : wsSpecialCompactWidth(bar, app.closedSpecial));
+        g_object_unref(layout);
+        return;
+    }
     if (app.ic.vertical) { islandSideLivePaint(app, cr); return; }
     if (g_icLive.track) { islandTrackPaint(app, cr); return; }
     const double W = app.ic.exp.w, cy = app.ic.exp.h / 2.0;
@@ -678,10 +862,11 @@ std::string islandUptime() {
     const long m = static_cast<long>(secs) / 60, d = m / 1440, h = (m % 1440) / 60;
     return std::string(i18n::tr("Uptime")) + " \u2022 " + (d > 0 ? std::to_string(d) + "d " : "") + (d > 0 || h > 0 ? std::to_string(h) + "h " : "") + std::to_string(m % 60) + "m";
 }
+Color icUtilityColor(const App& app, bool hot);
+
 void islandIdlePaint(App& app, cairo_t* cr) {
     UserW& X = app.userW;
     const IslandCard& C = app.ic;
-    const bool overPic = C.hover == kIcImage || C.hover == kIcPick || C.hover == kIcReset;
     const bool side = C.vertical;
     const double ear = C.notch && !side ? kNotchEar : 0;
     const double hx0 = -ear, hw = (side ? kIcSideContentW : kIcW) + 2 * ear;
@@ -703,24 +888,14 @@ void islandIdlePaint(App& app, cairo_t* cr) {
     }
     cairo_pop_group_to_source(cr);
     cairo_pattern_t* fade = cairo_pattern_create_linear(0, 0, 0, kIcBanner);
-    cairo_pattern_add_color_stop_rgba(fade, 0, 0, 0, 0, 1);
-    cairo_pattern_add_color_stop_rgba(fade, 0.45, 0, 0, 0, 1);
+    const double imageAlpha = app.cfg.islandTransparent ? 0.55 : 1.0;
+    cairo_pattern_add_color_stop_rgba(fade, 0, 0, 0, 0, imageAlpha);
+    cairo_pattern_add_color_stop_rgba(fade, 0.45, 0, 0, 0, imageAlpha);
     cairo_pattern_add_color_stop_rgba(fade, 1, 0, 0, 0, 0);
     cairo_mask(cr, fade);
     cairo_pattern_destroy(fade);
     cairo_restore(cr);
-    if (overPic) {
-        for (const IcItem& it : icIdleItems(app)) {
-            if (it.id != kIcPick && it.id != kIcReset) continue;
-            const bool hot = C.hover == it.id, down = C.pressed == it.id;
-            cairo_new_path(cr);
-            cairo_arc(cr, it.r.x + it.r.w / 2, it.r.y + it.r.h / 2, it.r.w / 2, 0, 2 * M_PI);
-            setSource(cr, app.color(hot || down ? "surface_container_highest" : "surface_container"), hot || down ? 0.95 : 0.78);
-            cairo_fill(cr);
-            drawIcon(cr, it.id == kIcPick ? "gallery" : "restart", it.r.x + (it.r.w - 18) / 2, it.r.y + (it.r.h - 18) / 2, 18, app.color("on_surface"), hot);
-        }
-    }
-    const double upCy = side ? 134 : kIcH - kIcEdge - 7;
+    const double upCy = side ? 126 : kIcH - kIcEdge - 7;
     const double nameCy = upCy - 7 - 1 - 8, ay = nameCy - 8 - 2 - kIcAv;
     const double ax = side ? (kIcSideContentW - kIcAv) / 2 : kIcEdge;
     cairo_new_path(cr);
@@ -783,18 +958,16 @@ void islandIdlePaint(App& app, cairo_t* cr) {
 std::string g_icArtKey;
 bool g_icSizeMoving = false;
 std::chrono::steady_clock::time_point g_icSizeLast{};
-bool g_icSwitching = false;
-int g_icPrevMode = 0;
-std::chrono::steady_clock::time_point g_icSwitchAt{};
 int g_icModeAtOpen = 0;
 void islandSyncCover(App& app) {
     IslandCard& C = app.ic;
     if (g_icPowerMode || islandNotifShown(app) || g_icLive.active || islandShowsRec(app)) return;
-    if (islandIdle(app)) {
+    if (g_icPanel < 0) {
         UserW& X = app.userW;
         if (X.name.empty() || X.name != shownName(app) || X.heroPath != userHeroSource(app, X)) userRefresh(app, X);
         return;
     }
+    if (g_icPanel != island_panels::Player) return;
     const std::string path = mediaCoverPath(app);
     if (g_icArtKey != app.musicArtUrl || (!C.art && !path.empty())) {
         if (C.art) { cairo_surface_destroy(C.art); C.art = nullptr; }
@@ -812,14 +985,202 @@ void islandRegion(App& app) {
     const double earX = C.vertical ? 0 : ear, earY = C.vertical ? ear : 0;
     wl_region_add(region, static_cast<int>(C.exp.x - earX), static_cast<int>(C.exp.y - earY),
                   static_cast<int>(C.exp.w + 2 * earX), static_cast<int>(C.exp.h + 2 * earY));
+    if (g_icMenu >= 0) {
+        const Rect menu = icMenuRect(app);
+        const int x = static_cast<int>(std::floor(std::min(C.exp.x, menu.x)));
+        const int y = static_cast<int>(std::floor(menu.y));
+        const int right = static_cast<int>(std::ceil(std::max(C.exp.x + C.exp.w, menu.x + menu.w)));
+        wl_region_add(region, x, y, right - x, static_cast<int>(std::ceil(menu.h)));
+    }
     wl_surface_set_input_region(C.surface, region);
     wl_region_destroy(region);
 }
 
+Color icUtilityColor(const App& app, bool hot) {
+    const Color surface = app.color(hot ? "surface_container_highest" : "surface_container");
+    const double dim = hot ? 0.70 : 0.43;
+    return {surface.r * dim, surface.g * dim, surface.b * dim};
+}
+
+void icPanelButton(App& app, cairo_t* cr, const IcItem& item, const char* icon) {
+    const Rect& r = item.r;
+    const bool hot = app.ic.hover == item.id;
+    roundedRect(cr, r.x, r.y, r.w, r.h, r.h / 2);
+    setSource(cr, icUtilityColor(app, hot), 0.94);
+    cairo_fill(cr);
+    const double cx = r.x + r.w / 2, cy = r.y + r.h / 2;
+    cairo_save(cr);
+    cairo_translate(cr, cx, cy);
+    if (item.id == kIcBackground && app.ic.vertical) cairo_rotate(cr, M_PI / 2);
+    drawIcon(cr, icon, -9, -9, 18, app.color("on_surface"), hot);
+    cairo_restore(cr);
+    if (item.id == kIcBell && app.notifCount > 0) {
+        cairo_new_sub_path(cr);
+        cairo_arc(cr, cx + 7, cy - 7, 3, 0, 2 * M_PI);
+        setSource(cr, app.color("error"));
+        cairo_fill(cr);
+    }
+}
+
+void icPaintMenu(App& app, cairo_t* cr) {
+    const Rect menu = icMenuRect(app);
+    roundedRect(cr, menu.x, menu.y, menu.w, menu.h, 20);
+    setSource(cr, icUtilityColor(app, false));
+    cairo_fill(cr);
+    PangoLayout* layout = pango_cairo_create_layout(cr);
+    const Color ink = app.color("on_surface"), subtle = app.color("on_surface_variant");
+    const auto items = icMenuItems(app);
+    if (g_icMenu == island_panels::Controls) {
+        const char* icons[] = {"bell", "moon", "camera", "settings", "wi-fi-router", "bluetooth"};
+        const char* labels[] = {"Do not disturb", "Night light", "Screenshot", "Settings", "Wi-Fi", "Bluetooth"};
+        const bool active[] = {app.cfg.doNotDisturb != 0, app.cc.night == "on", false, false,
+                               ccPowerState(app.cc, true) == "on", ccPowerState(app.cc, false) == "on"};
+        for (const auto& item : items) {
+            const int i = item.id - kIcRow;
+            const Rect& r = item.r;
+            const bool hot = app.ic.hover == item.id;
+            roundedRect(cr, r.x, r.y, r.w, r.h, active[i] ? 15 : 23);
+            setSource(cr, active[i] ? app.color("primary_container") : app.color("surface_container_highest"), hot ? 1 : 0.82);
+            cairo_fill(cr);
+            const Color label = active[i] ? app.color("on_primary_container") : ink;
+            drawIcon(cr, icons[i], r.x + 10, r.y + 14, 18, label, active[i]);
+            clkText(cr, layout, i18n::tr(labels[i]), 11, true, r.x + 35, r.y + r.h / 2, label, 1, r.w - 43);
+        }
+    } else if (g_icMenu == kIcBackgroundMenu) {
+        for (const auto& item : items) {
+            const auto& r = item.r;
+            const bool reset = item.id == kIcReset;
+            if (app.ic.hover == item.id) {
+                roundedRect(cr, r.x, r.y, r.w, r.h, 8);
+                setSource(cr, ink, 0.10);
+                cairo_fill(cr);
+            }
+            drawIcon(cr, reset ? "restart" : "gallery", r.x + 8, r.y + 11, 18, ink);
+            clkText(cr, layout, i18n::tr(reset ? "Reset background" : "Pick background"), 12, false,
+                    r.x + 34, r.y + r.h / 2, ink, 1, r.w - 42);
+        }
+    } else {
+        if (items.empty()) clkText(cr, layout, i18n::tr("No notifications"), 13, false, menu.x + 8, menu.y + menu.h / 2, subtle, 1, menu.w - 16, 1);
+        else clkText(cr, layout, i18n::tr("Notifications"), 12, true, menu.x + 12, menu.y + 20, ink, 1, menu.w - 100);
+        for (const auto& item : items) {
+            if (item.id == kIcClearNotifications) {
+                const Rect& r = item.r;
+                roundedRect(cr, r.x, r.y, r.w, r.h, r.h / 2);
+                setSource(cr, ink, app.ic.hover == item.id ? 0.20 : 0.10);
+                cairo_fill(cr);
+                drawIcon(cr, "trash-bin-minimalistic", r.x + 9, r.y + 7, 15, ink);
+                clkText(cr, layout, i18n::tr("Clear"), 11, true, r.x + 28, r.y + r.h / 2, ink, 1, r.w - 32);
+                continue;
+            }
+            const auto& n = app.notifs[item.id - kIcRow];
+            const Rect& r = item.r;
+            roundedRect(cr, r.x, r.y, r.w, r.h, 10);
+            setSource(cr, ink, app.ic.hover == item.id ? 0.18 : 0.08);
+            cairo_fill(cr);
+            std::string message = n.summary;
+            if (!n.body.empty()) {
+                setNotifBody(layout, n.body);
+                if (!message.empty()) message += " · ";
+                message += pango_layout_get_text(layout);
+                pango_layout_set_attributes(layout, nullptr);
+            }
+            std::replace_if(message.begin(), message.end(),
+                            [](char ch) { return ch == '\n' || ch == '\r' || ch == '\t'; }, ' ');
+            pango_layout_set_single_paragraph_mode(layout, true);
+            icText(cr, layout, notifAppLabel(n), 10, false, r.x + 10, r.y + 10, subtle, 1, r.w - 20, false, g_icMenuTickSince);
+            icText(cr, layout, message, 13, true, r.x + 10, r.y + 27, ink, 1, r.w - 20, false, g_icMenuTickSince);
+        }
+    }
+    g_object_unref(layout);
+}
+
+void icPaintPanel(App& app, cairo_t* cr) {
+    using namespace island_panels;
+    if (g_icPanel == Player) { islandContentPaint(app, cr); return; }
+    const bool side = app.ic.vertical;
+    const double w = icPanelWidth(app);
+    const Color ink = app.color("on_surface"), subtle = app.color("on_surface_variant");
+    PangoLayout* layout = pango_cairo_create_layout(cr);
+    const auto items = icPanelItems(app);
+    if (g_icPanel == Volume) {
+        for (size_t i = 0; i < items.size(); i += 2) {
+            const int index = (items[i].id - kIcRow) / 2 - 1;
+            const AudioApp* stream = index >= 0 ? &app.amenu.apps[index] : nullptr;
+            const int pct = g_icMixerDrag.id == items[i + 1].id ? g_icMixerDrag.pct : stream ? stream->vol : app.volume;
+            const bool muted = stream ? stream->muted : app.muted;
+            icPanelButton(app, cr, items[i], muted ? "volume-cross" : stream ? "music-note" : "volume-loud");
+            const Rect& r = items[i + 1].r;
+            const double fraction = muted ? 0 : volFrac(app, pct);
+            const std::string label = stream ? stream->name : i18n::tr("Output");
+            if (side) {
+                const double x = r.x + (r.w - 9) / 2;
+                roundedRect(cr, x, r.y, 9, r.h, 4.5);
+                setSource(cr, subtle, 0.24);
+                cairo_fill(cr);
+                if (fraction > 0) {
+                    const double fill = r.h * fraction;
+                    roundedRect(cr, x, r.y + r.h - fill, 9, fill, std::min(4.5, fill / 2));
+                    setSource(cr, app.color("primary"));
+                    cairo_fill(cr);
+                }
+                const double labelWidth = r.w + 12;
+                pango_layout_set_width(layout, labelWidth * PANGO_SCALE);
+                pango_layout_set_ellipsize(layout, PANGO_ELLIPSIZE_END);
+                clkText(cr, layout, label, 9, true, r.x - 6, r.y + r.h + 12, ink, 1, labelWidth, 1);
+            } else {
+                clkText(cr, layout, label, 10, true, r.x, r.y + 7, ink, 1, r.w - 34);
+                clkText(cr, layout, std::to_string(pct) + "%", 9, false, r.x, r.y + 7, subtle, 1, r.w, 2);
+                roundedRect(cr, r.x, r.y + 17, r.w, 5, 2.5);
+                setSource(cr, subtle, 0.25);
+                cairo_fill(cr);
+                const double filled = r.w * fraction;
+                if (filled > 0) {
+                    roundedRect(cr, r.x, r.y + 17, filled, 5, std::min(2.5, filled / 2));
+                    setSource(cr, app.color("primary"));
+                    cairo_fill(cr);
+                }
+            }
+        }
+    } else if (g_icPanel == Tray) {
+        if (items.empty()) drawIcon(cr, "box", (w - 18) / 2, 12, 18, subtle);
+        for (const auto& item : items) {
+            if (auto* icon = app.tray[item.id - kIcRow].surf)
+                drawTrayGlyph(cr, app, icon, item.r.x + (item.r.w - kTrayIcon) / 2,
+                              item.r.y + (item.r.h - kTrayIcon) / 2, app.ic.hover == item.id ? 1 : 0.82);
+            else icPanelButton(app, cr, item, "box");
+        }
+    } else if (g_icPanel == Weather) {
+        if (!app.barWeather.ok) drawIcon(cr, "sun", (w - 20) / 2, (icPanelHeight(app) - 20) / 2, 20, subtle);
+        else if (side) weatherSidePaint(cr, app, layout, {5, 3, w - 10, icPanelHeight(app) - 6}, false);
+        else weatherBarPaint(cr, app, layout, 6, icPanelHeight(app) / 2.0);
+    } else if (app.batPresent || lowPeripheral(app)) {
+        if (!side) batteryBarPaint(cr, app, layout, 6, icPanelHeight(app) / 2.0, false);
+        else {
+            const auto* peripheral = app.batPresent ? nullptr : lowPeripheral(app);
+            const int pct = peripheral ? peripheral->pct : app.batPct;
+            const Color tone = app.color(peripheral || (!app.batCharging && pct <= app.cfg.batteryLow)
+                ? "error" : app.batCharging ? "primary" : "on_surface");
+            const double y = app.cfg.batteryPercent ? 8 : (icPanelHeight(app) - 22) / 2.0;
+            drawIcon(cr, batteryIconName(app), (w - 22) / 2, y, 22, tone);
+            if (app.cfg.batteryPercent)
+                clkText(cr, layout, std::to_string(pct) + "%", 12, true, 0, y + 31, tone, 1, w, 1);
+        }
+    } else drawIcon(cr, "battery-full", (w - 20) / 2, (icPanelHeight(app) - 20) / 2, 20, subtle);
+
+    g_object_unref(layout);
+}
+
+void icPaintHomeLinks(App& app, cairo_t* cr) {
+    for (const auto& item : icCurrentItems(app)) {
+        if (item.id == kIcBell) icPanelButton(app, cr, item, "bell");
+        if (item.id == kIcControls) icPanelButton(app, cr, item, "tuning-2");
+        if (item.id == kIcBackground) icPanelButton(app, cr, item, "menu-dots");
+    }
+}
+
 void icPaintBase(App& app, cairo_t* cr, int mode) {
     if (mode == 2) islandRecPaint(app, cr);
-    else if (mode == 1) islandContentPaint(app, cr);
-    else islandIdlePaint(app, cr);
+    else { islandIdlePaint(app, cr); icPaintHomeLinks(app, cr); }
 }
 
 bool islandBarBody(const Bar& bar, double& x0, double& x1);
@@ -878,7 +1239,9 @@ void drawIslandCard(App& app) {
     // Everything is drawn into one group and the body's curve cuts it ONCE at the end: a body filled first and a picture clipped to the same curve
     // after it would add their antialiased edges, and a dark fringe (dots on the notch's ears) would show round the picture.
     cairo_push_group(cr);
-    if (bar.app->cfg.barFollowsFrame) setSource(cr, frameColorOf(*bar.app));
+    const bool home = g_icPanel < 0 && !g_icPowerMode && !g_icLive.active && !islandNotifShown(app) && islandBaseMode(app) == 0;
+    if (app.cfg.islandTransparent) setSource(cr, app.color("surface"), home ? 1.0 : kIslandTransparentAlpha);
+    else if (bar.app->cfg.barFollowsFrame) setSource(cr, frameColorOf(*bar.app));
     else setSource(cr, app.color("surface"), app.cfg.barOpacity / 100.0);
     cairo_paint(cr);
     const double outA = 1 - std::clamp(t / 0.35, 0.0, 1.0);
@@ -894,7 +1257,7 @@ void drawIslandCard(App& app) {
         g_object_unref(L);
     }
     const double lin = std::clamp((t - 0.4) / 0.6, 0.0, 1.0), soft = lin * lin * (3 - 2 * lin);
-    const bool banner = !g_icPowerMode && !islandNotifShown(app) && !g_icLive.active && !g_icSwitching && islandBaseMode(app) == 0;
+    const bool banner = g_icPanel < 0 && !g_icPowerMode && !islandNotifShown(app) && !g_icLive.active && islandBaseMode(app) == 0;
     const double inA = g_icLive.active && g_icLive.track && !g_icPowerMode && !islandNotifShown(app) ? 1.0 : banner ? soft * soft : soft;
     if (inA > 0.01) {
         cairo_save(cr);
@@ -908,44 +1271,37 @@ void drawIslandCard(App& app) {
             cairo_translate(cr, C.exp.w / 2 * (1 - s), C.exp.h / 2 * (1 - s));
             cairo_scale(cr, s, s);
         }
-        cairo_push_group(cr);
+        if (inA < 1.0) cairo_push_group(cr);
         if (g_icPowerMode) islandPowerPaint(app, cr);
         else if (islandNotifShown(app)) islandNotifPaint(app, cr);
         else if (g_icLive.active) islandLivePaint(app, cr);
-        else if (g_icSwitching) {
-            const double e = std::chrono::duration<double>(std::chrono::steady_clock::now() - g_icSwitchAt).count() / 0.34;
-            const double sw = g_animEnabled ? std::clamp(e, 0.0, 1.0) : 1.0, oldA = 1 - islandSmooth(0.0, 0.55, sw), newA = islandSmooth(0.45, 1.0, sw);
-            if (oldA > 0.003) {
-                cairo_save(cr);
-                cairo_translate(cr, -12 * (1 - oldA), 0);
-                cairo_push_group(cr);
-                icPaintBase(app, cr, g_icPrevMode);
-                cairo_pop_group_to_source(cr);
-                cairo_paint_with_alpha(cr, oldA);
-                cairo_restore(cr);
-            }
-            cairo_save(cr);
-            cairo_translate(cr, 12 * (1 - newA), 0);
-            cairo_push_group(cr);
-            icPaintBase(app, cr, islandBaseMode(app));
+        else if (g_icPanel >= 0) icPaintPanel(app, cr);
+        else icPaintBase(app, cr, islandBaseMode(app));
+        if (inA < 1.0) {
             cairo_pop_group_to_source(cr);
-            cairo_paint_with_alpha(cr, newA);
-            cairo_restore(cr);
-            if (sw >= 1.0) g_icSwitching = false;
-        } else icPaintBase(app, cr, islandBaseMode(app));
-        cairo_pop_group_to_source(cr);
-        cairo_paint_with_alpha(cr, inA);
+            cairo_paint_with_alpha(cr, inA);
+        }
         cairo_restore(cr);
     }
     cairo_pop_group_to_source(cr);
     cairo_new_path(cr);
     islandBodyPath(cr, C, r);
     cairo_fill(cr);
+    if (g_icMenu >= 0 && !g_icPowerMode && !islandNotifShown(app) && !g_icLive.active && !popIsOut(C.anim)) icPaintMenu(app, cr);
     cairo_destroy(cr);
     wl_buffer* buffer = hidpi::buffer(hf, app.shm);
     if (!buffer) return;
     wl_buffer_add_listener(buffer, &kBufferListener, nullptr);
-    updateBlurRegion(app, C.surface, C.blur, W, H, [&](cairo_t* m) { islandBodyPath(m, C, r); cairo_fill(m); });
+    if (app.cfg.islandTransparent && r >= 0.999 && home) {
+        C.stableBlurBounds = {};
+        if (!C.blur.sent.empty()) sendBlurRegion(app, C.surface, C.blur, {});
+    } else if (blurAvailable(app)) {
+        const std::array<double, 6> bounds{C.exp.x, C.exp.y, C.exp.w, C.exp.h, double(W), double(H)};
+        if (r != 1.0 || bounds != C.stableBlurBounds) {
+            updateBlurRegion(app, C.surface, C.blur, W, H, [&](cairo_t* m) { islandBodyPath(m, C, r); cairo_fill(m); });
+            C.stableBlurBounds = r == 1.0 ? bounds : decltype(bounds){};
+        }
+    } else C.stableBlurBounds = {};
     hidpi::present(C.surface, buffer, hf, C.scale);
 }
 
@@ -961,13 +1317,16 @@ void closeIslandCard(App& app, bool redraw) {
     C.configured = false;
     C.bar = nullptr;
     C.hover = C.pressed = -1;
-    C.leaveAt = {};
-    g_icSwitching = false;
+    C.leaveAt = C.nextFrame = {};
+    C.stableBlurBounds = {};
     g_icSizeMoving = false;
     g_icSizeLast = {};
     g_icNotif = 0;
     g_icLive.active = false;
     g_icPowerMode = false;
+    g_icPanel = -1;
+    g_icMenu = -1;
+    g_icMixerDrag = {};
     g_icPSel = g_icPArmed = -1;
     g_icPLit = 0;
     g_icPLast = {};
@@ -1009,7 +1368,7 @@ double placeSideIslandCard(IslandCard& C, const Bar& bar, double start, double e
     const App& app = *bar.app;
     const double margin = app.cfg.frame + (C.notch ? 0 : kBarGap);
     const double center = margin + (start + end) / 2.0;
-    C.surfW = static_cast<int>(kIcSideNotifW + 2 * kIcRoom);
+    C.surfW = static_cast<int>(kIcSideNotifW + 2 * kIcRoom + kIcMenuW + kIcMenuGap);
     // Leave room for a notification with three actions to replace any open card.
     C.surfH = static_cast<int>(360 + 2 * (kIcRoom + kNotchEar));
     const double surfaceTop = center - C.surfH / 2.0;
@@ -1028,6 +1387,8 @@ void openIslandCard(App& app, Bar* bar) {
     if (C.open()) return;
     double bx0 = 0, bx1 = 0;
     if (!islandBarBody(*bar, bx0, bx1)) return;
+    if (!g_icPowerMode && !g_icLive.active && !islandNotifShown(app) && !islandShowsRec(app) && islandShowsMusic(app))
+        g_icPanel = island_panels::Player;
     C.vertical = sideBar(app);
     C.notch = app.cfg.barStyle == "split";
     C.flip = barAtEnd(app);
@@ -1042,7 +1403,7 @@ void openIslandCard(App& app, Bar* bar) {
         const double ear = split ? kNotchEar : 0;
         const double expW = islandCardW(app), expLeft = std::clamp(cx - expW / 2.0, app.cfg.frame + 12.0 + ear, std::max(app.cfg.frame + 12.0 + ear, screenW - app.cfg.frame - 12.0 - ear - expW));
         surfLeft = expLeft - kIcOver - ear - kIcRoom;
-        C.surfW = static_cast<int>(std::max(kIcW, kIcPMax) + 2 * (kIcOver + ear + kIcRoom));
+        C.surfW = static_cast<int>(std::max(kIcW, kIcPMax) + kIcMenuW + kIcMenuGap + 2 * (kIcOver + ear + kIcRoom));
         C.surfH = static_cast<int>(kIcH + kIcOver + 2 * kIcRoom);
         const double cardH = islandCardH(app);
         C.exp = {expLeft - surfLeft, 0, expW, cardH};
@@ -1079,7 +1440,7 @@ void openIslandCard(App& app, Bar* bar) {
     g_icArtKey.clear();
     g_icTickKey.clear();
     g_icModeAtOpen = islandBaseMode(app);
-    if (!islandNotifShown(app) && !g_icLive.active && !g_icPowerMode) pollMedia(app);
+    if (g_icPanel == island_panels::Player) pollMedia(app);
 }
 
 void retractIslandCard(App& app) {
@@ -1102,6 +1463,12 @@ void islandHoverCheck(App& app) {
     openIslandCard(app, app.hoverBar);
 }
 
+std::chrono::milliseconds icFrameInterval(const App& app) {
+    if (!app.ic.configured || g_icPowerMode) return std::chrono::milliseconds(0);
+    if (g_icTicking) return std::chrono::milliseconds(16);
+    return std::chrono::milliseconds(g_icPanel == island_panels::Player && app.musicStatus == "Playing" ? 33 : 0);
+}
+
 void tickIslandCard(App& app, std::chrono::steady_clock::time_point now) {
     IslandCard& C = app.ic;
     if (!C.open() || !C.configured) return;
@@ -1109,6 +1476,16 @@ void tickIslandCard(App& app, std::chrono::steady_clock::time_point now) {
     if (popTick(C.anim, now, moving)) { closeIslandCard(app); return; }
     if (!popIsOut(C.anim)) {
         if (!islandActive(app)) { g_icNotif = 0; g_icLive.active = false; retractIslandCard(app); return; }
+        if (g_icMenu >= 0 && g_icMenu != kIcBackgroundMenu && !islandPanelAvailable(app, static_cast<island_panels::Id>(g_icMenu))) {
+            g_icMenu = -1;
+            islandRegion(app);
+            drawIslandCard(app);
+        }
+        if (g_icPanel >= 0 && (!islandPanelAvailable(app, static_cast<island_panels::Id>(g_icPanel)) ||
+            (g_icPanel == island_panels::Player && app.musicStatus.empty()))) {
+            g_icPanel = -1;
+            drawIslandCard(app);
+        }
         if (g_icPowerMode) C.leaveAt = {};
         else if (islandNotifShown(app)) {
             const Notif* n = icNotifOf(app);
@@ -1123,28 +1500,33 @@ void tickIslandCard(App& app, std::chrono::steady_clock::time_point now) {
             if (pointerOnIsland(app)) C.leaveAt = {};
             else if (C.leaveAt == std::chrono::steady_clock::time_point{}) C.leaveAt = now + std::chrono::milliseconds(kIcLeaveMs);
             else if (now >= C.leaveAt) { retractIslandCard(app); return; }
-            if (islandBaseMode(app) != g_icModeAtOpen) { retractIslandCard(app); return; }
+            if (g_icPanel < 0 && islandBaseMode(app) != g_icModeAtOpen) { retractIslandCard(app); return; }
         }
     }
     static long recSec = -1;
     const long nowSec = static_cast<long>(std::chrono::duration<double>(now - g_recStartAt).count());
     if (islandShowsRec(app) && !g_icPowerMode && !g_icLive.active && !islandNotifShown(app) && nowSec != recSec) { recSec = nowSec; drawIslandCard(app); }
-    if (moving || (g_icPowerMode && g_icPMoving) || g_icSizeMoving || g_icSwitching) drawIslandCard(app);
-    else if (!g_icPowerMode && (app.musicStatus == "Playing" || g_icTicking) && now >= C.nextFrame) { C.nextFrame = now + std::chrono::milliseconds(33); drawIslandCard(app); }
+    if (moving || (g_icPowerMode && g_icPMoving) || g_icSizeMoving) drawIslandCard(app);
+    else if (const auto frame = icFrameInterval(app); frame.count() > 0 && now >= C.nextFrame) {
+        C.nextFrame = now + frame;
+        drawIslandCard(app);
+    }
 }
 std::chrono::steady_clock::time_point islandCardWake(const App& app) {
     const IslandCard& C = app.ic;
     if (!C.open()) return std::chrono::steady_clock::time_point::max();
-    auto when = std::chrono::steady_clock::now() + std::chrono::milliseconds(g_icSizeMoving || g_icSwitching ? 16 : g_icPowerMode ? (g_icPMoving ? 16 : 100) : app.musicStatus == "Playing" || g_icTicking ? 33 : 100);
-    if (C.configured) when = std::min(when, popWake(C.anim.phase, C.anim.settleAt, std::chrono::steady_clock::now()));
+    const auto now = std::chrono::steady_clock::now();
+    auto when = now + std::chrono::milliseconds(g_icSizeMoving || (g_icPowerMode && g_icPMoving) ? 16 : 100);
+    if (const auto frame = icFrameInterval(app); frame.count() > 0)
+        when = std::min(when, std::min(C.nextFrame, now + frame));
+    if (C.configured) when = std::min(when, popWake(C.anim.phase, C.anim.settleAt, now));
     return when;
 }
 
 // A click or a drag on the progress bar of the track card seeks the player (the same message the Player panel sends).
 bool g_icSeeking = false;
-std::chrono::steady_clock::time_point g_icSeekSent{};
 bool icSeekable(const App& app) {
-    return app.ic.open() && !g_icPowerMode && !islandNotifShown(app) && !g_icLive.active && !islandShowsRec(app) && islandShowsMusic(app) && app.media.length > 0;
+    return app.ic.open() && !g_icPowerMode && !islandNotifShown(app) && !g_icLive.active && g_icPanel == island_panels::Player && !app.musicStatus.empty() && app.media.length > 0;
 }
 bool icOnSeekBar(const App& app) {
     const bool side = app.ic.vertical;
@@ -1163,8 +1545,7 @@ void icSeekTo(App& app, bool final) {
     M.position = (eff > 0 ? std::clamp((x - G.sx - G.pad) / eff, 0.0, 1.0) : 0.0) * M.length;
     const auto now = std::chrono::steady_clock::now();
     M.polledAt = now;
-    if (final || now - g_icSeekSent > std::chrono::milliseconds(150)) {
-        g_icSeekSent = now;
+    if (final) {
         char buf[32];
         std::snprintf(buf, sizeof buf, "%.2f", M.position);
         mediaSend(app, {"position", buf});
@@ -1172,11 +1553,40 @@ void icSeekTo(App& app, bool final) {
     drawIslandCard(app);
 }
 
-int islandItemUnder(const App& app) { return icItemAt(icCurrentItems(app), app.pointerX - app.ic.exp.x, app.pointerY - app.ic.exp.y); }
+int islandItemUnder(const App& app) {
+    if (g_icMenu >= 0 && icMenuRect(app).contains(app.pointerX, app.pointerY))
+        return icItemAt(icMenuItems(app), app.pointerX, app.pointerY);
+    return icItemAt(icCurrentItems(app), app.pointerX - app.ic.exp.x, app.pointerY - app.ic.exp.y);
+}
+
+void icMixerUpdate(App& app, bool final) {
+    auto& drag = g_icMixerDrag;
+    const Rect& r = drag.track;
+    const double p = sideBar(app) ? 1 - (app.pointerY - app.ic.exp.y - r.y) / r.h
+                                  : (app.pointerX - app.ic.exp.x - r.x) / r.w;
+    drag.pct = std::lround(std::clamp(p, 0.0, 1.0) * app.cfg.volumeMax);
+    const auto now = std::chrono::steady_clock::now();
+    if (drag.pct != drag.sent && (final || now - drag.last >= std::chrono::milliseconds(75))) {
+        const std::string value = std::to_string(drag.pct) + "%";
+        if (drag.stream < 0)
+            runDetached({"wpctl", "set-volume", "-l", volLimit(app).c_str(), "@DEFAULT_AUDIO_SINK@", value.c_str()});
+        else {
+            const auto stream = std::find_if(app.amenu.apps.begin(), app.amenu.apps.end(),
+                [&](const AudioApp& item) { return item.index == drag.stream; });
+            if (stream != app.amenu.apps.end())
+                runDetached({"pactl", "set-sink-input-volume", std::to_string(drag.stream).c_str(), value.c_str()});
+        }
+        drag.sent = drag.pct;
+        drag.last = now;
+    }
+    if (final) { drag = {}; startAudioDevicesJob(app); }
+    drawIslandCard(app);
+}
 
 void islandCardMotion(App& app) {
     IslandCard& C = app.ic;
     if (!C.open() || popIsOut(C.anim) || C.anim.reveal < 0.9) return;
+    if (g_icMixerDrag.id >= 0) { icMixerUpdate(app, false); return; }
     if (g_icSeeking) { icSeekTo(app, false); return; }
     const int hover = islandItemUnder(app);
     if (hover == C.hover) return;
@@ -1190,12 +1600,31 @@ void islandCardButton(App& app, uint32_t button, bool pressed) {
     IslandCard& C = app.ic;
     if (popIsOut(C.anim) || C.anim.reveal < 0.9) return;
     if (button == 0x111) {
-        if (pressed && islandIdle(app) && islandItemUnder(app) == kIcImage) userSetImage(app, "");
+        if (pressed && g_icPanel == island_panels::Tray && !g_icPowerMode && !islandNotifShown(app) && !g_icLive.active) {
+            const int id = islandItemUnder(app) - kIcRow;
+            if (id >= 0 && id < static_cast<int>(app.tray.size()) && app.ic.bar) {
+                trayClick(app, id, true);
+            }
+            return;
+        }
         return;
     }
     if (button != 0x110) return;
     if (g_icSeeking && !pressed) { g_icSeeking = false; icSeekTo(app, true); return; }
+    if (g_icMixerDrag.id >= 0 && !pressed) { icMixerUpdate(app, true); return; }
     const int k = islandItemUnder(app);
+    if (pressed && g_icPanel == island_panels::Volume && !g_icPowerMode && !g_icLive.active && !islandNotifShown(app) && k >= kIcRow && (k - kIcRow) % 2) {
+        const auto items = icPanelItems(app);
+        const auto hit = std::find_if(items.begin(), items.end(), [k](const IcItem& item) { return item.id == k; });
+        if (hit != items.end()) {
+            const int index = (k - kIcRow) / 2 - 1;
+            g_icMixerDrag.id = k;
+            g_icMixerDrag.stream = index < 0 ? -1 : app.amenu.apps[index].index;
+            g_icMixerDrag.track = hit->r;
+            icMixerUpdate(app, false);
+            return;
+        }
+    }
     if (pressed && k < 0 && icOnSeekBar(app)) { g_icSeeking = true; icSeekTo(app, false); return; }
     if (pressed) { C.pressed = k; drawIslandCard(app); return; }
     const int held = C.pressed;
@@ -1212,16 +1641,70 @@ void islandCardButton(App& app, uint32_t button, bool pressed) {
         retractIslandCard(app);
         return;
     }
-    if (held == kIcReset && held == k && islandIdle(app)) { userSetImage(app, ""); drawIslandCard(app); return; }
-    if (held >= 0 && held == k && islandIdle(app)) {
+    if (g_icMenu == kIcBackgroundMenu && held == k && (held == kIcPick || held == kIcReset)) {
+        if (held == kIcPick) { retractIslandCard(app); userPickImage(); }
+        else { userSetImage(app, ""); islandRegion(app); drawIslandCard(app); }
+        return;
+    }
+    if (held >= kIcBell && held == k) {
+        if (held == kIcBell || held == kIcControls || held == kIcBackground) {
+            const int menu = held == kIcBell ? island_panels::Notifications :
+                             held == kIcControls ? island_panels::Controls : kIcBackgroundMenu;
+            g_icMenu = g_icMenu == menu ? -1 : menu;
+            if (g_icMenu == island_panels::Notifications) {
+                g_icMenuTickSince = std::chrono::steady_clock::now();
+                g_icNotifPage = 0;
+                app.notifCount = 0;
+                drawAll(app);
+            }
+            if (g_icMenu == island_panels::Controls) ccRunScript("status");
+            islandRegion(app);
+        } else if (g_icMenu == island_panels::Controls) {
+            if (held == kIcRow) setDoNotDisturb(app, !app.cfg.doNotDisturb);
+            if (held == kIcRow + 1) ccRunScript("toggle", "night");
+            if (held == kIcRow + 2) { retractIslandCard(app); quickAction(app, 2); return; }
+            if (held == kIcRow + 3) { retractIslandCard(app); toggleSettings(); return; }
+            if (held == kIcRow + 4) ccToggleRadio(app, true);
+            if (held == kIcRow + 5) ccToggleRadio(app, false);
+        } else if (g_icMenu == island_panels::Notifications) {
+            if (held == kIcClearNotifications) {
+                while (!app.notifs.empty()) deleteNotif(app, app.notifs.back().id);
+                app.notifCount = 0;
+                g_icNotifPage = 0;
+                islandRegion(app);
+                drawAll(app);
+                drawIslandCard(app);
+                return;
+            }
+            const size_t i = held - kIcRow;
+            if (i < app.notifs.size()) {
+                notifInvoke(app, app.notifs[i].id, "default");
+                retractIslandCard(app);
+                return;
+            }
+        } else if (g_icPanel == island_panels::Volume) {
+            const int offset = held - kIcRow, index = offset / 2 - 1;
+            if (index >= static_cast<int>(app.amenu.apps.size())) return;
+            AudioApp* stream = index >= 0 ? &app.amenu.apps[index] : nullptr;
+            const std::string target = stream ? std::to_string(stream->index) : "@DEFAULT_AUDIO_SINK@";
+            if (offset % 2 == 0) {
+                if (stream) {
+                    stream->muted = !stream->muted;
+                    runDetached({"pactl", "set-sink-input-mute", target.c_str(), stream->muted ? "1" : "0"});
+                } else runDetached({"wpctl", "set-mute", target.c_str(), "toggle"});
+            }
+        } else if (g_icPanel == island_panels::Tray) trayClick(app, held - kIcRow, false);
+        drawIslandCard(app);
+        return;
+    }
+    if (held >= 0 && held == k && g_icPanel < 0) {
         retractIslandCard(app);
-        if (held == kIcPick) userPickImage();
-        else if (held == kIcLock) startLock();
+        if (held == kIcLock) startLock();
         else if (held == kIcSettings) toggleSettings();
         else if (held == kIcPower) openPowerMenu(app);
         return;
     }
-    if (held >= 0 && held == k) {
+    if (held >= 0 && held <= 2 && held == k) {
         const char* verb = held == 0 ? "previous" : held == 1 ? "play-pause" : "next";
         mediaSend(app, {verb});
     }
@@ -1233,6 +1716,12 @@ void islandNotify(App& app, uint32_t id) {
     for (const Notif& x : app.notifs) if (x.id == id) { n = &x; break; }
     if (!n) return;
     const auto now = std::chrono::steady_clock::now();
+    if (g_icMenu == island_panels::Notifications && app.ic.open() && !popIsOut(app.ic.anim)) {
+        drawIslandCard(app);
+        return;
+    }
+    g_icMenu = -1;
+    islandRegion(app);
     g_icLive.active = false;
     g_icNotif = id;
     icNotifBuild(*n, sideBar(app));
@@ -1316,38 +1805,41 @@ bool islandTogglePower(App& app) {
     return islandOpenPower(app);
 }
 
-void islandToggleView(App& app) {
+void islandToggleView(App& app, int direction) {
     if (g_icPowerMode || islandNotifShown(app) || g_icLive.active || !islandActive(app)) return;
-    std::vector<std::string> views;
-    if (app.recording) views.push_back("rec");
-    if (!app.musicStatus.empty()) views.push_back("media");
-    views.push_back("clock");
-    if (views.size() < 2) return;
     static std::chrono::steady_clock::time_point last{};
     const auto now = std::chrono::steady_clock::now();
-    if (now - last < std::chrono::milliseconds(300)) return;
+    if (now - last < std::chrono::milliseconds(150)) return;
     last = now;
-    const std::string cur = islandShowsRec(app) ? "rec" : islandShowsMusic(app) ? "media" : "clock";
-    size_t at = 0;
-    for (size_t i = 0; i < views.size(); i++) if (views[i] == cur) at = i;
-    const std::string next = views[(at + 1) % views.size()];
-    const int oldMode = islandBaseMode(app);
-    g_icRecShown = next == "rec";
-    if (next != "rec" && setConfig(app, "islandView", next).empty()) applyConfig(app);
     if (app.ic.open()) {
-        g_icModeAtOpen = islandBaseMode(app);
-        g_icPrevMode = oldMode;
-        g_icSwitchAt = std::chrono::steady_clock::now();
-        g_icSwitching = true;
+        if (g_icMixerDrag.id >= 0) return;
+        if (g_icMenu == island_panels::Notifications && icMenuRect(app).contains(app.pointerX, app.pointerY)) {
+            const int page = std::clamp(g_icNotifPage + direction, 0, std::max(0, static_cast<int>(app.notifs.size()) - 3));
+            if (page != g_icNotifPage) g_icMenuTickSince = now;
+            g_icNotifPage = page;
+        } else if (g_icMenu >= 0 && icMenuRect(app).contains(app.pointerX, app.pointerY)) return;
+        else if (g_icPanel == island_panels::Volume &&
+                 g_icMixScroll + direction >= 0 && g_icMixScroll + direction <= static_cast<int>(app.amenu.apps.size()) - icMixerLimit(app))
+            g_icMixScroll += direction;
+        else if (g_icPanel == island_panels::Tray &&
+                 g_icTrayPage + direction >= 0 && (g_icTrayPage + direction) * 6 < static_cast<int>(app.tray.size()))
+            g_icTrayPage += direction;
+        else icCyclePanel(app, direction);
+        islandRegion(app);
+        drawIslandCard(app);
+        return;
     }
-    syncCava(app);
-    drawAll(app);
-    if (app.ic.open()) drawIslandCard(app);
+    // The collapsed island still switches between clock and playback.
+    if (islandPanelAvailable(app, island_panels::Player) && !app.musicStatus.empty()) {
+        if (setConfig(app, "islandView", islandShowsMusic(app) ? "clock" : "media").empty()) applyConfig(app);
+        syncCava(app);
+        drawAll(app);
+    }
 }
 
 void islandLive(App& app, const std::string& key, const std::string& icon, const std::string& label, const std::string& value,
                 const char* iconRole, const char* valueRole, double seconds, bool dot = false) {
-    if (!islandActive(app) || g_icPowerMode || islandNotifShown(app)) return;
+    if (!islandActive(app) || g_icPowerMode || islandNotifShown(app) || g_icMenu >= 0) return;
     Bar* bar = mainBar(app);
     if (!bar || !hasSlot(*bar, "island")) return;
     g_icLive = IcLive{true, dot, key, icon, label, value, iconRole, valueRole};
@@ -1360,7 +1852,9 @@ void islandLive(App& app, const std::string& key, const std::string& icon, const
     g_object_unref(L);
     cairo_destroy(cr);
     cairo_surface_destroy(surf);
-    g_icLiveW = std::clamp(left + 24 + right, kIcLiveMinW, kIcLiveMaxW);
+    g_icLiveW = key == "workspace" ? std::min(kIcPMax, wsPlacement(*bar,
+        wsShown(app) * (barStyleWs(app) ? 12. : 22.), false).total + 22) :
+        std::clamp(left + 24 + right, kIcLiveMinW, kIcLiveMaxW);
     IslandCard& C = app.ic;
     if (!C.open()) {
         openIslandCard(app, bar);
@@ -1373,7 +1867,11 @@ void islandLive(App& app, const std::string& key, const std::string& icon, const
 }
 
 bool islandLiveOsd(App& app, int kind) {
-    if (!islandActive(app)) return false;
+    if (app.ic.open() && !popIsOut(app.ic.anim) && g_icPanel == island_panels::Volume && kind == OsdVolume) {
+        drawIslandCard(app);
+        return true;
+    }
+    if (!islandActive(app) || (kind != OsdBrightness && !islandPanelAvailable(app, island_panels::Volume))) return false;
     if (kind == OsdBrightness) {
         islandLive(app, "brightness", "sun", "", std::to_string(std::clamp(app.brightness, 0, 100)), "on_surface", "on_surface", app.cfg.osdTimeout / 1000.0);
     } else {
@@ -1384,6 +1882,11 @@ bool islandLiveOsd(App& app, int kind) {
 }
 
 void islandLiveBattery(App& app, int pct, int what) {
+    if (!islandPanelAvailable(app, island_panels::Battery)) return;
+    if (app.ic.open() && !popIsOut(app.ic.anim) && g_icPanel == island_panels::Battery) {
+        drawIslandCard(app);
+        return;
+    }
     const std::string v = std::to_string(pct) + "%";
     if (what == 1) islandLive(app, "battery", "battery-charge", i18n::tr("Charging"), v, "primary", "primary", 3.5);
     else if (what == 4) islandLive(app, "battery", "battery-full", i18n::tr("Fully charged"), v, "primary", "primary", 3.5);
@@ -1403,7 +1906,7 @@ void islandLiveDnd(App& app, bool on) {
 
 void islandLiveTrack(App& app) {
     const bool again = app.ic.open() && g_icLive.active && g_icLive.track;
-    if (!islandActive(app) || (app.ic.open() && !again) || app.musicTitle.empty()) return;
+    if (!islandPanelAvailable(app, island_panels::Player) || (app.ic.open() && !again) || app.musicTitle.empty()) return;
     if (g_icPowerMode || islandNotifShown(app)) return;
     Bar* bar = mainBar(app);
     if (!bar || !hasSlot(*bar, "island")) return;

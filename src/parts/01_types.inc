@@ -356,6 +356,9 @@ struct Config {
     int groupSpacing = 2;  // px between the cells of the group styles (2 to 6)
     std::string groupColor = "surface_container_high";
     std::string groupFree = "island";  // comma separated modules that keep their own look and get no group cell
+    std::string islandPanelOrder = island_panels::defaultOrder;
+    int islandTransparent = 0;
+    std::array<int, island_panels::Count> islandPanels{1, 1, 1, 1, 1, 1, 1, 1};
     int islandClick = 0;  // 1: the island opens on a click instead of on hover
     int barSpacing = 4;
     int sideBarSpacing = 4;
@@ -365,8 +368,9 @@ struct Config {
     int hotCorners = 1;
     int hotCornerWidth = 6, hotCornerHeight = 6, hotCornerVisible = 0, hotCornerHover = 0;  // the size of the corner regions, drawing them, and acting when the pointer enters (no click)
     std::string notificationPosition = "top_right";
+    std::array<std::string, bar_popup_settings::Count> widgetPanelPositions{"widget", "widget", "widget", "widget", "widget", "widget", "center", "widget"};
     std::string notificationPanelPosition = "widget";
-    std::string controlCenterShortcutPosition = "end";  // where the control center opens from a key bind: end (right), start (left) or widget (under the avatar)
+    std::string controlCenterShortcutPosition = "end";
     int doNotDisturb = 0;
     int notificationTimeout = 4000;
     int mediaAlways = 0;
@@ -620,6 +624,8 @@ struct PowerMenu {
     zwlr_layer_surface_v1* layer = nullptr;
     bool configured = false;
     int w = 0, h = 0;
+    double along = -1;
+    bool vertical = false;
     int hover = -1;
     int selected = -1;
     int armed = -1;
@@ -1153,6 +1159,7 @@ struct IslandCard {
     bool configured = false;
     Bar* bar = nullptr;
     Rect col, exp;
+    std::array<double, 6> stableBlurBounds{};
     double barOx = 0, barOy = 0;
     bool notch = false, flip = false, vertical = false;
     PopAnim anim;

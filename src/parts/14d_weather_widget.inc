@@ -196,7 +196,7 @@ void weatherApply(App& app) {
 }
 
 void weatherToggled(App& app, bool open) {
-    weatherSvcWant(app, open || (app.deskClock.open() && app.cfg.clockStyle == "daily") || inBarLayout(app, "weather"));
+    weatherSvcWant(app, open || (app.deskClock.open() && app.cfg.clockStyle == "daily") || inBarLayout(app, "weather") || islandPanelAvailable(app, island_panels::Weather));
     if (open) weatherApply(app);
 }
 

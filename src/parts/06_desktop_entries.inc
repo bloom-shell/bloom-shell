@@ -772,7 +772,10 @@ void paintBarBody(cairo_t* cr, const Bar& bar) {
                 roundedRect(cr, r.x, r.y, r.w, r.h, r.h / 2.0);
             } else
                 roundedRect(cr, r.x, r.y, r.w, r.h, r.h * app.cfg.islandRounding / 100.0);
+            cairo_save(cr);
+            if (isIsland && app.cfg.islandTransparent) setSource(cr, app.color("surface"), kIslandTransparentAlpha);
             cairo_fill(cr);
+            cairo_restore(cr);
         }
     } else if (style == "hug") {
         const bool atBottom = barAtEnd(app);
@@ -821,7 +824,10 @@ void paintBarBody(cairo_t* cr, const Bar& bar) {
                 cairo_arc(cr, x1 + e, e, e, M_PI, 1.5 * M_PI);
             }
             cairo_close_path(cr);
+            cairo_save(cr);
+            if (isIslandSeg && app.cfg.islandTransparent) setSource(cr, app.color("surface"), kIslandTransparentAlpha);
             cairo_fill(cr);
+            cairo_restore(cr);
             const double S = app.hugRadius + app.hugGap;
             for (const bool left : {true, false}) {
                 if (style != "split" || (left ? !flushL : !flushR)) continue;
@@ -964,7 +970,7 @@ void refreshBarShadow(Bar& bar) {
     if (!bar.shLayer || bar.shW == 0 || bar.shH == 0 || !bar.configured) return;
     const App& app = *bar.app;
     std::string sig = std::to_string(bar.shW) + "x" + std::to_string(bar.shH) + ":" + std::to_string(bar.extra) + ":" + std::to_string(bar.contentY) + ":" +
-                      app.cfg.barStyle + ":" + app.cfg.barPosition + ":" + std::to_string(app.cfg.barOpacity) + ":" + std::to_string(app.cfg.barFollowsFrame) + ":" +
+                      app.cfg.barStyle + ":" + app.cfg.barPosition + ":" + std::to_string(app.cfg.barOpacity) + ":" + std::to_string(app.cfg.barFollowsFrame) + ":" + std::to_string(app.cfg.islandTransparent) + ":" +
                       std::to_string(app.cfg.barBackground) + ":" + std::to_string(bar.width) + ":" + std::to_string(bar.height);
     for (const auto& [a, b] : bar.segs) sig += ":" + std::to_string(static_cast<int>(a)) + "-" + std::to_string(static_cast<int>(b));
     if (app.cfg.barStyle == "island")
@@ -2289,6 +2295,28 @@ void drawSide(Bar& bar) {
     refreshBarShadow(bar);
 }
 
+void islandUnreadBadge(cairo_t* cr, const App& app, double avatarRight, double avatarTop) {
+    if (app.notifCount <= 0 || !islandPanelAvailable(app, island_panels::Notifications)) return;
+    const std::string count = app.notifCount > 99 ? "99+" : std::to_string(app.notifCount);
+    PangoLayout* badge = pango_cairo_create_layout(cr);
+    PangoFontDescription* font = pango_font_description_from_string("Sans Bold");
+    pango_font_description_set_absolute_size(font, 7 * PANGO_SCALE);
+    pango_layout_set_font_description(badge, font);
+    pango_font_description_free(font);
+    pango_layout_set_text(badge, count.c_str(), -1);
+    int tw = 0, th = 0;
+    pango_layout_get_pixel_size(badge, &tw, &th);
+    constexpr double h = 11;
+    const double w = std::max(h, tw + 4.0), x = avatarRight - w / 2;
+    roundedRect(cr, x, avatarTop, w, h, h / 2);
+    setSource(cr, app.color("error"));
+    cairo_fill(cr);
+    setSource(cr, app.color("on_error"));
+    cairo_move_to(cr, x + (w - tw) / 2.0, avatarTop + (h - th) / 2.0);
+    pango_cairo_show_layout(cr, badge);
+    g_object_unref(badge);
+}
+
 void islandPaintBase(cairo_t* cr, const App& app, PangoLayout* layout, const Bar& bar) {
     const double x0 = slotX(bar, "island"), w = islandExtent(app), cy = bar.height / 2.0, m = std::clamp(app.islandMusicT, 0.0, 1.0);
     const double idleA = 1 - islandSmooth(0.0, 0.55, m), musicA = islandSmooth(0.45, 1.0, m);
@@ -2318,6 +2346,7 @@ void islandPaintBase(cairo_t* cr, const App& app, PangoLayout* layout, const Bar
         }
         cairo_restore(cr);
     }
+    if (idleA > 0.5) islandUnreadBadge(cr, app, lx + kIslandItem + idleDx, std::max(1.0, iy - 1));
     if (musicA > 0.003) {
         cairo_save(cr);
         cairo_translate(cr, musicDx, 0);
@@ -2437,6 +2466,7 @@ void islandSidePaint(cairo_t* cr, const App& app, PangoLayout* layout, const Bar
             if (music) drawIcon(cr, "music_note", x + 6, ay + 6, 16, app.color("on_surface_variant"));
         }
         cairo_restore(cr);
+        if (!music) islandUnreadBadge(cr, app, cx + size / 2 - 4, ay);
         if (music) {
             const bool playing = app.musicStatus == "Playing" && !app.vizShown.empty();
             const double vy = y + (top + size + h) / 2;
@@ -2489,6 +2519,7 @@ void islandPaint(cairo_t* cr, const App& app, PangoLayout* layout, const Bar& ba
         cairo_paint_with_alpha(cr, recA);
         cairo_restore(cr);
     }
+
 }
 
 double clockBarPaint(cairo_t* cr, const App& app, PangoLayout* layout, double bx, double barH, bool hover) {
@@ -2839,6 +2870,72 @@ void m3WsPaint(cairo_t* cr, const App& app, const Bar& bar, PangoLayout* layout,
     pango_layout_set_font_description(layout, font);
 }
 
+void batteryBarPaint(cairo_t* cr, const App& app, PangoLayout* layout, double bx, double cy, bool bh) {
+    const double bhgt = kQuickBox, by = cy - bhgt / 2.0;
+    const App::Periph* dev = app.batPresent ? nullptr : lowPeripheral(app);
+    const int pct = dev ? dev->pct : app.batPct;
+    const bool low = dev || (!app.batCharging && app.batPct <= app.cfg.batteryLow);
+    const std::string icon = batteryIconName(app);
+    const std::string bs = paintStyle(app, "battery");
+    const double bw = batteryW(app), frac = std::clamp(pct / 100.0, 0.0, 1.0);
+    Color ink = app.color(low ? "error" : app.batCharging ? "primary" : "on_surface");
+    if (bs == "badge" && low) {
+        roundedRect(cr, bx, by, bw, bhgt, bhgt / 2);
+        setSource(cr, app.color(bh ? "error_container" : "error"));
+        cairo_fill(cr);
+        ink = app.color(bh ? "on_error_container" : "on_error");
+    } else if (bs != "plain" && bs != "m3") {
+        const Color framed = styleFrame(cr, app, bs, bx, by, bw, bhgt, bh);
+        if (genericFrame(bs) && !low) ink = framed;
+    }
+    if (bs == "m3") {
+        drawBatteryM3(cr, app, bx, 2 * cy, pct, app.batCharging, app.color(low && !app.batCharging ? "error" : "on_primary_container"));
+    } else if (bs == "ring") {
+        const double cx = bx + bw / 2.0, cy = by + bhgt / 2.0, rad = 11.0;
+        cairo_save(cr);
+        cairo_set_line_width(cr, 2.5);
+        cairo_new_path(cr);
+        cairo_arc(cr, cx, cy, rad, 0, 2 * M_PI);
+        setSource(cr, app.color("secondary_container"));
+        cairo_stroke(cr);
+        if (frac > 0) {
+            cairo_set_line_cap(cr, CAIRO_LINE_CAP_ROUND);
+            cairo_new_path(cr);
+            cairo_arc(cr, cx, cy, rad, -M_PI / 2, -M_PI / 2 + 2 * M_PI * frac);
+            setSource(cr, ink);
+            cairo_stroke(cr);
+        }
+        cairo_restore(cr);
+        drawIcon(cr, icon, cx - 7, cy - 7, 14, ink);
+    } else if (bs == "bar") {
+        const double barL = iconInkInset(icon, 18, false), barInk = 18 - barL - iconInkInset(icon, 18, true);
+        const double capX = bx + 4 + barInk + 6, capH = 12, capW = bx + bw - 4 - capX, capY = by + (bhgt - capH) / 2.0;
+        drawIcon(cr, icon, bx + 4 - barL, by + (bhgt - 18) / 2.0, 18, ink);
+        roundedRect(cr, capX, capY, capW, capH, capH / 2);
+        setSource(cr, app.color("secondary_container"));
+        cairo_fill(cr);
+        roundedRect(cr, capX, capY, std::max(capH, capW * frac), capH, capH / 2);
+        setSource(cr, ink);
+        cairo_fill(cr);
+    } else {
+        const bool showPct = bs == "text" || app.cfg.batteryPercent;
+        const double inkL = iconInkInset(icon, static_cast<int>(kBatIcon), false), inkW = kBatIcon - inkL - iconInkInset(icon, static_cast<int>(kBatIcon), true);
+        if (bs != "text") drawIcon(cr, icon, bx + (showPct ? kBatInkPad : (bw - inkW) / 2.0) - inkL, by + (bhgt - kBatIcon) / 2.0, kBatIcon, ink);
+        if (showPct) {
+            PangoFontDescription* f = pango_font_description_from_string("Sans Bold 10");
+            int tw = 0, th = 0;
+            pango_layout_set_font_description(layout, f);
+            pango_layout_set_text(layout, (std::to_string(pct) + "%").c_str(), -1);
+            pango_layout_get_pixel_size(layout, &tw, &th);
+            setSource(cr, ink);
+            cairo_move_to(cr, bs == "text" ? bx + (bw - tw) / 2.0 : bx + kBatInkPad + inkW + kBatGap, by + (bhgt - th) / 2.0);
+            pango_cairo_show_layout(cr, layout);
+
+            pango_font_description_free(f);
+        }
+    }
+}
+
 void draw(Bar& bar) {
     if (!bar.configured || bar.width == 0) return;
     if (sideBar(*bar.app)) { drawSide(bar); return; }
@@ -3176,70 +3273,9 @@ void draw(Bar& bar) {
     }
 
     if (hasSlot(bar, "battery")) {
-        const double bx = batteryX(bar), bhgt = kQuickBox, by = (bar.height - bhgt) / 2.0;
-        const App::Periph* dev = app.batPresent ? nullptr : lowPeripheral(app);
-        const int pct = dev ? dev->pct : app.batPct;
-        const bool low = dev || (!app.batCharging && app.batPct <= app.cfg.batteryLow);
-        const std::string icon = batteryIconName(app);
-        const std::string bs = paintStyle(app, "battery");
-        const double bw = batteryW(app), frac = std::clamp(pct / 100.0, 0.0, 1.0);
-        const bool bh = app.hoverBar == &bar && hitTest(bar, app.pointerX, app.pointerY) == kHitStatus + 3;
-        Color ink = app.color(low ? "error" : app.batCharging ? "primary" : "on_surface");
-        if (bs == "badge" && low) {
-            roundedRect(cr, bx, by, bw, bhgt, bhgt / 2);
-            setSource(cr, app.color(bh ? "error_container" : "error"));
-            cairo_fill(cr);
-            ink = app.color(bh ? "on_error_container" : "on_error");
-        } else if (bs != "plain" && bs != "m3") {
-            const Color framed = styleFrame(cr, app, bs, bx, by, bw, bhgt, bh);
-            if (genericFrame(bs) && !low) ink = framed;
-        }
-        if (bs == "m3") {
-            drawBatteryM3(cr, app, bx, bar.height, pct, app.batCharging, app.color(low && !app.batCharging ? "error" : "on_primary_container"));
-        } else if (bs == "ring") {
-            const double cx = bx + bw / 2.0, cy = by + bhgt / 2.0, rad = 11.0;
-            cairo_save(cr);
-            cairo_set_line_width(cr, 2.5);
-            cairo_new_path(cr);
-            cairo_arc(cr, cx, cy, rad, 0, 2 * M_PI);
-            setSource(cr, app.color("secondary_container"));
-            cairo_stroke(cr);
-            if (frac > 0) {
-                cairo_set_line_cap(cr, CAIRO_LINE_CAP_ROUND);
-                cairo_new_path(cr);
-                cairo_arc(cr, cx, cy, rad, -M_PI / 2, -M_PI / 2 + 2 * M_PI * frac);
-                setSource(cr, ink);
-                cairo_stroke(cr);
-            }
-            cairo_restore(cr);
-            drawIcon(cr, icon, cx - 7, cy - 7, 14, ink);
-        } else if (bs == "bar") {
-            const double barL = iconInkInset(icon, 18, false), barInk = 18 - barL - iconInkInset(icon, 18, true);
-            const double capX = bx + 4 + barInk + 6, capH = 12, capW = bx + bw - 4 - capX, capY = by + (bhgt - capH) / 2.0;
-            drawIcon(cr, icon, bx + 4 - barL, by + (bhgt - 18) / 2.0, 18, ink);
-            roundedRect(cr, capX, capY, capW, capH, capH / 2);
-            setSource(cr, app.color("secondary_container"));
-            cairo_fill(cr);
-            roundedRect(cr, capX, capY, std::max(capH, capW * frac), capH, capH / 2);
-            setSource(cr, ink);
-            cairo_fill(cr);
-        } else {
-            const bool showPct = bs == "text" || app.cfg.batteryPercent;
-            const double inkL = iconInkInset(icon, static_cast<int>(kBatIcon), false), inkW = kBatIcon - inkL - iconInkInset(icon, static_cast<int>(kBatIcon), true);
-            if (bs != "text") drawIcon(cr, icon, bx + (showPct ? kBatInkPad : (bw - inkW) / 2.0) - inkL, by + (bhgt - kBatIcon) / 2.0, kBatIcon, ink);
-            if (showPct) {
-                PangoFontDescription* f = pango_font_description_from_string("Sans Bold 10");
-                int tw = 0, th = 0;
-                pango_layout_set_font_description(layout, f);
-                pango_layout_set_text(layout, (std::to_string(pct) + "%").c_str(), -1);
-                pango_layout_get_pixel_size(layout, &tw, &th);
-                setSource(cr, ink);
-                cairo_move_to(cr, bs == "text" ? bx + (bw - tw) / 2.0 : bx + kBatInkPad + inkW + kBatGap, by + (bhgt - th) / 2.0);
-                pango_cairo_show_layout(cr, layout);
-                pango_layout_set_font_description(layout, font);
-                pango_font_description_free(f);
-            }
-        }
+        const bool hot = app.hoverBar == &bar && hitTest(bar, app.pointerX, app.pointerY) == kHitStatus + 3;
+        batteryBarPaint(cr, app, layout, batteryX(bar), bar.height / 2.0, hot);
+        pango_layout_set_font_description(layout, font);
     }
 
     if (hasSlot(bar, "bluetooth")) btBarPaint(cr, app, bar);

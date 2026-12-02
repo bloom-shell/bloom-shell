@@ -40,6 +40,14 @@ inline bool command(const std::string& instance, std::initializer_list<const cha
         return sd_bus_set_property(bus.get(), owner, path, iface, "Volume", nullptr,
                                    "d", std::clamp(value, 0.0, 1.0)) >= 0;
     if (verb != "position" || value >= double(std::numeric_limits<int64_t>::max()) / 1e6) return false;
+    const int64_t target = static_cast<int64_t>(std::max(0.0, value) * 1e6);
+    auto seekRelative = [&] {
+        int64_t current = 0;
+        if (sd_bus_get_property_trivial(bus.get(), owner, path, iface, "Position", nullptr, 'x', &current) < 0 || current < 0) return false;
+        return sd_bus_call_method(bus.get(), owner, path, iface, "Seek", nullptr, nullptr, "x", target - current) >= 0;
+    };
+    // Spotify exposes a relative seek even when absolute SetPosition is ineffective.
+    if (instance == "spotify" || instance.starts_with("spotify.")) return seekRelative();
     rawReply = nullptr;
     if (sd_bus_get_property(bus.get(), owner, path, iface, "Metadata", nullptr, &rawReply, "a{sv}") < 0) return false;
     const std::unique_ptr<sd_bus_message, decltype(&sd_bus_message_unref)> metadata(rawReply, sd_bus_message_unref);
@@ -53,7 +61,7 @@ inline bool command(const std::string& instance, std::initializer_list<const cha
                 sd_bus_message_read(metadata.get(), "o", &track) <= 0 ||
                 std::string(track) == "/org/mpris/MediaPlayer2/TrackList/NoTrack") return false;
             return sd_bus_call_method(bus.get(), owner, path, iface, "SetPosition", nullptr, nullptr,
-                                      "ox", track, static_cast<int64_t>(value * 1e6)) >= 0;
+                                      "ox", track, target) >= 0;
         }
         if (sd_bus_message_skip(metadata.get(), "v") < 0 || sd_bus_message_exit_container(metadata.get()) < 0) return false;
     }

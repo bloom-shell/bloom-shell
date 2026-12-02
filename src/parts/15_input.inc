@@ -641,7 +641,7 @@ void pointerAxisStep(App* app, bool down) {
     if (app->onGame) { if (app->game.open[GwNotes] && g_gn.panel.contains(app->pointerX, app->pointerY)) gameNotesScroll(*app, value > 0 ? 1 : -1); return; }
     if (app->onAmenu) { audioMenuScroll(*app, value > 0 ? 1 : -1); return; }
     if (app->onBtMenu) return;
-    if (app->onIsland) { islandToggleView(*app); return; }
+    if (app->onIsland) { islandToggleView(*app, value > 0 ? 1 : -1); return; }
     if (app->onDock && app->dock.gridOpen) { dockGridScroll(*app, value > 0 ? 1 : -1); return; }
     if (app->onCc && ccWheel(*app, value > 0 ? 1 : -1)) return;
     if (app->onCc && app->cc.page != CcPageNone) { ccRadioScroll(*app, value > 0 ? 1 : -1); return; }
@@ -654,7 +654,7 @@ void pointerAxisStep(App* app, bool down) {
     if (app->onDesk) { deskScroll(*app, *app->onDesk, value > 0 ? 1 : -1); return; }
     if (!app->hoverBar) return;
     const Hit overHit = hitTest(*app->hoverBar, app->pointerX, app->pointerY);
-    if (overHit == HitIsland) { islandToggleView(*app); return; }
+    if (overHit == HitIsland) { islandToggleView(*app, value > 0 ? 1 : -1); return; }
     if (overHit >= kHitWs && overHit < kHitQuick) { focusWorkspaceRelative(value > 0 ? 1 : -1); return; }  // (the wheel over the workspaces: the next or previous one)
     if (overHit == HitNone) {  // the empty part of the bar: its first half changes the brightness of this monitor, the second one the volume
         const Bar& bar = *app->hoverBar;

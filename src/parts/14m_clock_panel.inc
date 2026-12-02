@@ -1697,45 +1697,37 @@ bool clkIpcTab(App& app, const std::string& a) {
     return true;
 }
 
-double clkBarStart(const App& app, int kind) {
-    const int gap = app.cfg.barStyle == "float" || app.cfg.barStyle == "island" ? kBarGap : 0;
-    return gap + (kind == 2 ? 0 : app.cfg.frame);
-}
-
 double clkWidgetCentre(const App& app, const Bar& bar, int kind, int provider = 0) {
-    const double margin = clkBarStart(app, kind);
-    if (kind == 6) return margin + (sideBar(app) ? app.pointerY : app.pointerX);
+    if (kind == 6) return (sideBar(app) ? app.pointerY : app.pointerX);
     if (sideBar(app)) {
         for (const SideItem& it : sideItems(bar))
-            if (it.id == (kind == 1 ? HitWeather : kind == 2 ? kHitAi + provider : kind == 3 ? kHitRes + provider : kind == 4 ? kHitStatus + 3 : kind == 5 ? HitKeyboard : HitClock)) return margin + it.r.y + it.r.h / 2;
-        return margin + bar.width / 2.0;
+            if (it.id == (kind == 1 ? HitWeather : kind == 2 ? kHitAi + provider : kind == 3 ? kHitRes + provider : kind == 4 ? kHitStatus + 3 : kind == 5 ? HitKeyboard : HitClock)) return it.r.y + it.r.h / 2;
+        return bar.width / 2.0;
     }
     if (kind == 2) {
         const auto shown = aiShown(app);
-        const double start = margin + slotX(bar, "aiusage");
+        const double start = slotX(bar, "aiusage");
         if (shown.size() < 2) return start + app.aiBarW / 2.0;
         return start + (provider == shown.front() ? app.aiPillSplit / 2.0 : (app.aiPillSplit + app.aiBarW) / 2.0);
     }
-    if (kind == 4) return margin + slotX(bar, "battery") + batteryW(app) / 2.0;
-    if (kind == 5) return margin + slotX(bar, "keyboard") + kbdBarW(app) / 2.0;
+    if (kind == 4) return slotX(bar, "battery") + batteryW(app) / 2.0;
+    if (kind == 5) return slotX(bar, "keyboard") + kbdBarW(app) / 2.0;
     if (kind == 3) {
         const double one = resOneW(app), val = resValW(app);
         double rx = slotX(bar, "resources");
         for (const ResItem& ri : resItems(app)) {
-            if (ri.kind == provider) return margin + rx + (one + val) / 2;
+            if (ri.kind == provider) return rx + (one + val) / 2;
             rx += one + val + 6;
         }
-        return margin + slotX(bar, "resources");
+        return slotX(bar, "resources");
     }
-    if (kind == 0 && !hasSlot(bar, "clock") && hasSlot(bar, "island")) return margin + slotX(bar, "island") + islandExtent(app) - kIslandPadIn - kIslandEndInset - app.islandTimeW / 2.0;
-    return kind == 1 ? margin + slotX(bar, "weather") + app.weatherBarW / 2.0 : margin + clockX(bar) + app.clockW / 2.0;
+    if (kind == 0 && !hasSlot(bar, "clock") && hasSlot(bar, "island")) return slotX(bar, "island") + islandExtent(app) - kIslandPadIn - kIslandEndInset - app.islandTimeW / 2.0;
+    return kind == 1 ? slotX(bar, "weather") + app.weatherBarW / 2.0 : clockX(bar) + app.clockW / 2.0;
 }
 
 void openClockPanel(App& app, Bar* bar, int kind = 0, int provider = 0, const std::string& styleMod = "") {
     ClockPanel& P = app.clockP;
     if (P.open() || !app.layerShell) return;
-    if (!bar) bar = mainBar(app);
-    if (!bar) return;
     closeSelector(app);
     closeLauncher(app);
     closeNotifPanel(app);
@@ -1750,13 +1742,21 @@ void openClockPanel(App& app, Bar* bar, int kind = 0, int provider = 0, const st
     P.year = now.tm_year + 1900;
     P.month = now.tm_mon;
     const bool vert = sideBar(app), atBottom = app.cfg.barPosition == "bottom", atRight = app.cfg.barPosition == "right";
-    const double screenLen = bar->width + 2 * clkBarStart(app, kind);
     const int anchorProvider = kind == 2 ? clkAiKind(app, P) : provider;
-    const double centre = clkWidgetCentre(app, *bar, kind, anchorProvider);
+    const std::string preference = kind >= 0 && kind <= 4 ? app.cfg.widgetPanelPositions[kind] : "widget";
+    const auto placement = barPopupAnchor(app, bar, preference, [&](const Bar& candidate, bool vertical) {
+        if (!vertical && kind >= 0 && kind <= 4 && !hasSlot(candidate, bar_popup_settings::entries[kind].module) &&
+            !(kind == 0 && hasSlot(candidate, "island"))) return -1.0;
+        return clkWidgetCentre(app, candidate, kind, anchorProvider);
+    });
+    bar = placement.bar;
+    if (!bar) return;
+    const double screenLen = placement.length;
+    const double centre = placement.position;
     constexpr uint32_t kB = ZWLR_LAYER_SURFACE_V1_ANCHOR_BOTTOM, kT = ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP, kL = ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT, kR = ZWLR_LAYER_SURFACE_V1_ANCHOR_RIGHT;
     P.surface = wl_compositor_create_surface(app.compositor);
     attachScale(app, P.scale, P.surface, [&app] { drawClockPanel(app); });
-    P.layer = zwlr_layer_shell_v1_get_layer_surface(app.layerShell, P.surface, kind == 2 ? bar->output : nullptr, ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY, "end4pC-clock");
+    P.layer = zwlr_layer_shell_v1_get_layer_surface(app.layerShell, P.surface, bar->output, ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY, "end4pC-clock");
     const double inset = app.cfg.frame + 12, room = kClkRoom;
     const double along = kClkW;
     if (vert) {
