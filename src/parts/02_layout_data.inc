@@ -125,7 +125,7 @@ bool resourcesInLayout(const App& app) {
 }
 
 bool islandActive(const App& app) {
-    return app.cfg.dynamicIsland;
+    return app.cfg.dynamicIsland && island_panels::supportsBarStyle(app.cfg.barStyle);
 }
 const std::vector<std::string>& centerModules(const App& app) {
     static const std::vector<std::string> island{"island"};

@@ -5,6 +5,9 @@
 #include <vector>
 
 namespace island_panels {
+inline constexpr bool supportsBarStyle(std::string_view style) {
+    return style == "island" || style == "split";
+}
 enum Id { Notifications, Controls, Player, Volume, Workspace, Weather, Tray, Battery, Count };
 struct Entry { const char* key; const char* module; const char* title; const char* icon; };
 inline constexpr Entry entries[] = {
