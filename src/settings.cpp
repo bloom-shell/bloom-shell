@@ -421,7 +421,7 @@ std::vector<Page> makePages() {
         {Slider, "groupSpacing", "Spacing", "The space between the cells of the bar. 2 px by default.", {}, 2, 6, 1, "px"},
         {Slider, "sideBarSpacing", "Spacing", "The space between the widgets of the bar. 4 px by default.", {}, 0, 24, 1, "px"},
         {Widgets, "layoutEditor", "Widgets", "Drag a widget to move it between the left, center and right of the bar (top, middle and bottom in a vertical one). Right-click one to hide it, or drop it on Hidden."},
-        {Toggle, "dynamicIsland", "Dynamic island", "Available with the Island and Split hug bar styles. Shows a preview of the selected panel when closed.", {}},
+        {Toggle, "dynamicIsland", "Dynamic island", "A small island in the middle of a horizontal or vertical bar. Shows the current panel at a glance.", {}},
         {Choice, "workspaceStyle", "Workspaces", "Icons, numbered squares, dots, a pill, ticks or numbered rings.", {{"icons", "Icons"}, {"default", "Squares"}, {"gnome", "Dots"}, {"pill", "Pill"}, {"bar", "Bars"}, {"ring", "Rings"}, {"m3", "M3"}}},
         {Choice, "workspaceStyle", "Workspaces", "Dots or M3: the group styles use these two.", {{"gnome", "Dots"}, {"m3", "M3"}}},
         {Choice, "workspaceNumbers", "Numbers style", "How the workspaces are numbered: 1 2 3, Roman numerals (I II III) or Chinese characters (一 二 三). Only the looks that show numbers.", {{"normal", "Normal"}, {"roman", "Roman"}, {"han", "Han chars"}}},
@@ -479,11 +479,11 @@ std::vector<Page> makePages() {
         {Choice, "weatherPanelPosition", "Panel position", "Where the panel opens. Start and End mean left and right on horizontal bars, or top and bottom on vertical bars.", {{"widget", "Next to widget"}, {"start", "Start"}, {"center", "Center"}, {"end", "End"}}},
         {Choice, "audioPanelPosition", "Panel position", "Where the panel opens. Start and End mean left and right on horizontal bars, or top and bottom on vertical bars.", {{"widget", "Next to widget"}, {"start", "Start"}, {"center", "Center"}, {"end", "End"}}},
         {Choice, "controlCenterShortcutPosition", "Panel position", "Where the panel opens. Start and End mean left and right on horizontal bars, or top and bottom on vertical bars.", {{"widget", "Next to widget"}, {"start", "Start"}, {"center", "Center"}, {"end", "End"}}},
-        {Choice, "powerPanelPosition", "Panel position", "Where the standalone power menu opens. When Dynamic Island is active, Power opens inside the island.", {{"widget", "Next to widget"}, {"start", "Start"}, {"center", "Center"}, {"end", "End"}}},
+        {Choice, "powerPanelPosition", "Panel position", "Where the standalone power menu opens. With Dynamic Island enabled, Power opens inside the island.", {{"widget", "Next to widget"}, {"start", "Start"}, {"center", "Center"}, {"end", "End"}}},
         {Choice, "drivesPanelPosition", "Panel position", "Where the Removable Drives panel opens. Start and End mean left and right on horizontal bars, or top and bottom on vertical bars.", {{"widget", "Next to widget"}, {"start", "Start"}, {"center", "Center"}, {"end", "End"}}},
         {Toggle, "islandClick", "Expand island on click", "The island opens when you click it instead of when the pointer rests on it.", {}},
         {Toggle, "islandTransparent", "Transparent island", "Lighten the Home wallpaper and show more of the desktop behind the other panels.", {}},
-        {IslandWheel, "islandLoop", "Island panel loop", "On Island and Split hug bars, drag panels between the wheel and Hidden to organize them. A panel is available when its matching widget is off the bar.", {}},
+        {IslandWheel, "islandLoop", "Island panel loop", "Drag panels between the wheel and Hidden, or around the wheel to reorder. A panel is available when its matching widget is off the bar.", {}},
     }});
     p.push_back({"Interface", "layers-minimalistic", {
         {Toggle, "animEnabled", "Animations", "Popups, menus, the launcher and the wallpaper picker grow and settle with a motion. Off: they appear and go at once.", {}},
@@ -2865,14 +2865,11 @@ void drawAbout(cairo_t* cr, double scroll, bool live, bool hotTile, bool hotDots
     }
 }
 
-bool islandStyleAvailable() { return island_panels::supportsBarStyle(g.val["barStyle"]); }
-bool islandEnabled() { return islandStyleAvailable() && g.val["dynamicIsland"] == "1"; }
-
 // The Dynamic Island occupies the center even if the saved layout has widgets there.
 bool moduleUsed(const std::string& id) {
     const bool barIsSide = g.val["barPosition"] == "left" || g.val["barPosition"] == "right";
     const bool editingSide = g.val["layoutFor"] == "v";
-    const bool island = islandEnabled();
+    const bool island = g.val["dynamicIsland"] == "1";
     if (barIsSide == editingSide) {
         for (int zone = 0; zone < 3; ++zone)
             if ((!island || zone != 1) && std::find(g.lay[zone].begin(), g.lay[zone].end(), id) != g.lay[zone].end()) return true;
@@ -2892,7 +2889,7 @@ bool moduleUsed(const std::string& id) {
     return false;
 }
 bool islandOptionAvailable(int id) {
-    if (!islandEnabled()) return false;
+    if (g.val["dynamicIsland"] != "1") return false;
     return !moduleUsed(island_panels::entries[id].module) &&
            ((id != island_panels::Battery && id != island_panels::Volume) || !moduleUsed("status"));
 }
@@ -2916,7 +2913,7 @@ const char* barSectionWidget(const std::string& section) {
     return nullptr;
 }
 bool islandSettingsDim(const std::string& section) {
-    return section == "Dynamic Island" && !islandEnabled();
+    return section == "Dynamic Island" && g.val["dynamicIsland"] != "1";
 }
 int islandWheelId(int opt) { return opt >= island_panels::Count ? opt - island_panels::Count : opt; }
 struct IslandWheelPress { int id = -1; double x = 0, y = 0; bool fromList = false, moved = false; };
@@ -3106,7 +3103,7 @@ double cardW() { return g.width - kMargin - kSideW - kGap - kMargin; }
 double cardH() { return g.height - 2 * kMargin; }
 
 bool repeatableMod(const std::string& id) { return id == "divider" || id == "visualizer"; }
-bool edCenterLocked() { return islandEnabled(); }
+bool edCenterLocked() { return g.val["dynamicIsland"] == "1"; }
 void edLists(std::vector<std::string> out[4]) {
     for (int k = 0; k < 3; k++) if (k != 1 || !edCenterLocked()) out[k] = g.lay[k];
     for (const auto& m : kMods) {
@@ -4232,8 +4229,7 @@ void drawPageBody(cairo_t* cr, int pi, double scroll, bool live) {
             cairo_t* cr;
             bool dim;
             ~DimWidgetRow() { if (dim) { cairo_pop_group_to_source(cr); cairo_paint_with_alpha(cr, 0.48); } }
-        } dimRow{cr, (module && !moduleUsed(module)) || islandSettingsDim(r.section) ||
-                     (r.key == "dynamicIsland" && !islandStyleAvailable())};
+        } dimRow{cr, (module && !moduleUsed(module)) || islandSettingsDim(r.section)};
         if (dimRow.dim) cairo_push_group(cr);
         const bool disabled = r.key == "wallpaperTransitionMs" && g.val["wallpaperTransition"] == "none";
         const double opacity = disabled ? 0.38 : 1.0;
@@ -4243,8 +4239,7 @@ void drawPageBody(cairo_t* cr, int pi, double scroll, bool live) {
         text(cr, descOf(r), tx0, ty + th + 3, 12.5, false, variant, std::floor((cardW() - 2 * kPadX) * 0.40), opacity);
 
         if (r.kind == Toggle) {
-            const bool islandUnavailable = (r.key == "dynamicIsland" || r.section == "Dynamic Island") && !islandStyleAvailable();
-            const bool on = valInt(r) != 0 && !(r.key == "dynamicIsland" && islandUnavailable);
+            const bool on = valInt(r) != 0;
             const Rect t = {rl.ctrlX + rl.ctrlW - 52, rl.ctrl.y + oy - 2, 52, 32};
             const bool hot = live && hv.row == static_cast<int>(i);
             const double p = springValue("sw:" + r.key, on ? 1.0 : 0.0), pc = std::clamp(p, 0.0, 1.0);
@@ -4269,7 +4264,7 @@ void drawPageBody(cairo_t* cr, int pi, double scroll, bool live) {
             cairo_arc(cr, kx, ky, std::max(1.0, kr), 0, 2 * M_PI);
             src(cr, mix(onPrimary, edge, pc));
             cairo_fill(cr);
-            if (live && !islandUnavailable) g.hits.push_back({{t.x, rl.ctrl.y - 2, t.w, t.h}, static_cast<int>(i), -1, Toggle});
+            if (live) g.hits.push_back({{t.x, rl.ctrl.y - 2, t.w, t.h}, static_cast<int>(i), -1, Toggle});
         } else if (r.kind == Info) {
             const std::string v = valStr(r);
             double vw = 0, vh = 0;

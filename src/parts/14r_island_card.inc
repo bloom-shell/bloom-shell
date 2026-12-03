@@ -1188,10 +1188,6 @@ void icPaintBase(App& app, cairo_t* cr, int mode) {
 
 bool islandBarBody(const Bar& bar, double& x0, double& x1);
 
-double icHorizontalLeft(double center, double width, double screenWidth, double inset) {
-    return std::clamp(center - width / 2, inset, std::max(inset, screenWidth - inset - width));
-}
-
 void drawIslandCard(App& app) {
     IslandCard& C = app.ic;
     if (!C.open() || !C.configured || !C.bar) return;
@@ -1206,15 +1202,7 @@ void drawIslandCard(App& app) {
         if (std::fabs(th - nh) < 0.4) nh = th;
         bool changed = false;
         if (nw != C.exp.w) {
-            if (C.vertical) {
-                if (C.flip) C.exp.x += C.exp.w - nw;
-            } else {
-                const double margin = app.cfg.frame + (C.notch ? 0 : kBarGap);
-                const double surfaceLeft = margin - C.barOx;
-                const double center = C.col.x + C.col.w / 2 + surfaceLeft;
-                const double inset = app.cfg.frame + 12 + (C.notch ? kNotchEar : 0);
-                C.exp.x = icHorizontalLeft(center, nw, C.bar->width + 2 * margin, inset) - surfaceLeft;
-            }
+            C.exp.x += (C.exp.w - nw) * (C.vertical ? (C.flip ? 1.0 : 0.0) : 0.5);
             C.exp.w = nw;
             changed = true;
         }
@@ -1416,12 +1404,9 @@ void openIslandCard(App& app, Bar* bar) {
         const double barH = bar->height, screenW = bar->width + 2.0 * sideMargin;
         const double cx = sideMargin + (bx0 + bx1) / 2.0;
         const double ear = split ? kNotchEar : 0;
-        const double inset = app.cfg.frame + 12 + ear;
-        const double maxCardW = std::max(kIcW, kIcPMax);
-        const double expW = islandCardW(app), expLeft = icHorizontalLeft(cx, expW, screenW, inset);
-        // A small panel can switch to Home, Player, or Power on the same surface.
-        surfLeft = std::floor(icHorizontalLeft(cx, maxCardW, screenW, inset) - kIcOver - ear - kIcRoom);
-        C.surfW = static_cast<int>(maxCardW + kIcMenuW + kIcMenuGap + 2 * (kIcOver + ear + kIcRoom));
+        const double expW = islandCardW(app), expLeft = std::clamp(cx - expW / 2.0, app.cfg.frame + 12.0 + ear, std::max(app.cfg.frame + 12.0 + ear, screenW - app.cfg.frame - 12.0 - ear - expW));
+        surfLeft = expLeft - kIcOver - ear - kIcRoom;
+        C.surfW = static_cast<int>(std::max(kIcW, kIcPMax) + kIcMenuW + kIcMenuGap + 2 * (kIcOver + ear + kIcRoom));
         C.surfH = static_cast<int>(kIcH + kIcOver + 2 * kIcRoom);
         const double cardH = islandCardH(app);
         C.exp = {expLeft - surfLeft, 0, expW, cardH};
