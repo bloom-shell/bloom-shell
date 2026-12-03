@@ -125,7 +125,7 @@ bool resourcesInLayout(const App& app) {
 }
 
 bool islandActive(const App& app) {
-    return app.cfg.dynamicIsland;
+    return app.cfg.dynamicIsland && (app.cfg.barStyle == "island" || app.cfg.barStyle == "split");
 }
 const std::vector<std::string>& centerModules(const App& app) {
     static const std::vector<std::string> island{"island"};
@@ -234,16 +234,7 @@ constexpr int kIslandViz = 7;
 constexpr double kIslandVizW = kIslandViz * (kVizDot + kVizGap) - kVizGap;
 constexpr double kIslandEndInset = 6;
 constexpr double kIslandTransparentAlpha = 0.48;
-bool islandPanelReady(const App& app, int panel) {
-    return panel < 0 || (islandPanelAvailable(app, static_cast<island_panels::Id>(panel)) &&
-                         (panel != island_panels::Player || !app.musicStatus.empty()));
-}
-int islandSelectedPanel(const App& app) {
-    if (app.islandSelectedPanel)
-        return islandPanelReady(app, *app.islandSelectedPanel) ? *app.islandSelectedPanel : -1;
-    return app.cfg.islandView == "media" && islandPanelReady(app, island_panels::Player) ? island_panels::Player : -1;
-}
-bool islandShowsMusic(const App& app) { return islandSelectedPanel(app) == island_panels::Player; }
+bool islandShowsMusic(const App& app) { return islandPanelAvailable(app, island_panels::Player) && !app.musicStatus.empty() && app.cfg.islandView == "media"; }
 bool g_icRecShown = false;
 double g_islandRecT = 0;
 std::chrono::steady_clock::time_point g_recStartAt{};
@@ -410,7 +401,7 @@ void layoutBar(Bar& bar) {
     };
 
     int dividerN = 0;
-    const auto numL = numberDividers(app.cfg.layoutLeft, dividerN), numC = numberDividers(centerModules(app), dividerN), numR = numberDividers(app.cfg.layoutRight, dividerN);
+    const auto numL = numberDividers(app.cfg.layoutLeft, dividerN), numC = numberDividers(app.cfg.barStyle == "notch" && !sideBar(app) ? app.cfg.layoutCenter : centerModules(app), dividerN), numR = numberDividers(app.cfg.layoutRight, dividerN);
     if (app.cfg.barStyle == "split" && !sideBar(app)) {
         const auto l = live(numL), c = live(numC), r = live(numR);
         const double sl = span(l), sc = span(c), sr = span(r);

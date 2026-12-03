@@ -1,4 +1,3 @@
-#include <optional>
 #include "island_panels.h"
 #include "bar_popup_settings.h"
 #include "icontheme.h"

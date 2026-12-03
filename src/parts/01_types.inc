@@ -1842,7 +1842,6 @@ struct App {
     std::string clockTime, clockDate, clockAmPm;
     int clockW = 120;
     int islandTimeW = 40;
-    std::optional<int> islandSelectedPanel;
     double islandMusicT = 0;
     std::chrono::steady_clock::time_point islandLast{};
     struct BarWeather { bool ok = false; int temp = 0, code = 0; bool day = true; } barWeather;

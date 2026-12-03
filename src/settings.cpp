@@ -421,7 +421,7 @@ std::vector<Page> makePages() {
         {Slider, "groupSpacing", "Spacing", "The space between the cells of the bar. 2 px by default.", {}, 2, 6, 1, "px"},
         {Slider, "sideBarSpacing", "Spacing", "The space between the widgets of the bar. 4 px by default.", {}, 0, 24, 1, "px"},
         {Widgets, "layoutEditor", "Widgets", "Drag a widget to move it between the left, center and right of the bar (top, middle and bottom in a vertical one). Right-click one to hide it, or drop it on Hidden."},
-        {Toggle, "dynamicIsland", "Dynamic island", "A small island in the middle of a horizontal or vertical bar. Shows the current panel at a glance.", {}},
+        {Toggle, "dynamicIsland", "Dynamic island", "A small island in the middle of a horizontal or vertical bar. Shows the avatar and time, or the cover and visualizer while music plays. Island and Split hug bars only.", {}},
         {Choice, "workspaceStyle", "Workspaces", "Icons, numbered squares, dots, a pill, ticks or numbered rings.", {{"icons", "Icons"}, {"default", "Squares"}, {"gnome", "Dots"}, {"pill", "Pill"}, {"bar", "Bars"}, {"ring", "Rings"}, {"m3", "M3"}}},
         {Choice, "workspaceStyle", "Workspaces", "Dots or M3: the group styles use these two.", {{"gnome", "Dots"}, {"m3", "M3"}}},
         {Choice, "workspaceNumbers", "Numbers style", "How the workspaces are numbered: 1 2 3, Roman numerals (I II III) or Chinese characters (一 二 三). Only the looks that show numbers.", {{"normal", "Normal"}, {"roman", "Roman"}, {"han", "Han chars"}}},
@@ -2869,7 +2869,7 @@ void drawAbout(cairo_t* cr, double scroll, bool live, bool hotTile, bool hotDots
 bool moduleUsed(const std::string& id) {
     const bool barIsSide = g.val["barPosition"] == "left" || g.val["barPosition"] == "right";
     const bool editingSide = g.val["layoutFor"] == "v";
-    const bool island = g.val["dynamicIsland"] == "1";
+    const bool island = g.val["dynamicIsland"] == "1" && (g.val["barStyle"] == "island" || g.val["barStyle"] == "split");
     if (barIsSide == editingSide) {
         for (int zone = 0; zone < 3; ++zone)
             if ((!island || zone != 1) && std::find(g.lay[zone].begin(), g.lay[zone].end(), id) != g.lay[zone].end()) return true;
@@ -2889,7 +2889,7 @@ bool moduleUsed(const std::string& id) {
     return false;
 }
 bool islandOptionAvailable(int id) {
-    if (g.val["dynamicIsland"] != "1") return false;
+    if (g.val["dynamicIsland"] != "1" || (g.val["barStyle"] != "island" && g.val["barStyle"] != "split")) return false;
     return !moduleUsed(island_panels::entries[id].module) &&
            ((id != island_panels::Battery && id != island_panels::Volume) || !moduleUsed("status"));
 }
@@ -2913,7 +2913,8 @@ const char* barSectionWidget(const std::string& section) {
     return nullptr;
 }
 bool islandSettingsDim(const std::string& section) {
-    return section == "Dynamic Island" && g.val["dynamicIsland"] != "1";
+    return section == "Dynamic Island" && (g.val["dynamicIsland"] != "1" ||
+           (g.val["barStyle"] != "island" && g.val["barStyle"] != "split"));
 }
 int islandWheelId(int opt) { return opt >= island_panels::Count ? opt - island_panels::Count : opt; }
 struct IslandWheelPress { int id = -1; double x = 0, y = 0; bool fromList = false, moved = false; };
@@ -3021,6 +3022,7 @@ bool rowAvailable(const Row& r) {
     if (r.key == "notchWidth") return g.val["barStyle"] == "notch";
     if (r.key == "groupStyle") return g.val["barPosition"] == "top" || g.val["barPosition"] == "bottom";
     if (r.key == "groupColor") return (g.val["barPosition"] == "top" || g.val["barPosition"] == "bottom") && g.val["groupStyle"] != "free" && g.val["groupStyle"] != "transparent";
+    if (r.key == "dynamicIsland") return g.val["barStyle"] == "island" || g.val["barStyle"] == "split";
     if (r.key == "iconStyle") return g.val["materialIcons"] != "1";
     if (r.key == "workspaces") return compositorName() != "Niri";  // niri's workspaces are dynamic: the bar shows the ones that exist
     if (r.key == "workspaceStyle") {  // the full list, or Dots / M3 only in the group styles
@@ -3103,7 +3105,7 @@ double cardW() { return g.width - kMargin - kSideW - kGap - kMargin; }
 double cardH() { return g.height - 2 * kMargin; }
 
 bool repeatableMod(const std::string& id) { return id == "divider" || id == "visualizer"; }
-bool edCenterLocked() { return g.val["dynamicIsland"] == "1"; }
+bool edCenterLocked() { return g.val["dynamicIsland"] == "1" && (g.val["barStyle"] == "island" || g.val["barStyle"] == "split"); }
 void edLists(std::vector<std::string> out[4]) {
     for (int k = 0; k < 3; k++) if (k != 1 || !edCenterLocked()) out[k] = g.lay[k];
     for (const auto& m : kMods) {

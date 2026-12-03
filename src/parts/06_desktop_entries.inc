@@ -629,7 +629,7 @@ std::vector<Rect> islandRects(const Bar& bar) {
     std::map<std::string, int> copies;
     std::vector<std::string> keys[3];
     int dividerN = 0;
-    const std::vector<std::string> numLeft = numberDividers(app.cfg.layoutLeft, dividerN), numCenter = numberDividers(centerModules(app), dividerN), numRight = numberDividers(app.cfg.layoutRight, dividerN);
+    const std::vector<std::string> numLeft = numberDividers(app.cfg.layoutLeft, dividerN), numCenter = numberDividers(app.cfg.barStyle == "notch" ? app.cfg.layoutCenter : centerModules(app), dividerN), numRight = numberDividers(app.cfg.layoutRight, dividerN);
     const std::vector<std::string>* regions[3] = {&numLeft, &numCenter, &numRight};
     for (int r : {0, 2, 1})
         for (const auto& m : *regions[r]) {
@@ -2487,66 +2487,6 @@ void islandSidePaint(cairo_t* cr, const App& app, PangoLayout* layout, const Bar
     paint(true, islandSmooth(0.45, 1.0, m));
 }
 
-void islandPaintWidget(cairo_t* cr, const App& app, PangoLayout* layout, const Bar& bar, int panel) {
-    const bool side = sideBar(app);
-    const double along = slotX(bar, "island") + islandExtent(app) / 2;
-    const double cx = side ? bar.height / 2.0 : along;
-    const double cy = side ? along : bar.height / 2.0;
-    const Color ink = app.color("on_surface");
-    if (panel == island_panels::Weather && app.barWeather.ok) {
-        if (side) weatherSidePaint(cr, app, layout, {cx - 20, cy - 25, 40, 50}, false);
-        else weatherBarPaint(cr, app, layout, cx - app.weatherBarW / 2.0, cy);
-        return;
-    }
-    if (panel == island_panels::Tray) {
-        std::vector<cairo_surface_t*> icons;
-        for (const auto& item : app.tray) {
-            if (item.surf) icons.push_back(item.surf);
-            if (icons.size() == (side ? 1u : 3u)) break;
-        }
-        if (!icons.empty()) {
-            constexpr double pitch = kTrayIcon + 7;
-            double x = cx - (kTrayIcon + pitch * (icons.size() - 1)) / 2;
-            for (auto* icon : icons) {
-                drawTrayGlyph(cr, app, icon, x, cy - kTrayIcon / 2.0, 1);
-                x += pitch;
-            }
-            return;
-        }
-    }
-
-    std::string icon = island_panels::entries[panel].icon, label;
-    if (panel == island_panels::Volume) {
-        icon = app.muted || app.volume == 0 ? "volume_off" : app.volume < 50 ? "volume_down" : "volume_up";
-        label = std::to_string(app.muted ? 0 : app.volume) + "%";
-    } else if (panel == island_panels::Battery) {
-        const auto* peripheral = app.batPresent ? nullptr : lowPeripheral(app);
-        if (app.batPresent || peripheral) {
-            icon = batteryIconName(app);
-            if (app.cfg.batteryPercent) label = std::to_string(peripheral ? peripheral->pct : app.batPct) + "%";
-        }
-    }
-    constexpr double size = 20, gap = 5;
-    if (label.empty()) {
-        drawIcon(cr, icon, cx - size / 2, cy - size / 2, size, ink);
-        return;
-    }
-    pango_layout_set_width(layout, -1);
-    pango_layout_set_ellipsize(layout, PANGO_ELLIPSIZE_NONE);
-    PangoFontDescription* font = pango_font_description_from_string("Sans Bold 10");
-    pango_layout_set_font_description(layout, font);
-    pango_font_description_free(font);
-    pango_layout_set_text(layout, label.c_str(), -1);
-    int w = 0, h = 0;
-    pango_layout_get_pixel_size(layout, &w, &h);
-    const double x = side ? cx - size / 2 : cx - (size + gap + w) / 2;
-    const double y = side ? cy - (size + gap + h) / 2 : cy - size / 2;
-    drawIcon(cr, icon, x, y, size, ink);
-    setSource(cr, ink);
-    cairo_move_to(cr, side ? cx - w / 2.0 : x + size + gap, side ? y + size + gap : cy - h / 2.0);
-    pango_cairo_show_layout(cr, layout);
-}
-
 void islandPaint(cairo_t* cr, const App& app, PangoLayout* layout, const Bar& bar) {
     const bool side = sideBar(app);
     const double r = std::clamp(g_islandRecT, 0.0, 1.0);
@@ -2555,15 +2495,7 @@ void islandPaint(cairo_t* cr, const App& app, PangoLayout* layout, const Bar& ba
         cairo_save(cr);
         const double shift = -10 * (1 - baseA);
         cairo_translate(cr, side ? 0 : shift, side ? shift : 0);
-        const int panel = islandSelectedPanel(app);
-        if (panel >= 0 && panel != island_panels::Player) {
-            if (baseA < 0.997) cairo_push_group(cr);
-            islandPaintWidget(cr, app, layout, bar, panel);
-            if (baseA < 0.997) {
-                cairo_pop_group_to_source(cr);
-                cairo_paint_with_alpha(cr, baseA);
-            }
-        } else if (side) {
+        if (side) {
             cairo_push_group(cr);
             islandSidePaint(cr, app, layout, bar, false);
             cairo_pop_group_to_source(cr);
