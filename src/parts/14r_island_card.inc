@@ -126,13 +126,8 @@ const IcPowerGeom& icPowerGeom() {
     g.key = key;
     return g;
 }
-bool islandVerticalMeter(const App& app) {
-    return sideBar(app) && g_icLive.active && (g_icLive.key == "volume" || g_icLive.key == "brightness");
-}
-
-constexpr double kIcMeterH = 132;
-double islandCardW(const App& app) { return g_icPowerMode ? icPowerGeom().w : islandVerticalMeter(app) ? kSideBarW : g_icLive.active ? g_icLiveW : kIcW; }
-double islandCardH(const App& app) { return g_icPowerMode ? kIcPH : islandNotifShown(app) ? g_icNotifH : islandVerticalMeter(app) ? kIcMeterH : g_icLive.active ? kBarHeight : islandShowsRec(app) ? kIcRecH : kIcH; }
+double islandCardW(const App&) { return g_icPowerMode ? icPowerGeom().w : g_icLive.active ? g_icLiveW : kIcW; }
+double islandCardH(const App& app) { return g_icPowerMode ? kIcPH : islandNotifShown(app) ? g_icNotifH : g_icLive.active ? kBarHeight : islandShowsRec(app) ? kIcRecH : kIcH; }
 std::vector<IcItem> icPowerItems() {
     const IcPowerGeom& g = icPowerGeom();
     std::vector<IcItem> v;
@@ -448,33 +443,7 @@ void islandTrackPaint(App& app, cairo_t* cr) {
     drawIcon(cr, "music_note", W - kIcTrackPad - kIcTrackCover + (kIcTrackCover - 18) / 2.0, cy - 9, 18, app.color("primary"));
 }
 
-void islandMeterPaint(const App& app, cairo_t* cr) {
-    constexpr double top = 40, bottom = kIcMeterH - 34, trackW = 8;
-    const double cx = app.ic.exp.w / 2.0;
-    const bool brightness = g_icLive.key == "brightness";
-    const double level = osdLevel(app, brightness ? OsdBrightness : OsdVolume);
-    const Color fill = app.color(!brightness && !app.muted && volLoud(app.volume) ? "tertiary" : "primary");
-    drawIcon(cr, g_icLive.icon.c_str(), cx - kIcLiveIcon / 2, 12, kIcLiveIcon, app.color("on_surface"), true);
-
-    const double x = cx - trackW / 2;
-    roundedRect(cr, x, top, trackW, bottom - top, trackW / 2);
-    setSource(cr, app.color("secondary_container"));
-    cairo_fill(cr);
-    if (level > 0) {
-        const double h = std::max(trackW, (bottom - top) * level);
-        roundedRect(cr, x, bottom - h, trackW, h, trackW / 2);
-        setSource(cr, fill);
-        cairo_fill(cr);
-    }
-
-    PangoLayout* layout = pango_cairo_create_layout(cr);
-    clkText(cr, layout, g_icLive.value + "%", 12, true, 0, kIcMeterH - 18,
-            app.color("on_surface"), 1, app.ic.exp.w, 1);
-    g_object_unref(layout);
-}
-
 void islandLivePaint(App& app, cairo_t* cr) {
-    if (islandVerticalMeter(app)) { islandMeterPaint(app, cr); return; }
     if (g_icLive.track) { islandTrackPaint(app, cr); return; }
     const double W = app.ic.exp.w, cy = app.ic.exp.h / 2.0;
     PangoLayout* L = pango_cairo_create_layout(cr);
