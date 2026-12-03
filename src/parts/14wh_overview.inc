@@ -5,6 +5,8 @@
 // takes its place. Hyprland only (niri has an overview of its own).
 constexpr double kOvPad = 14, kOvThumbH = 104, kOvThumbGap = 14, kOvLabelH = 22, kOvPlusLen = 64, kOvScrollStep = 80, kOvWindowGap = 5;
 constexpr int kOvMotionMs = 700, kOvMotionFrameMs = 16;
+constexpr auto kOvIconGeometryPoll = std::chrono::milliseconds(200);
+constexpr auto kOvLiveGeometryPoll = std::chrono::milliseconds(2000);
 constexpr int kOvInMs = 240, kOvOutMs = 170, kOvLiveMs = 50, kOvBackMs = 600, kOvDrawMs = 30, kOvMaxCaptures = 40;
 
 void ovMoveTo(App& app, const std::string& address, int ws);
@@ -830,7 +832,7 @@ void openOverview(App& app, const std::string& output) {
     O.gapsPending = app.cfg.overviewPlacement == "retile";
     O.gapsAt = O.openT0 + std::chrono::milliseconds(150);
     if (O.gapsPending && (!app.cfg.overviewLive || O.wins.empty())) ovApplyGaps(app);
-    O.nextRefresh = O.openT0 + std::chrono::seconds(2);
+    O.nextRefresh = O.openT0 + (app.cfg.overviewLive ? kOvLiveGeometryPoll : kOvIconGeometryPoll);
     O.switchedAt = std::chrono::steady_clock::now();
     if (app.launcher.open()) launcherApplyMargin(app);  // (a launcher that was already open moves down)
     if (app.cfg.overviewLauncher && !app.launcher.open()) { O.withLauncher = true; openLauncher(app); }
@@ -978,13 +980,20 @@ void ovTick(App& app, std::chrono::steady_clock::time_point now) {
     const bool sliding = O.closing || now - O.openT0 < std::chrono::milliseconds(kOvInMs + 40);
     if (O.closing && now - O.closeT0 >= std::chrono::milliseconds(kOvOutMs)) { destroyOverview(app); return; }
     if (sliding) O.dirty = true;
-    if (O.reloadAt != std::chrono::steady_clock::time_point{} && now >= O.reloadAt) {
-        ovRefresh(app);
-        if (O.reloadAgain || now < O.layoutSettlesAt) {
-            O.reloadAgain = false;
-            O.reloadAt = std::max(now + std::chrono::milliseconds(180), O.layoutSettlesAt);
-        } else O.reloadAt = {};
-    } else if (now >= O.nextRefresh) { O.nextRefresh = now + std::chrono::seconds(2); ovRefresh(app); }
+    if (O.configured && !O.closing) {
+        const bool refreshQueued = O.reloadAt != std::chrono::steady_clock::time_point{} && now >= O.reloadAt;
+        if (refreshQueued || now >= O.nextRefresh) {
+            ovRefresh(app);
+            // With no capture sessions, a silent column resize is only visible through the window list.
+            O.nextRefresh = now + (app.cfg.overviewLive ? kOvLiveGeometryPoll : kOvIconGeometryPoll);
+        }
+        if (refreshQueued) {
+            if (O.reloadAgain || now < O.layoutSettlesAt) {
+                O.reloadAgain = false;
+                O.reloadAt = std::max(now + std::chrono::milliseconds(180), O.layoutSettlesAt);
+            } else O.reloadAt = {};
+        }
+    }
     if (!app.onOv && now >= O.nextPoll) { ovPollDrag(app); O.nextPoll = now + std::chrono::milliseconds(50); }
     if (O.configured && !O.closing) ovUpdateCaptures(app);
     if (app.cfg.overviewLive && !O.closing)

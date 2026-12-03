@@ -483,6 +483,15 @@ Config sanitized(Config c) {
     return c;
 }
 
+void overviewConfigChanged(App& app, const Config& next) {
+    if (next.overviewLive != app.cfg.overviewLive) {
+        app.ov.nextRefresh = {};
+        app.ov.dirty = true;
+    }
+    if (next.overviewBackground != app.cfg.overviewBackground || next.overviewIcon != app.cfg.overviewIcon)
+        app.ov.dirty = true;
+}
+
 bool loadConfig(App& app) {
     Config next;
     std::ifstream f(configPath());
@@ -755,7 +764,7 @@ bool loadConfig(App& app) {
                          next.colorMode != app.cfg.colorMode || next.wallpaperDir != app.cfg.wallpaperDir || next.videoDir != app.cfg.videoDir || next.lockVideo != app.cfg.lockVideo || next.videoPauseFullscreen != app.cfg.videoPauseFullscreen || next.videoPauseBattery != app.cfg.videoPauseBattery || next.dividerLooks != app.cfg.dividerLooks || next.groupLooks != app.cfg.groupLooks || next.selectorFolders != app.cfg.selectorFolders || next.wallpaperTransition != app.cfg.wallpaperTransition ||
                          next.wallpaperTransitionMs != app.cfg.wallpaperTransitionMs || next.wallpaperGpuTransitions != app.cfg.wallpaperGpuTransitions || next.perMonitorWallpapers != app.cfg.perMonitorWallpapers || next.wallpaperPrimaryMonitor != app.cfg.wallpaperPrimaryMonitor || next.wallpaperAuto != app.cfg.wallpaperAuto || next.wallpaperAutoFavs != app.cfg.wallpaperAutoFavs || next.wallpaperAutoMin != app.cfg.wallpaperAutoMin || next.selectorShape != app.cfg.selectorShape || next.notificationShape != app.cfg.notificationShape || next.preferredPlayer != app.cfg.preferredPlayer || next.terminal != app.cfg.terminal || next.worldClocks != app.cfg.worldClocks || next.searchEngine != app.cfg.searchEngine || next.weatherCity != app.cfg.weatherCity || next.weatherUnit != app.cfg.weatherUnit || next.lyricsProvider != app.cfg.lyricsProvider || !std::equal(next.prefixes, next.prefixes + kPrefixCount, app.cfg.prefixes) ||
                          next.sideLeft != app.cfg.sideLeft || next.sideCenter != app.cfg.sideCenter || next.sideRight != app.cfg.sideRight || next.layoutLeft != app.cfg.layoutLeft || next.layoutCenter != app.cfg.layoutCenter || next.layoutRight != app.cfg.layoutRight;
-    if (next.overviewBackground != app.cfg.overviewBackground) app.ov.dirty = true;
+    overviewConfigChanged(app, next);
     app.cfg = next;
     applyM3Box(app.cfg);
     for (int i = 0; i < kPrefixCount; i++) *kPrefixSlots[i] = next.prefixes[i][0];
@@ -1328,7 +1337,6 @@ std::string setConfig(App& app, const std::string& key, const std::string& value
     } else if (key == "overviewBackground") {
         if (value != "0" && value != "1") return "value must be 0 or 1";
         next.overviewBackground = value == "1";
-        app.ov.dirty = true;
     } else if (key == "overviewPlacement") {
         if (value != "retile" && value != "overlay") return "value must be retile or overlay";
         next.overviewPlacement = value;
@@ -1513,7 +1521,9 @@ std::string setConfig(App& app, const std::string& key, const std::string& value
     } else {
         return "unknown key";
     }
-    app.cfg = sanitized(next);
+    next = sanitized(next);
+    overviewConfigChanged(app, next);
+    app.cfg = std::move(next);
     applyM3Box(app.cfg);
     g_iconStyle = app.cfg.iconStyle;
     g_iconScale = app.cfg.iconScale;
