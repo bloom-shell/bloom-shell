@@ -12,15 +12,15 @@ constexpr double kIcPlay = 52, kIcSide = 44, kIcGap = 6, kIcBarH = 4;
 constexpr int kIcLeaveMs = 250;
 
 struct IcItem { int id; Rect r; };
-constexpr double kIcSideContentW = 160, kIcSideMusicH = 236, kIcSideIdleH = 296;
+constexpr double kIcSideContentW = 160, kIcSideMusicH = 300, kIcSideIdleH = 296;
 constexpr double kIcSideNotifW = 184, kIcSideRecW = 72, kIcSideRecH = 144;
 constexpr double kIcSideActionH = 40, kIcSideActionGap = 6;
 std::vector<IcItem> icItems(bool side) {
     if (side) {
-        constexpr double cy = 195, cx = kIcSideContentW / 2, gap = 48;
-        return {{0, {cx - gap - kIcSide / 2, cy - kIcSide / 2, kIcSide, kIcSide}},
-                {1, {cx - kIcPlay / 2, cy - kIcPlay / 2, kIcPlay, kIcPlay}},
-                {2, {cx + gap - kIcSide / 2, cy - kIcSide / 2, kIcSide, kIcSide}}};
+        const double x = 68;
+        return {{0, {x + 4, 144, kIcSide, kIcSide}},
+                {1, {x, 192, kIcPlay, kIcPlay}},
+                {2, {x + 4, 248, kIcSide, kIcSide}}};
     }
     const double y = kIcH - kIcMPad - kIcPlay, x = kIcMPad, sy = y + (kIcPlay - kIcSide) / 2;
     return {{1, {x, y, kIcPlay, kIcPlay}}, {0, {x + kIcPlay + kIcGap, sy, kIcSide, kIcSide}}, {2, {x + kIcPlay + kIcGap + kIcSide + 2, sy, kIcSide, kIcSide}}};
@@ -296,7 +296,7 @@ void icText(cairo_t* cr, PangoLayout* L, const std::string& s, double px, bool b
 // The progress bar of the track card: where it is (also what a click or a drag on it seeks).
 struct IcSeekGeom { double sx, sw, pad, mid; };
 IcSeekGeom icSeekGeom(bool side) {
-    if (side) return {kIcSideMusicH - 96, 80, 4, 30};
+    if (side) return {18, 130, 4, 44};
     const double imgX = kIcW - kIcMPad - kIcImg, tw = imgX - kIcMPad - 12;
     const double artistCy = kIcMPad + 14 + 14 + 6 + 9;
     return {kIcMPad, tw - 8, 4, (artistCy + 9 + (kIcH - kIcMPad - kIcPlay)) / 2.0};
@@ -308,8 +308,8 @@ void islandContentPaint(App& app, cairo_t* cr) {
     const MediaColors& K = app.media.col;
     const bool playing = app.musicStatus == "Playing";
     const bool side = C.vertical;
-    const double artSize = side ? 86 : kIcImg;
-    const double imgX = side ? kIcSideContentW - kIcMPad - artSize : kIcW - kIcMPad - kIcImg;
+    const double artSize = side ? 74 : kIcImg;
+    const double imgX = side ? (kIcSideContentW - artSize) / 2 : kIcW - kIcMPad - kIcImg;
     const double imgY = side ? kIcMPad : kIcH - kIcMPad - kIcImg;
     cairo_surface_t* art = C.art ? C.art : app.musicArt;
     if (art) {
@@ -332,7 +332,7 @@ void islandContentPaint(App& app, cairo_t* cr) {
     const double tw = side ? kIcSideContentW - 2 * kIcMPad : imgX - kIcMPad - 12;
     pango_layout_set_width(L, static_cast<int>(tw * PANGO_SCALE));
     pango_layout_set_ellipsize(L, PANGO_ELLIPSIZE_END);
-    const double titleCy = side ? 123 : kIcMPad + 14, artistCy = side ? 145 : titleCy + 14 + 6 + 9;
+    const double titleCy = side ? 110 : kIcMPad + 14, artistCy = side ? 131 : titleCy + 14 + 6 + 9;
     if (side) {
         clkText(cr, L, musicTitleShown(app), 15, true, kIcMPad, titleCy, app.color("on_surface"), 1, tw, 1);
         clkText(cr, L, app.musicArtist, 12, false, kIcMPad, artistCy, app.color("on_surface_variant"), 1, tw, 1);
@@ -612,16 +612,9 @@ void islandSideLivePaint(const App& app, cairo_t* cr) {
     PangoLayout* layout = pango_cairo_create_layout(cr);
     pango_layout_set_width(layout, static_cast<int>((w - 2 * textPad) * PANGO_SCALE));
     pango_layout_set_ellipsize(layout, PANGO_ELLIPSIZE_END);
-    if (!track) {
-        pango_layout_set_alignment(layout, PANGO_ALIGN_CENTER);
-        pango_layout_set_wrap(layout, PANGO_WRAP_WORD_CHAR);
-        pango_layout_set_height(layout, -2);
-    }
     clkText(cr, layout, g_icLive.label, 12, track, textPad, track ? 90 : 76,
-            app.color(track ? "on_surface" : "on_surface_variant"), 1, w - 2 * textPad, track ? 1 : 0);
-    pango_layout_set_height(layout, -1);
-    pango_layout_set_alignment(layout, PANGO_ALIGN_LEFT);
-    clkText(cr, layout, g_icLive.value, track ? 11 : 14, !track, textPad, track ? 114 : 108,
+            app.color(track ? "on_surface" : "on_surface_variant"), 1, w - 2 * textPad, 1);
+    clkText(cr, layout, g_icLive.value, track ? 11 : 14, !track, textPad, track ? 114 : 102,
             app.color(track ? "on_surface_variant" : g_icLive.valueRole.c_str()), 1, w - 2 * textPad, 1);
     g_object_unref(layout);
 }
