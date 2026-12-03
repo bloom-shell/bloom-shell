@@ -1,5 +1,3 @@
-#include "island_panels.h"
-#include "bar_popup_settings.h"
 #include "icontheme.h"
 #include <cairo/cairo.h>
 #include "i18n.h"
@@ -129,12 +127,12 @@ namespace {
 #include "parts/13c_compositor.inc"
 #include "parts/08b_capture.inc"
 #include "parts/09_launcher.inc"
-#include "parts/bar_popup_placement.inc"
 #include "parts/10_power_control.inc"
 #include "parts/10d_cc_radios.inc"
 #include "parts/10e_cc_radios_draw.inc"
 #include "parts/10b_switcher.inc"
 #include "parts/10c_polkit.inc"
+#include "parts/bar_popup_placement.inc"
 #include "parts/11_osd_notifications.inc"
 #include "parts/12_notif_panel.inc"
 #include "parts/13d_eq_backend.inc"
@@ -687,14 +685,12 @@ int main(int argc, char** argv) {
             if (moving) { timeoutMs = 16; drawAll(app); }
         }
         if (app.trayDirty) timeoutMs = timeoutMs < 0 ? 300 : std::min(timeoutMs, 300);
-        if (app.cc.open() || (app.ic.open() && g_icMenu == island_panels::Controls)) {
+        if (app.cc.open()) {
             ControlCenter& C = app.cc;
-            const std::string beforeControls = C.wifi + C.bt + C.night;
             if (before >= C.nextPoll) { ccRunScript("status"); C.nextPoll = before + std::chrono::seconds(5); }
             ccReadStatus(app);
             ccRadioTick(app, before, timeoutMs);
             if (C.configured && ccSignature(app) != C.signature) drawControlCenter(app);
-            if (app.ic.open() && g_icMenu == island_panels::Controls && beforeControls != C.wifi + C.bt + C.night) drawIslandCard(app);
             timeoutMs = timeoutMs < 0 ? 400 : std::min(timeoutMs, 400);
             if (C.ticking) { drawControlCenter(app); timeoutMs = 33; }
         }
@@ -828,7 +824,6 @@ int main(int argc, char** argv) {
             app.trayDirty = false;
             app.trayRead = std::chrono::steady_clock::now();
             refreshTray(app);
-            if (app.ic.open() && g_icPanel == island_panels::Tray) drawIslandCard(app);
             drawAll(app);
         }
         expireNotifs(app, std::chrono::steady_clock::now());
@@ -932,7 +927,7 @@ int main(int argc, char** argv) {
         }
         if (upower.bus) {
             while (sd_bus_process(upower.bus, nullptr) > 0) {}
-            if (upower.battery) { upower.battery = false; if (updateBattery(app)) { videoPauseSync(app, false); drawAll(app); if (app.ic.open() && g_icPanel == island_panels::Battery) drawIslandCard(app); } }
+            if (upower.battery) { upower.battery = false; if (updateBattery(app)) { videoPauseSync(app, false); drawAll(app); } }
             if (upower.devices) {  // a mouse, a keyboard, a headset: ask again in a moment (a burst of signals is one question)
                 upower.devices = false;
                 if (app.periphSignalDue == std::chrono::steady_clock::time_point{}) app.periphSignalDue = std::chrono::steady_clock::now() + std::chrono::seconds(2);
@@ -1005,10 +1000,7 @@ int main(int argc, char** argv) {
         }
         if (fds[19].revents & POLLIN) onlineDrain(app);
         if (fds[21].revents & (POLLIN | POLLHUP | POLLERR)) pkRead(app);
-        if (fds[22].revents & (POLLIN | POLLHUP | POLLERR)) {
-            audioJobReadable(app);
-            if (app.ic.open() && g_icPanel == island_panels::Volume && app.amenu.job.fd < 0) drawIslandCard(app);
-        }
+        if (fds[22].revents & (POLLIN | POLLHUP | POLLERR)) audioJobReadable(app);
         if (fds[18].revents & POLLIN) {
             char junk[64];
             while (read(g_weatherFd, junk, sizeof junk) > 0) {}
@@ -1054,9 +1046,10 @@ int main(int argc, char** argv) {
             ssize_t got;
             while ((got = read(audioFd, junk, sizeof junk)) > 0) audioEvents.append(junk, static_cast<size_t>(got));
             if (audioEventsChangeVolume(audioEvents) && readVolume(app)) { showOsd(app, OsdVolume); drawAll(app); }
-            if (app.amenu.open()) drawAudioMenu(app);
-            if ((app.amenu.open() || (app.ic.open() && g_icPanel == island_panels::Volume)) && audioEventsChangeDevices(audioEvents))
-                startAudioDevicesJob(app);
+            if (app.amenu.open()) {
+                drawAudioMenu(app);
+                if (audioEventsChangeDevices(audioEvents)) startAudioDevicesJob(app);
+            }
             if (quickIsShown(app, kQaMic) && audioEventsChangeMic(audioEvents)) { const bool m = readMicMuted(); if (m != app.micMuted) { app.micMuted = m; drawAll(app); } }
         }
         if (fds[5].revents & POLLIN) {

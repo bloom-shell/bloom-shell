@@ -609,18 +609,13 @@ void onAmenuConfigure(void* d, zwlr_layer_surface_v1* layer, uint32_t serial, ui
 void onAmenuClosed(void* d, zwlr_layer_surface_v1*) { closeAudioMenu(*static_cast<App*>(d)); }
 const zwlr_layer_surface_v1_listener kAmenuListener = {onAmenuConfigure, onAmenuClosed};
 
-void openAudioMenu(App& app, Bar* bar, bool explicitCoordinates = false) {
-    const auto placement = barPopupAnchor(app, bar,
-        app.cfg.widgetPanelPositions[bar_popup_settings::Audio], volumeWidgetCentre);
-    bar = placement.bar;
+void openAudioMenu(App& app, Bar* bar) {
     if (!bar || !app.layerShell || !app.compositor || !app.shm) return;
     closeAllPopups(app);
     AudioMenu& A = app.amenu;
     A.bar = bar;
-    const double along = placement.position - placement.gap - app.cfg.frame;
-    const double across = barThickness(app) / 2.0;
-    A.ax = explicitCoordinates ? app.pointerX : sideBar(app) ? across : along;
-    A.ay = explicitCoordinates ? app.pointerY : sideBar(app) ? along : across;
+    A.ax = app.pointerX;
+    A.ay = app.pointerY;
     A.hover = -1;
     A.pressed = -1;
     A.drag = -1;
@@ -636,7 +631,7 @@ void openAudioMenu(App& app, Bar* bar, bool explicitCoordinates = false) {
     A.inTop = A.inH = -1;
     A.surface = wl_compositor_create_surface(app.compositor);
     attachScale(app, A.scale, A.surface, [&app] { drawAudioMenu(app); });
-    A.layer = zwlr_layer_shell_v1_get_layer_surface(app.layerShell, A.surface, bar->output, ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY, "end4pC-audio-menu");
+    A.layer = zwlr_layer_shell_v1_get_layer_surface(app.layerShell, A.surface, nullptr, ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY, "end4pC-audio-menu");
     const PopOrigin origin = placePopupBeside(app, A.layer, A.ax, A.ay, A.cardW, A.regionH, bar);
     A.ox = origin.x;
     A.oy = origin.y;
@@ -784,7 +779,6 @@ void amParse(App& app, const std::string& text) {
 }
 
 void gameAudioLoaded(App& app);  // (the game overlay shows the apps too)
-bool islandMixerDragging();
 void audioJobDone(App& app) {
     AudioMenu& A = app.amenu;
     close(A.job.fd);
@@ -792,7 +786,7 @@ void audioJobDone(App& app) {
     A.job.pid = 0;
     const bool again = A.job.dirty;
     A.job.dirty = false;
-    if (!A.job.buf.empty() && A.drag < 0 && app.game.mixDrag == -1 && !islandMixerDragging()) amParse(app, A.job.buf);  // (not while a slider is being dragged here or on the game overlay: the list would change under the pointer)
+    if (!A.job.buf.empty() && A.drag < 0 && app.game.mixDrag == -1) amParse(app, A.job.buf);  // (not while a slider is being dragged here or on the game overlay: the list would change under the pointer)
     A.job.buf.clear();
     A.loaded = true;
     gameAudioLoaded(app);

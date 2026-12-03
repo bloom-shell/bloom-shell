@@ -138,11 +138,6 @@ bool inBarLayout(const App& app, const char* m) {
         if (std::find(l->begin(), l->end(), m) != l->end()) return true;
     return false;
 }
-bool islandPanelAvailable(const App& app, island_panels::Id id) {
-    return islandActive(app) && app.cfg.islandPanels[id] &&
-        !inBarLayout(app, island_panels::entries[id].module) &&
-        ((id != island_panels::Volume && id != island_panels::Battery) || !inBarLayout(app, "status"));
-}
 // A divider of the bar is "divider#<n>" once the layout knows its order (n = 0, 1, 2... from the left of the bar); the plain "divider" is the module.
 bool isDivider(const std::string& m) { return m == "divider" || m.rfind("divider#", 0) == 0; }
 int dividerIndex(const std::string& m) { return m.rfind("divider#", 0) == 0 ? std::atoi(m.c_str() + 8) : -1; }
@@ -233,8 +228,7 @@ constexpr double kIslandGap = 50;
 constexpr int kIslandViz = 7;
 constexpr double kIslandVizW = kIslandViz * (kVizDot + kVizGap) - kVizGap;
 constexpr double kIslandEndInset = 6;
-constexpr double kIslandTransparentAlpha = 0.48;
-bool islandShowsMusic(const App& app) { return islandPanelAvailable(app, island_panels::Player) && !app.musicStatus.empty() && app.cfg.islandView == "media"; }
+bool islandShowsMusic(const App& app) { return !app.musicStatus.empty() && app.cfg.islandView == "media"; }
 bool g_icRecShown = false;
 double g_islandRecT = 0;
 std::chrono::steady_clock::time_point g_recStartAt{};

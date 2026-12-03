@@ -16,16 +16,11 @@ struct FakePlayer {
             int64_t position = 0;
             if (sd_bus_message_read(message, "ox", &track, &position) < 0) return -EINVAL;
             player.record("position\n" + std::string(track) + "\n" + std::to_string(position));
-        } else if (member == "Seek") {
-            int64_t offset = 0;
-            if (sd_bus_message_read(message, "x", &offset) < 0) return -EINVAL;
-            player.record("seek\n" + std::to_string(offset));
         } else player.record(member == "PlayPause" ? "play-pause" : member == "Next" ? "next" : "previous");
         return sd_bus_reply_method_return(message, "");
     }
     static int get(sd_bus*, const char*, const char*, const char* property, sd_bus_message* reply, void*, sd_bus_error*) {
         if (std::string(property) == "Volume") return sd_bus_message_append(reply, "d", 0.2);
-        if (std::string(property) == "Position") return sd_bus_message_append(reply, "x", int64_t{12000000});
         // Include an unrelated variant before trackid to exercise dictionary traversal.
         return sd_bus_message_append(reply, "a{sv}", 2, "xesam:title", "s", "Song", "mpris:trackid", "o", "/test/current_track");
     }
@@ -48,8 +43,6 @@ struct FakePlayer {
                 SD_BUS_METHOD("Next", "", "", method, SD_BUS_VTABLE_UNPRIVILEGED),
                 SD_BUS_METHOD("Previous", "", "", method, SD_BUS_VTABLE_UNPRIVILEGED),
                 SD_BUS_METHOD("SetPosition", "ox", "", method, SD_BUS_VTABLE_UNPRIVILEGED),
-                SD_BUS_METHOD("Seek", "x", "", method, SD_BUS_VTABLE_UNPRIVILEGED),
-                SD_BUS_PROPERTY("Position", "x", get, 0, 0),
                 SD_BUS_PROPERTY("Metadata", "a{sv}", get, 0, 0),
                 SD_BUS_WRITABLE_PROPERTY("Volume", "d", get, volume, 0, 0),
                 SD_BUS_VTABLE_END

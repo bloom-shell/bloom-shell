@@ -66,23 +66,7 @@ int main(int argc, char** argv) {
     FakePlayer chromium("chromium.instance123", commands), bridge("plasma-browser-integration", commands);
     FakePlayer vlc("vlc", commands), vlcPeer("vlc.instance456", commands);
 
-    FakePlayer spotify("spotify", commands);
-    CHECK(mediaplayer::command("spotify", {"position", "42.25"}));
-    CHECK(readText(commands) == "spotify\nseek\n30250000\n");
-
     App app;
-    app.cfg.barStyle = "island";
-    app.cfg.dynamicIsland = 1;
-    app.cfg.layoutLeft = {"weather"};
-    app.cfg.layoutCenter = {"notifications"};
-    app.cfg.layoutRight = {"battery"};
-    CHECK(!islandPanelAvailable(app, island_panels::Weather));
-    CHECK(!islandPanelAvailable(app, island_panels::Battery));
-    CHECK(islandPanelAvailable(app, island_panels::Notifications));
-    CHECK(islandPanelAvailable(app, island_panels::Volume));
-    app.cfg.islandPanels[island_panels::Volume] = 0;
-    CHECK(!islandPanelAvailable(app, island_panels::Volume));
-    app.cfg = Config{};
     // The preferred name is a discovery preference, not the selected instance.
     app.cfg.preferredPlayer = "audacious";
     CHECK(parseMusicLine(app, "chromium.instance123\tPlaying\t\t\tSong"));

@@ -66,12 +66,3 @@ double notifWidgetCentre(const Bar& bar, bool vertical) {
     }
     return -1;
 }
-
-
-double volumeWidgetCentre(const Bar& bar, bool vertical) {
-    if (vertical) {
-        for (const auto& item : sideItems(bar))
-            if (item.id == HitVolume) return item.r.y + item.r.h / 2;
-    } else if (hasSlot(bar, "volume")) return volumeX(bar) + volumeW(*bar.app) / 2.0;
-    return -1;
-}

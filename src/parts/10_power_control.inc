@@ -15,10 +15,6 @@ PowerLayout powerLayout(const PowerMenu& P) {
     l.slotW = l.rowW / kPowerCount;
     l.rowX = (P.w - l.rowW) / 2;
     l.rowY = (P.h - l.rowH) / 2;
-    if (P.along >= 0) {
-        if (P.vertical) l.rowY = barPopupNearEdge(P.along, P.h, l.rowH, l.rowH, 12);
-        else l.rowX = barPopupNearEdge(P.along, P.w, l.rowW, l.rowW, 12);
-    }
     return l;
 }
 Rect powerSlot(const PowerLayout& l, int i, bool lit) {
@@ -81,7 +77,7 @@ void drawPowerMenu(App& app) {
         pango_cairo_show_layout(cr, layout);
     }
     g_object_unref(layout);
-    if (rev > 0.001) popFadeEnd(cr, rev, l.rowX + l.rowW / 2, l.rowY + l.rowH / 2, 0.97);
+    if (rev > 0.001) popFadeEnd(cr, rev, W / 2.0, H / 2.0, 0.97);
     else cairo_pattern_destroy(cairo_pop_group(cr));
     cairo_destroy(cr);
     wl_buffer* buffer = hidpi::buffer(hf, app.shm);
@@ -159,21 +155,10 @@ void openPowerMenu(App& app) {
     closeMediaPanel(app); closeClockPanel(app);
     PowerMenu& P = app.power;
     P = PowerMenu{};
-    Bar* clicked = app.hoverBar && hitTest(*app.hoverBar, app.pointerX, app.pointerY) == HitPower ? app.hoverBar : nullptr;
-    const std::string& preference = app.cfg.widgetPanelPositions[bar_popup_settings::Power];
-    const auto placement = barPopupAnchor(app, clicked, preference, [](const Bar& bar, bool vertical) {
-        if (vertical) {
-            for (const auto& item : sideItems(bar))
-                if (item.id == HitPower) return item.r.y + item.r.h / 2;
-        } else if (hasSlot(bar, "power")) return powerX(bar) + roundBtnWide(*bar.app, "power") / 2.0;
-        return -1.0;
-    });
-    P.vertical = sideBar(app);
-    if (preference != "center") P.along = placement.position;
     popStartQuick(P.anim, 0.16, 0.11);
     P.surface = wl_compositor_create_surface(app.compositor);
     attachScale(app, P.scale, P.surface, [&app] { drawPowerMenu(app); });
-    P.layer = zwlr_layer_shell_v1_get_layer_surface(app.layerShell, P.surface, placement.bar ? placement.bar->output : nullptr, ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY, "end4pC-power");
+    P.layer = zwlr_layer_shell_v1_get_layer_surface(app.layerShell, P.surface, nullptr, ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY, "end4pC-power");
     zwlr_layer_surface_v1_set_anchor(P.layer, ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP | ZWLR_LAYER_SURFACE_V1_ANCHOR_BOTTOM | ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT | ZWLR_LAYER_SURFACE_V1_ANCHOR_RIGHT);
     zwlr_layer_surface_v1_set_size(P.layer, 0, 0);
     zwlr_layer_surface_v1_set_exclusive_zone(P.layer, -1);
@@ -728,38 +713,65 @@ void openControlCenter(App& app, bool fromAvatar = false, int forceSide = 0, con
     popStart(C.anim);
     C.surface = wl_compositor_create_surface(app.compositor);
     attachScale(app, C.scale, C.surface, [&app] { drawControlCenter(app); });
-    Bar* clicked = fromAvatar ? app.hoverBar : nullptr;
-    if (!connector.empty())
-        for (const auto& candidate : app.bars)
-            if (candidate->connector == connector) { clicked = candidate.get(); break; }
-    const std::string preference = fromAvatar ? "widget" : forceSide == 1 ? "start" :
-                                   forceSide == 2 ? "end" : app.cfg.controlCenterShortcutPosition;
-    const auto placement = barPopupAnchor(app, clicked, preference, [&](const Bar& bar, bool vertical) {
-        if (vertical) {
-            for (const auto& item : sideItems(bar))
-                if (item.id == HitAvatar) return item.r.y + item.r.h / 2;
-        } else if (hasSlot(bar, "avatar")) return slotX(bar, "avatar") + kBarAvatar / 2.0;
-        return -1.0;
-    });
-    const std::string output = !connector.empty() ? connector : placement.bar ? placement.bar->connector : focusedOutputName();
-    if (app.cfg.perMonitorWallpapers && wallpaperTargetAvailable(app, output)) C.wallpaperOutput = output;
-    wl_output* selectedOutput = placement.bar ? placement.bar->output : nullptr;
-    for (const auto& candidate : app.outputs)
-        if (candidate->connector == output) { selectedOutput = candidate->output; break; }
+    wl_output* selectedOutput = nullptr;
+    if (app.cfg.perMonitorWallpapers) {
+        const std::string target = fromAvatar && app.hoverBar ? app.hoverBar->connector :
+            !connector.empty() ? connector : focusedOutputName();
+        if (wallpaperTargetAvailable(app, target))
+            for (const auto& output : app.outputs)
+                if (output->connector == target) {
+                    C.wallpaperOutput = target;
+                    selectedOutput = output->output;
+                    break;
+                }
+    }
     C.layer = zwlr_layer_shell_v1_get_layer_surface(app.layerShell, C.surface, selectedOutput, ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY, "end4pC-control");
-    const bool vertical = sideBar(app), bottom = app.cfg.barPosition == "bottom", right = app.cfg.barPosition == "right";
+    const bool vert = sideBar(app), atBottom = app.cfg.barPosition == "bottom";
     constexpr uint32_t kB = ZWLR_LAYER_SURFACE_V1_ANCHOR_BOTTOM, kT = ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP, kL = ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT, kR = ZWLR_LAYER_SURFACE_V1_ANCHOR_RIGHT;
-    const double size = vertical ? kCcH : kCcW;
-    const int along = static_cast<int>(barPopupNearEdge(placement.position, placement.length, size, size, app.cfg.frame + 12)) - kCcRoom;
-    C.along = placement.position - along;
-    if (vertical) {
-        const int edge = std::max(0, sideCardEdge(app) - static_cast<int>(kCcRoom));
-        zwlr_layer_surface_v1_set_anchor(C.layer, kT | (right ? kR : kL));
-        zwlr_layer_surface_v1_set_margin(C.layer, along, right ? edge : 0, 0, right ? 0 : edge);
+    // From a key bind (not a click, not a hot corner) the setting says where it opens: the right, the left, or under the avatar of the bar of the focused screen.
+    Bar* avatarBar = fromAvatar ? app.hoverBar : nullptr;
+    if (!fromAvatar && forceSide == 0 && !vert) {
+        if (app.cfg.controlCenterShortcutPosition == "start") forceSide = 1;
+        else if (app.cfg.controlCenterShortcutPosition == "widget") {
+            const std::string focused = C.wallpaperOutput.empty() ? focusedOutputName() : C.wallpaperOutput;
+            for (const auto& candidate : app.bars)
+                if (!focused.empty() && candidate->connector == focused && hasSlot(*candidate, "avatar")) { avatarBar = candidate.get(); break; }
+            if (!avatarBar) for (const auto& candidate : app.bars) if (hasSlot(*candidate, "avatar") && candidate->configured) { avatarBar = candidate.get(); break; }
+        }
+    }
+    const auto& ll = app.cfg.layoutLeft;
+    const bool leftSide = !vert && (forceSide == 1 || (forceSide == 0 && fromAvatar && std::find(ll.begin(), ll.end(), "avatar") != ll.end()));
+    const bool underAvatar = !vert && avatarBar && hasSlot(*avatarBar, "avatar");  // (opens under the avatar wherever it sits in the bar)
+    const bool avatarLow = vert && sideModuleAtBottom(app, "avatar", false);
+    zwlr_layer_surface_v1_set_anchor(C.layer, vert ? ((avatarLow ? kB : kT) | (app.cfg.barPosition == "right" ? kR : kL)) : ((atBottom ? kB : kT) | (leftSide || underAvatar ? kL : kR)));
+    if (vert) {
+        const int side = std::max(0, sideCardEdge(app) - static_cast<int>(kCcRoom)), top = app.cfg.frame + 12 - static_cast<int>(kCcRoom);
+        zwlr_layer_surface_v1_set_margin(C.layer, avatarLow ? 0 : top, app.cfg.barPosition == "right" ? side : 0, avatarLow ? top : 0, app.cfg.barPosition == "left" ? side : 0);
+        if (fromAvatar && app.hoverBar) {
+            const double sideMargin = app.cfg.frame + (app.cfg.barStyle == "float" || app.cfg.barStyle == "island" ? kBarGap : 0);
+            const double screenLen = app.hoverBar->width + 2.0 * sideMargin;
+            C.along = app.pointerY + sideMargin - (avatarLow ? screenLen - kCcSurfH - top : top);
+        }
     } else {
-        const int edge = std::max(0.0, app.cfg.frame + kBarHeight + 12 + placement.gap - kCcRoom);
-        zwlr_layer_surface_v1_set_anchor(C.layer, (bottom ? kB : kT) | kL);
-        zwlr_layer_surface_v1_set_margin(C.layer, bottom ? 0 : edge, 0, bottom ? edge : 0, along);
+        int edge = app.cfg.frame + kBarHeight + 12;
+        if (app.cfg.barStyle == "float" || app.cfg.barStyle == "island") edge += kBarGap;
+        const int margin = std::max(0, edge - static_cast<int>(kCcRoom));
+        const int sideM = std::max(0, app.cfg.frame + 12 - static_cast<int>(kCcRoom));
+        if (underAvatar) {
+            const double sideMargin = app.cfg.frame + (app.cfg.barStyle == "float" || app.cfg.barStyle == "island" ? kBarGap : 0);
+            const double screenLen = avatarBar->width + 2.0 * sideMargin;
+            const double center = slotX(*avatarBar, "avatar") + moduleWidth(app, *avatarBar, "avatar") / 2.0 + app.cfg.frame;
+            const double surfLeft = std::clamp(center + sideMargin - kCcSurfW / 2.0, static_cast<double>(sideM), std::max<double>(sideM, screenLen - kCcSurfW - sideM));
+            zwlr_layer_surface_v1_set_margin(C.layer, atBottom ? 0 : margin, 0, atBottom ? margin : 0, static_cast<int>(surfLeft));
+            C.along = center + sideMargin - surfLeft;
+        } else {
+            zwlr_layer_surface_v1_set_margin(C.layer, atBottom ? 0 : margin, leftSide ? 0 : sideM, atBottom ? margin : 0, leftSide ? sideM : 0);
+            if (fromAvatar && app.hoverBar) {
+                const double sideMargin = app.cfg.frame + (app.cfg.barStyle == "float" || app.cfg.barStyle == "island" ? kBarGap : 0);
+                const double screenLen = app.hoverBar->width + 2.0 * sideMargin;
+                C.along = app.pointerX + sideMargin - (leftSide ? sideM : screenLen - kCcSurfW - sideM);
+            }
+        }
     }
     zwlr_layer_surface_v1_set_size(C.layer, kCcSurfW, kCcSurfH);
     zwlr_layer_surface_v1_set_exclusive_zone(C.layer, -1);
