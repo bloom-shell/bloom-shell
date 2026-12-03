@@ -378,9 +378,11 @@ struct Config {
     std::string mediaPopupPosition = "center";
     std::string mediaClickPopupPosition = "widget";
     int privacyAlways = 0, privacyMic = 1, privacyCam = 1, privacyScreen = 1;  // privacy indicators: show them even when idle; which of the three to watch
+    std::string overviewPlacement = "retile";
     std::string overviewPosition = "top";  // the overview strip: top, bottom, left or right
     std::string switcherStyle = "grid";   // Alt + Tab: "grid" of cards, or a "row" across the middle
     int overviewLauncher = 0;            // the overview also opens the launcher (and closes with it)
+    int overviewBackground = 1;
     int overviewLive = 1;                // the overview shows live windows (0: a box with the app icon)
     std::string overviewIcon = "right";  // where the app icon sits on a window of the overview: left, center or right
     int conflictCheck = 1;  // 1: at the first start of a session, look for programs that conflict with the shell
@@ -1584,9 +1586,10 @@ struct OvWin {  // a window of the overview and the live capture of it (ext-imag
     size_t mapSize = 0;
     int bw = 0, bh = 0, fails = 0, lastReason = -1;
     long frames = 0;  // frames received
-    uint32_t fmt = 0;
+    uint32_t fmt = 0, bufferFmt = 0;
     cairo_surface_t* surf = nullptr;
     bool sized = false, inFlight = false, hasFrame = false, dead = false, realloc = false;
+    bool formatKnown = false, frameDamaged = false;
     bool fixed = false;  // floating or fullscreen: the gaps do not move it
     cairo_surface_t* last = nullptr;  // the last frame, small: it shows while the next one is not there (a resized window, or just opened)
     std::chrono::steady_clock::time_point next{};
@@ -1619,13 +1622,13 @@ struct OverviewState {  // the overview (SUPER + O): a strip with every workspac
     double resv[4] = {0, 0, 0, 0};             // what the bar and the like reserve: left, top, right, bottom
     int gapNow[4] = {5, 5, 5, 5};              // the gaps while the overview is open
     int gapOrig[4] = {5, 5, 5, 5};             // gaps_out before the overview: top, right, bottom, left
-    std::chrono::steady_clock::time_point nextDraw{}, switchedAt{}, nextPoll{}, reloadAt{}, nextRefresh{};
+    std::chrono::steady_clock::time_point nextDraw{}, switchedAt{}, nextPoll{}, reloadAt{}, nextRefresh{}, captureBoostUntil{};
     wl_surface* resSurface = nullptr;          // invisible 1 px surface that reserves the room for the strip on this screen only
     zwlr_layer_surface_v1* resLayer = nullptr;
     wl_buffer* resBuf = nullptr;
     int resZone = 0;
     bool gapsPending = false;                  // the gaps wait for the first frames (they resize the windows, and a capture of a window that is resizing fails)
-    std::chrono::steady_clock::time_point gapsAt{};
+    std::chrono::steady_clock::time_point gapsAt{}, layoutSettlesAt{};
     bool closing = false;                      // sliding out; it goes when it is out
     std::chrono::steady_clock::time_point openT0{}, closeT0{};
     bool withLauncher = false;                 // opened together with the launcher: each closes the other

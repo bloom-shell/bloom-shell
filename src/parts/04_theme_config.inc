@@ -238,9 +238,11 @@ Config sanitized(Config c) {
     c.notificationTimeout = std::clamp(c.notificationTimeout, 500, 60000);
     c.notificationAppIcons = std::clamp(c.notificationAppIcons, 0, 1);
     c.conflictCheck = std::clamp(c.conflictCheck, 0, 1);
+    c.overviewBackground = std::clamp(c.overviewBackground, 0, 1);
     c.overviewLive = std::clamp(c.overviewLive, 0, 1);
     c.overviewLauncher = std::clamp(c.overviewLauncher, 0, 1);
     if (c.switcherStyle != "grid" && c.switcherStyle != "row") c.switcherStyle = "grid";
+    if (c.overviewPlacement != "overlay") c.overviewPlacement = "retile";
     if (c.overviewPosition != "top" && c.overviewPosition != "bottom" && c.overviewPosition != "left" && c.overviewPosition != "right") c.overviewPosition = "top";
     if (c.overviewIcon != "left" && c.overviewIcon != "center" && c.overviewIcon != "right") c.overviewIcon = "right";
     c.mediaAlways = std::clamp(c.mediaAlways, 0, 1);
@@ -494,10 +496,12 @@ bool loadConfig(App& app) {
         readIntKey(t, "notificationAppIcons", next.notificationAppIcons);
         readIntKey(t, "conflictCheck", next.conflictCheck);
         readIntKey(t, "overviewLive", next.overviewLive);
+        readIntKey(t, "overviewBackground", next.overviewBackground);
         readIntKey(t, "overviewLauncher", next.overviewLauncher);
         readStringKey(t, "switcherStyle", next.switcherStyle);
         readStringKey(t, "overviewIcon", next.overviewIcon);
         readStringKey(t, "overviewPosition", next.overviewPosition);
+        readStringKey(t, "overviewPlacement", next.overviewPlacement);
         readIntKey(t, "mediaAlways", next.mediaAlways);
         readStringKey(t, "mediaHorizontalStyle", next.mediaHorizontalStyle);
         readStringKey(t, "mediaPopupPosition", next.mediaPopupPosition);
@@ -751,6 +755,7 @@ bool loadConfig(App& app) {
                          next.colorMode != app.cfg.colorMode || next.wallpaperDir != app.cfg.wallpaperDir || next.videoDir != app.cfg.videoDir || next.lockVideo != app.cfg.lockVideo || next.videoPauseFullscreen != app.cfg.videoPauseFullscreen || next.videoPauseBattery != app.cfg.videoPauseBattery || next.dividerLooks != app.cfg.dividerLooks || next.groupLooks != app.cfg.groupLooks || next.selectorFolders != app.cfg.selectorFolders || next.wallpaperTransition != app.cfg.wallpaperTransition ||
                          next.wallpaperTransitionMs != app.cfg.wallpaperTransitionMs || next.wallpaperGpuTransitions != app.cfg.wallpaperGpuTransitions || next.perMonitorWallpapers != app.cfg.perMonitorWallpapers || next.wallpaperPrimaryMonitor != app.cfg.wallpaperPrimaryMonitor || next.wallpaperAuto != app.cfg.wallpaperAuto || next.wallpaperAutoFavs != app.cfg.wallpaperAutoFavs || next.wallpaperAutoMin != app.cfg.wallpaperAutoMin || next.selectorShape != app.cfg.selectorShape || next.notificationShape != app.cfg.notificationShape || next.preferredPlayer != app.cfg.preferredPlayer || next.terminal != app.cfg.terminal || next.worldClocks != app.cfg.worldClocks || next.searchEngine != app.cfg.searchEngine || next.weatherCity != app.cfg.weatherCity || next.weatherUnit != app.cfg.weatherUnit || next.lyricsProvider != app.cfg.lyricsProvider || !std::equal(next.prefixes, next.prefixes + kPrefixCount, app.cfg.prefixes) ||
                          next.sideLeft != app.cfg.sideLeft || next.sideCenter != app.cfg.sideCenter || next.sideRight != app.cfg.sideRight || next.layoutLeft != app.cfg.layoutLeft || next.layoutCenter != app.cfg.layoutCenter || next.layoutRight != app.cfg.layoutRight;
+    if (next.overviewBackground != app.cfg.overviewBackground) app.ov.dirty = true;
     app.cfg = next;
     applyM3Box(app.cfg);
     for (int i = 0; i < kPrefixCount; i++) *kPrefixSlots[i] = next.prefixes[i][0];
@@ -822,10 +827,12 @@ void saveConfig(const App& app) {
           << "  \"notificationTimeout\": " << app.cfg.notificationTimeout << ",\n"
           << "  \"notificationAppIcons\": " << app.cfg.notificationAppIcons << ",\n"
           << "  \"conflictCheck\": " << app.cfg.conflictCheck << ",\n"
+          << "  \"overviewBackground\": " << app.cfg.overviewBackground << ",\n"
           << "  \"overviewLive\": " << app.cfg.overviewLive << ",\n"
           << "  \"overviewLauncher\": " << app.cfg.overviewLauncher << ",\n"
           << "  \"switcherStyle\": \"" << app.cfg.switcherStyle << "\",\n"
           << "  \"overviewIcon\": \"" << app.cfg.overviewIcon << "\",\n"
+          << "  \"overviewPlacement\": \"" << app.cfg.overviewPlacement << "\",\n"
           << "  \"overviewPosition\": \"" << app.cfg.overviewPosition << "\",\n"
           << "  \"mediaHorizontalStyle\": " << "\"" << app.cfg.mediaHorizontalStyle << "\"" << ",\n"
           << "  \"mediaPopupPosition\": " << "\"" << app.cfg.mediaPopupPosition << "\"" << ",\n"
@@ -1318,6 +1325,13 @@ std::string setConfig(App& app, const std::string& key, const std::string& value
     } else if (key == "switcherStyle") {
         if (value != "grid" && value != "row") return "value must be grid or row";
         next.switcherStyle = value;
+    } else if (key == "overviewBackground") {
+        if (value != "0" && value != "1") return "value must be 0 or 1";
+        next.overviewBackground = value == "1";
+        app.ov.dirty = true;
+    } else if (key == "overviewPlacement") {
+        if (value != "retile" && value != "overlay") return "value must be retile or overlay";
+        next.overviewPlacement = value;
     } else if (key == "overviewPosition") {
         if (value != "top" && value != "bottom" && value != "left" && value != "right") return "value must be top, bottom, left or right";
         next.overviewPosition = value;

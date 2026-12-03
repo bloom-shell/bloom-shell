@@ -4,6 +4,7 @@
 // toplevel id Hyprland lists is hyprctl's stableId); with "Live windows" off, or when a window cannot be captured, a box with the app icon
 // takes its place. Hyprland only (niri has an overview of its own).
 constexpr double kOvPad = 14, kOvThumbH = 104, kOvThumbGap = 14, kOvLabelH = 22, kOvPlusLen = 64, kOvScrollStep = 80, kOvWindowGap = 5;
+constexpr int kOvMotionMs = 700, kOvMotionFrameMs = 16;
 constexpr int kOvInMs = 240, kOvOutMs = 170, kOvLiveMs = 50, kOvBackMs = 600, kOvDrawMs = 30, kOvMaxCaptures = 40;
 
 void ovMoveTo(App& app, const std::string& address, int ws);
@@ -33,6 +34,16 @@ Rect ovThumbRect(const App& app, size_t i) {
     const double along = kOvPad + i * ovCell(app) - app.ov.stripScroll;
     return ovVertical(app) ? Rect{kOvPad, along, ovThumbW(app), kOvThumbH} : Rect{along, kOvPad, ovThumbW(app), kOvThumbH};
 }
+bool ovThumbVisible(const App& app, const Rect& rect) {
+    const bool vertical = ovVertical(app);
+    const double start = vertical ? rect.y : rect.x;
+    const double length = vertical ? rect.h + kOvLabelH : rect.w;
+    return start + length >= kOvPad - 6 && start <= kOvPad + ovViewLen(app) + 6;
+}
+bool ovWindowVisible(const App& app, const OvWin& window) {
+    return window.ws > 0 && ovThumbVisible(app, ovThumbRect(app, window.ws - 1));
+}
+
 Rect ovPlusRect(const App& app) {
     const double total = ovVertical(app) ? app.ov.height : app.ov.width, along = total - kOvPad - kOvPlusLen;
     return ovVertical(app) ? Rect{kOvPad, along, ovThumbW(app), kOvPlusLen} : Rect{along, kOvPad, kOvPlusLen, kOvThumbH};
@@ -67,23 +78,44 @@ int ovThumbAt(const App& app, double x, double y) {
     return 0;
 }
 
+void ovBoostCaptures(OverviewState& overview) {
+    const auto now = std::chrono::steady_clock::now();
+    overview.captureBoostUntil = now + std::chrono::milliseconds(kOvMotionMs);
+    overview.nextDraw = std::min(overview.nextDraw, now + std::chrono::milliseconds(kOvMotionFrameMs));
+    for (auto& window : overview.wins)
+        if (window->ws == overview.sel) window->next = std::min(window->next, now);
+}
+
+void ovScheduleRefresh(OverviewState& overview, std::chrono::milliseconds delay) {
+    const auto at = std::chrono::steady_clock::now() + delay;
+    if (overview.reloadAt == std::chrono::steady_clock::time_point{} || at < overview.reloadAt)
+        overview.reloadAt = at;
+    overview.reloadAgain = true;
+}
+
 // ---- live capture ----
-// The picture of a window, small, kept when its buffer goes (the window changed its size, or the overview closes).
+// Keep a small immutable thumbnail while the compositor is writing the capture buffer.
 void ovKeepThumb(OvWin& w) {
     if (!w.hasFrame || !w.surf) return;
-    const double iw = cairo_image_surface_get_width(w.surf), ih = cairo_image_surface_get_height(w.surf);
+    const int iw = cairo_image_surface_get_width(w.surf), ih = cairo_image_surface_get_height(w.surf);
     if (iw < 1 || ih < 1) return;
-    const int tw = 320, th = std::max(1, static_cast<int>(std::lround(tw * ih / iw)));
-    cairo_surface_t* t = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, tw, th);
-    cairo_t* c = cairo_create(t);
-    cairo_scale(c, tw / iw, th / ih);
+    const double scale = std::min(1.0, 320.0 / std::max(iw, ih));
+    const int tw = std::max(1, static_cast<int>(std::lround(iw * scale)));
+    const int th = std::max(1, static_cast<int>(std::lround(ih * scale)));
+    if (!w.last || cairo_image_surface_get_width(w.last) != tw || cairo_image_surface_get_height(w.last) != th) {
+        if (w.last) cairo_surface_destroy(w.last);
+        w.last = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, tw, th);
+    }
+    cairo_surface_mark_dirty(w.surf);
+    cairo_t* c = cairo_create(w.last);
+    cairo_scale(c, double(tw) / iw, double(th) / ih);
+    cairo_set_operator(c, CAIRO_OPERATOR_SOURCE);
     cairo_set_source_surface(c, w.surf, 0, 0);
-    cairo_pattern_set_filter(cairo_get_source(c), CAIRO_FILTER_GOOD);
+    cairo_pattern_set_filter(cairo_get_source(c), CAIRO_FILTER_BILINEAR);
     cairo_paint(c);
     cairo_destroy(c);
-    if (w.last) cairo_surface_destroy(w.last);
-    w.last = t;
 }
+
 void ovFreeBuffer(OvWin& w) {
     ovKeepThumb(w);
     if (w.surf) cairo_surface_destroy(w.surf);
@@ -95,7 +127,7 @@ void ovFreeBuffer(OvWin& w) {
 }
 void ovAllocBuffer(OvWin& w) {
     ovFreeBuffer(w);
-    if (!w.app->shm || w.bw <= 0 || w.bh <= 0 || w.bw > 16384 || w.bh > 16384 || !w.fmt) { w.dead = true; return; }
+    if (!w.app->shm || w.bw <= 0 || w.bh <= 0 || w.bw > 16384 || w.bh > 16384 || !w.formatKnown) { w.dead = true; return; }
     const int stride = w.bw * 4;
     const size_t size = static_cast<size_t>(stride) * w.bh;
     const int fd = memfd_create("end4pC-overview", 0);
@@ -106,6 +138,7 @@ void ovAllocBuffer(OvWin& w) {
     w.pool = wl_shm_create_pool(w.app->shm, fd, size);
     close(fd);
     w.buf = wl_shm_pool_create_buffer(w.pool, 0, w.bw, w.bh, stride, w.fmt);
+    w.bufferFmt = w.fmt;
     w.surf = cairo_image_surface_create_for_data(static_cast<unsigned char*>(w.map), w.fmt == WL_SHM_FORMAT_ARGB8888 ? CAIRO_FORMAT_ARGB32 : CAIRO_FORMAT_RGB24, w.bw, w.bh, stride);
 }
 
@@ -116,18 +149,34 @@ void ovSesSize(void* d, ext_image_copy_capture_session_v1*, uint32_t w, uint32_t
 }
 void ovSesShm(void* d, ext_image_copy_capture_session_v1*, uint32_t f) {
     auto* x = static_cast<OvWin*>(d);
-    if (f == WL_SHM_FORMAT_ARGB8888 || (f == WL_SHM_FORMAT_XRGB8888 && !x->fmt)) x->fmt = f;
+    if (f == WL_SHM_FORMAT_ARGB8888 || (f == WL_SHM_FORMAT_XRGB8888 && !x->formatKnown)) {
+        x->fmt = f;
+        x->formatKnown = true;
+    }
 }
 void ovSesDevice(void*, ext_image_copy_capture_session_v1*, wl_array*) {}
 void ovSesDmabuf(void*, ext_image_copy_capture_session_v1*, uint32_t, wl_array*) {}
 void ovSesDone(void* d, ext_image_copy_capture_session_v1*) {
     auto* x = static_cast<OvWin*>(d);
+    const bool sameBuffer = x->surf && cairo_image_surface_get_width(x->surf) == x->bw &&
+                            cairo_image_surface_get_height(x->surf) == x->bh && x->bufferFmt == x->fmt;
+    if (sameBuffer) { x->realloc = false; return; }
+    if (x->buf) {
+        // Scrolling column edits can resize windows in place without an open, move, or focus event.
+        ovScheduleRefresh(*x->ov, std::chrono::milliseconds(55));
+        if (x->ws == x->ov->sel) ovBoostCaptures(*x->ov);
+    }
     if (x->inFlight) { x->realloc = true; return; }
     ovAllocBuffer(*x);
     x->sized = !x->dead;
+    if (x->dead) x->ov->dirty = true;
     x->next = std::chrono::steady_clock::now();
 }
-void ovSesStopped(void* d, ext_image_copy_capture_session_v1*) { static_cast<OvWin*>(d)->dead = true; }
+void ovSesStopped(void* d, ext_image_copy_capture_session_v1*) {
+    auto* window = static_cast<OvWin*>(d);
+    window->dead = true;
+    window->ov->dirty = true;
+}
 const ext_image_copy_capture_session_v1_listener kOvSession = {ovSesSize, ovSesShm, ovSesDevice, ovSesDmabuf, ovSesDone, ovSesStopped};
 
 void ovFrameEnd(OvWin& w) {
@@ -136,26 +185,40 @@ void ovFrameEnd(OvWin& w) {
     if (w.realloc) { w.realloc = false; ovAllocBuffer(w); w.sized = !w.dead; }
 }
 void ovFrameTransform(void*, ext_image_copy_capture_frame_v1*, uint32_t) {}
-void ovFrameDamage(void*, ext_image_copy_capture_frame_v1*, int32_t, int32_t, int32_t, int32_t) {}
+void ovFrameDamage(void* d, ext_image_copy_capture_frame_v1*, int32_t, int32_t, int32_t width, int32_t height) {
+    if (width > 0 && height > 0) static_cast<OvWin*>(d)->frameDamaged = true;
+}
 void ovFrameTime(void*, ext_image_copy_capture_frame_v1*, uint32_t, uint32_t, uint32_t) {}
 void ovFrameReady(void* d, ext_image_copy_capture_frame_v1*) {
     auto* x = static_cast<OvWin*>(d);
-    const bool keep = !x->realloc;
+    const bool resizing = x->realloc;
+    if (!x->hasFrame || x->frameDamaged || resizing) {
+        cairo_surface_mark_dirty(x->surf);
+        x->ov->dirty = true;
+    }
+    // The compositor just supplied a valid frame in the old buffer, even when the next one needs a new size.
+    x->hasFrame = true;
     ovFrameEnd(*x);
-    if (keep) x->hasFrame = true;
     x->frames++;
     x->fails = 0;
-    x->next = std::chrono::steady_clock::now() + std::chrono::milliseconds(x->ws == x->ov->sel ? kOvLiveMs : kOvBackMs);
-    x->ov->dirty = true;
+    const auto now = std::chrono::steady_clock::now();
+    const int interval = x->ws != x->ov->sel ? kOvBackMs : now < x->ov->captureBoostUntil ? kOvMotionFrameMs : kOvLiveMs;
+    x->next = resizing && x->ws == x->ov->sel ? now : now + std::chrono::milliseconds(interval);
 }
 void ovFrameFailed(void* d, ext_image_copy_capture_frame_v1*, uint32_t reason) {
     auto* x = static_cast<OvWin*>(d);
     x->lastReason = static_cast<int>(reason);
     ovFrameEnd(*x);
+    x->hasFrame = false;
     // (the window changed its size: the session sends the new constraints, and the frame is asked again)
     const bool resized = reason == EXT_IMAGE_COPY_CAPTURE_FRAME_V1_FAILURE_REASON_BUFFER_CONSTRAINTS;
-    if (!resized && ++x->fails >= 6) x->dead = true;
-    x->next = std::chrono::steady_clock::now() + std::chrono::milliseconds(resized ? 120 : 500);
+    if (!resized && ++x->fails >= 6) {
+        x->dead = true;
+        x->ov->dirty = true;
+    }
+    const bool activeResize = resized && x->ws == x->ov->sel;
+    if (activeResize) ovBoostCaptures(*x->ov);
+    x->next = std::chrono::steady_clock::now() + std::chrono::milliseconds(activeResize ? kOvMotionFrameMs : resized ? 120 : 500);
 }
 const ext_image_copy_capture_frame_v1_listener kOvFrame = {ovFrameTransform, ovFrameDamage, ovFrameTime, ovFrameReady, ovFrameFailed};
 
@@ -164,7 +227,9 @@ void ovRequestFrame(OvWin& w) {
     w.frame = ext_image_copy_capture_session_v1_create_frame(w.ses);
     ext_image_copy_capture_frame_v1_add_listener(w.frame, &kOvFrame, &w);
     ext_image_copy_capture_frame_v1_attach_buffer(w.frame, w.buf);
-    ext_image_copy_capture_frame_v1_damage_buffer(w.frame, 0, 0, w.bw, w.bh);
+    // On reuse the same buffer already contains the last successful capture.
+    if (!w.hasFrame) ext_image_copy_capture_frame_v1_damage_buffer(w.frame, 0, 0, w.bw, w.bh);
+    w.frameDamaged = false;
     ext_image_copy_capture_frame_v1_capture(w.frame);
     w.inFlight = true;
 }
@@ -185,7 +250,26 @@ void ovCaptureStop(OvWin& w) {
     if (w.frame) ext_image_copy_capture_frame_v1_destroy(w.frame);
     if (w.ses) ext_image_copy_capture_session_v1_destroy(w.ses);
     w.frame = nullptr; w.ses = nullptr;
+    w.inFlight = w.sized = w.realloc = w.formatKnown = false;
     ovFreeBuffer(w);
+}
+
+void ovUpdateCaptures(App& app) {
+    auto& overview = app.ov;
+    int sessions = 0;
+    for (auto& window : overview.wins) {
+        if (window->ses && (!app.cfg.overviewLive || window->dead || !ovWindowVisible(app, *window)))
+            ovCaptureStop(*window);
+        sessions += window->ses != nullptr;
+    }
+    if (!app.cfg.overviewLive) return;
+    for (auto& window : overview.wins) {
+        if (sessions >= kOvMaxCaptures) break;
+        if (!window->ses && !window->dead && ovWindowVisible(app, *window)) {
+            ovCaptureStart(app, *window);
+            sessions += window->ses != nullptr;
+        }
+    }
 }
 
 // ---- state ----
@@ -243,6 +327,8 @@ void ovRestoreGaps(App& app) {
     ovEscapeKey(false);
     O.gapsSet = false;
     O.gapsPending = false;
+    O.layoutSettlesAt = {};
+    O.resZone = 0;
     unlink(ovGapsFile().c_str());
 }
 void ovRecoverGaps() {
@@ -346,12 +432,13 @@ void ovToOriginal(const OverviewState& O, OvWin& w) {
 void ovRefresh(App& app) {
     OverviewState& O = app.ov;
     if (!O.surface || O.carrying) return;
+    const bool settling = std::chrono::steady_clock::now() < O.layoutSettlesAt;
     const std::string tsv = captureArgv({"bash", "-c",
         ovClientsJq(std::to_string(O.monId), std::to_string(O.monX), std::to_string(O.monY), std::to_string(O.monW), std::to_string(O.monH))});
     std::vector<std::unique_ptr<OvWin>> now;
     std::istringstream in(tsv);
     for (std::string line; std::getline(in, line);)
-        if (auto w = ovParseClient(line, O.monX, O.monY)) { ovToOriginal(O, *w); now.push_back(std::move(w)); }
+        if (auto w = ovParseClient(line, O.monX, O.monY)) now.push_back(std::move(w));
     if (now.empty() && !O.wins.empty()) return;  // (the question failed: keep what is shown)
     bool changed = false;
     for (auto it = O.wins.begin(); it != O.wins.end();) {  // closed
@@ -365,24 +452,36 @@ void ovRefresh(App& app) {
     for (auto& n : now) {
         const auto it = std::find_if(O.wins.begin(), O.wins.end(), [&](const auto& w) { return w->address == n->address; });
         if (it == O.wins.end()) {  // opened
+            ovToOriginal(O, *n);
             n->ov = &O;
             n->app = &app;
             O.wins.push_back(std::move(n));
-            if (app.cfg.overviewLive && static_cast<int>(O.wins.size()) <= kOvMaxCaptures) ovCaptureStart(app, *O.wins.back());
             changed = true;
             continue;
         }
         OvWin& w = **it;
+        const auto sameRect = [&](double tolerance) {
+            return std::abs(w.x - n->x) <= tolerance && std::abs(w.y - n->y) <= tolerance &&
+                   std::abs(w.w - n->w) <= tolerance && std::abs(w.h - n->h) <= tolerance;
+        };
+        // Preserve the pre-Overview geometry during retiling, and for workspaces still using their old layout.
+        const bool sameWindowLayout = w.ws == n->ws && w.fixed == n->fixed;
+        const bool keepOriginal = O.resZone > 0 && sameWindowLayout && !n->fixed && (settling || sameRect(1));
+        if (!keepOriginal) ovToOriginal(O, *n);
+        // The compositor rounds sizes and leaves inter-window gaps unscaled.
+        if (keepOriginal || (O.resZone > 0 && sameWindowLayout && !n->fixed && sameRect(6))) {
+            n->x = w.x; n->y = w.y; n->w = w.w; n->h = w.h;
+        }
         if (w.ws != n->ws || std::abs(w.x - n->x) > 0.5 || std::abs(w.y - n->y) > 0.5 || std::abs(w.w - n->w) > 0.5 || std::abs(w.h - n->h) > 0.5) changed = true;
-        w.ws = n->ws; w.x = n->x; w.y = n->y; w.w = n->w; w.h = n->h; w.cls = n->cls; w.title = n->title;
+        w.ws = n->ws; w.fixed = n->fixed; w.x = n->x; w.y = n->y; w.w = n->w; w.h = n->h; w.cls = n->cls; w.title = n->title;
     }
     if (changed) O.dirty = true;
 }
-void ovSoon(App& app) {
+void ovSoon(App& app, bool layoutChanged = false) {
     OverviewState& O = app.ov;
     if (!O.surface) return;
-    O.reloadAt = std::chrono::steady_clock::now() + std::chrono::milliseconds(180);
-    O.reloadAgain = true;
+    ovScheduleRefresh(O, std::chrono::milliseconds(layoutChanged ? 55 : 180));
+    if (layoutChanged) ovBoostCaptures(O);
 }
 
 void ovSlotRelease(void* d, wl_buffer*) { static_cast<OverviewState::Slot*>(d)->busy = false; }
@@ -457,6 +556,19 @@ void ovScaledPaint(cairo_t* cr, cairo_surface_t* img, const Rect& r, double radi
     cairo_restore(cr);
 }
 
+bool ovShowAppIcon(const App& app, const OvWin& window) {
+    // An active capture gets a plain tile until its first frame arrives.
+    return !app.cfg.overviewLive || window.dead || !window.ses;
+}
+
+void ovDrawAppIcon(App& app, cairo_t* cr, const OvWin& window, double cx, double cy, double size) {
+    const AppEntry* entry = dockEntryFor(app, window.cls);
+    cairo_surface_t* icon = entry && !entry->icon.empty() ? launcherAppIcon(app, entry->icon) : nullptr;
+    if (!icon) icon = launcherAppIcon(app, lowerCopy(window.cls));
+    if (icon) drawWsAppIcon(cr, icon, cx, cy, size);
+    else drawIcon(cr, "window-frame", cx - size / 2, cy - size / 2, size, app.color("on_surface_variant"));
+}
+
 void ovDrawThumb(App& app, cairo_t* cr, PangoLayout* L, int id, const Rect& t, bool selected, bool hot) {
     const OverviewState& O = app.ov;
     roundedRect(cr, t.x, t.y, t.w, t.h, 12);
@@ -475,10 +587,10 @@ void ovDrawThumb(App& app, cairo_t* cr, PangoLayout* L, int id, const Rect& t, b
             roundedRect(cr, r.x, r.y, r.w, r.h, 3);
             setSource(cr, app.color("surface_container_highest"), 0.95);
             cairo_fill(cr);
-            if (cairo_surface_t* icon = launcherAppIcon(app, lowerCopy(wp->cls)); icon && r.w > 22 && r.h > 22) {
-                const double box = std::min(22.0, std::min(r.w, r.h) - 6);
-                const double cx = app.cfg.overviewIcon == "left" ? r.x + 4 + box / 2 : app.cfg.overviewIcon == "right" ? r.x + r.w - 4 - box / 2 : r.x + r.w / 2;
-                drawWsAppIcon(cr, icon, cx, r.y + r.h / 2, box);
+            const double box = std::min(22.0, std::min(r.w, r.h) - 6);
+            if (box >= 8 && ovShowAppIcon(app, *wp)) {
+                const double cx = app.cfg.overviewIcon == "left" ? r.x + 3 + box / 2 : app.cfg.overviewIcon == "right" ? r.x + r.w - 3 - box / 2 : r.x + r.w / 2;
+                ovDrawAppIcon(app, cr, *wp, cx, r.y + r.h / 2, box);
             }
         }
         if (O.carrying && static_cast<int>(k) == O.pressWin) { cairo_pop_group_to_source(cr); cairo_paint_with_alpha(cr, 0.3); }  // (the one being carried stays faint)
@@ -549,17 +661,21 @@ void drawOverview(App& app) {
         cairo_translate(cr, O.edge == 2 ? -off : O.edge == 3 ? off : 0, O.edge == 0 ? -off : O.edge == 1 ? off : 0);
     }
 
-    // the band: flat, dark and translucent (the compositor blurs what is behind it)
-    cairo_rectangle(cr, 0, 0, W, H);
-    setSource(cr, Color{0.04, 0.04, 0.05}, 0.5);  // (translucent: the compositor blurs what is behind it)
-    cairo_fill(cr);
+    if (app.cfg.overviewBackground) {
+        cairo_rectangle(cr, 0, 0, W, H);
+        setSource(cr, Color{0.04, 0.04, 0.05}, 0.5);
+        cairo_fill(cr);
+    }
 
     const std::vector<int> ids = ovIds(app);
     cairo_save(cr);
     if (ovVertical(app)) cairo_rectangle(cr, 0, kOvPad - 6, W, ovViewLen(app) + 12);
     else cairo_rectangle(cr, kOvPad - 6, 0, ovViewLen(app) + 12, H);
     cairo_clip(cr);
-    for (size_t i = 0; i < ids.size(); i++) ovDrawThumb(app, cr, L, ids[i], ovThumbRect(app, i), ids[i] == O.sel, ids[i] == O.hoverWs);
+    for (size_t i = 0; i < ids.size(); i++) {
+        const Rect rect = ovThumbRect(app, i);
+        if (ovThumbVisible(app, rect)) ovDrawThumb(app, cr, L, ids[i], rect, ids[i] == O.sel, ids[i] == O.hoverWs);
+    }
     cairo_restore(cr);
     {
         const Rect p = ovPlusRect(app);
@@ -580,7 +696,8 @@ void drawOverview(App& app) {
             roundedRect(cr, r.x, r.y, r.w, r.h, 8);
             setSource(cr, app.color("surface_container_highest"), 0.95);
             cairo_fill(cr);
-            if (cairo_surface_t* icon = launcherAppIcon(app, lowerCopy(w.cls))) drawWsAppIcon(cr, icon, r.x + r.w / 2, r.y + r.h / 2, 36);
+            if (ovShowAppIcon(app, w))
+                ovDrawAppIcon(app, cr, w, r.x + r.w / 2, r.y + r.h / 2, std::min({36.0, r.w, r.h}));
         }
         roundedRect(cr, r.x, r.y, r.w, r.h, 8);
         setSource(cr, app.color("primary"), 0.9);
@@ -628,6 +745,7 @@ void onOvConfigure(void* d, zwlr_layer_surface_v1* layer, uint32_t serial, uint3
     O.height = static_cast<int>(h);
     O.configured = true;
     ovEnsureVisible(*app);
+    ovUpdateCaptures(*app);
     drawOverview(*app);
 }
 void onOvClosed(void* d, zwlr_layer_surface_v1*) { destroyOverview(*static_cast<App*>(d)); }
@@ -647,6 +765,8 @@ void ovApplyGaps(App& app) {
     O.resZone = extra;
     O.gapsSet = true;
     if (extra <= 0) return;
+    O.layoutSettlesAt = std::chrono::steady_clock::now() + std::chrono::milliseconds(550);
+    ovBoostCaptures(O);
     O.resSurface = wl_compositor_create_surface(app.compositor);
     wl_region* none = wl_compositor_create_region(app.compositor);
     wl_surface_set_input_region(O.resSurface, none);
@@ -676,6 +796,7 @@ void openOverview(App& app, const std::string& output) {
     if (!bar) bar = mainBar(app);  // (no bar on that screen: the one of the main bar)
     O.monName = bar ? bar->connector : "";
     ovLoad(app);
+    ensureApps(app);
     for (auto it = app.ovCache.begin(); it != app.ovCache.end();) {  // (pictures of windows that are gone go)
         const bool there = std::any_of(O.wins.begin(), O.wins.end(), [&](const auto& w) { return w->address == it->first; });
         if (there) { ++it; continue; }
@@ -688,8 +809,7 @@ void openOverview(App& app, const std::string& output) {
     O.hoverWs = 0;
     O.hoverPlus = false;
     O.thick = std::ceil(ovStripThickness(app));
-    if (app.cfg.overviewLive)
-        for (size_t i = 0; i < O.wins.size() && static_cast<int>(i) < kOvMaxCaptures; i++) ovCaptureStart(app, *O.wins[i]);
+
     O.pressedCorner = -1;
     O.openT0 = std::chrono::steady_clock::now();
     O.closing = false;
@@ -707,9 +827,9 @@ void openOverview(App& app, const std::string& output) {
     wl_surface_commit(O.surface);
     // the windows make room for the strip, but only once their first frames are in (see ovApplyGaps)
     ovEscapeKey(true);
-    O.gapsPending = true;
+    O.gapsPending = app.cfg.overviewPlacement == "retile";
     O.gapsAt = O.openT0 + std::chrono::milliseconds(150);
-    if (!app.cfg.overviewLive || O.wins.empty()) ovApplyGaps(app);
+    if (O.gapsPending && (!app.cfg.overviewLive || O.wins.empty())) ovApplyGaps(app);
     O.nextRefresh = O.openT0 + std::chrono::seconds(2);
     O.switchedAt = std::chrono::steady_clock::now();
     if (app.launcher.open()) launcherApplyMargin(app);  // (a launcher that was already open moves down)
@@ -723,6 +843,7 @@ void ovGoTo(App& app, int id) {
     const int top = static_cast<int>(ovIds(app).size());
     id = std::clamp(id, 1, top);
     O.sel = id;
+    ovBoostCaptures(O);
     O.switchedAt = std::chrono::steady_clock::now();
     focusWorkspace(id);
     ovEnsureVisible(app);
@@ -789,6 +910,7 @@ void ovWorkspaceChanged(App& app) {
     OverviewState& O = app.ov;
     if (!O.surface || app.workspace == O.sel) return;
     O.sel = app.workspace;
+    ovBoostCaptures(O);
     ovEnsureVisible(app);
     O.dirty = true;
 }
@@ -849,7 +971,7 @@ void ovPointerEntered(App& app) { ovDrop(app); }
 void ovTick(App& app, std::chrono::steady_clock::time_point now) {
     OverviewState& O = app.ov;
     if (!O.surface) return;
-    if (O.gapsPending && !O.closing) {
+    if (O.gapsPending && O.configured && !O.closing) {
         const bool framed = std::all_of(O.wins.begin(), O.wins.end(), [](const auto& w) { return w->dead || !w->ses || w->hasFrame; });
         if (framed || now >= O.gapsAt) ovApplyGaps(app);
     }
@@ -858,14 +980,24 @@ void ovTick(App& app, std::chrono::steady_clock::time_point now) {
     if (sliding) O.dirty = true;
     if (O.reloadAt != std::chrono::steady_clock::time_point{} && now >= O.reloadAt) {
         ovRefresh(app);
-        if (O.reloadAgain) { O.reloadAgain = false; O.reloadAt = now + std::chrono::milliseconds(450); } else O.reloadAt = {};
+        if (O.reloadAgain || now < O.layoutSettlesAt) {
+            O.reloadAgain = false;
+            O.reloadAt = std::max(now + std::chrono::milliseconds(180), O.layoutSettlesAt);
+        } else O.reloadAt = {};
     } else if (now >= O.nextRefresh) { O.nextRefresh = now + std::chrono::seconds(2); ovRefresh(app); }
     if (!app.onOv && now >= O.nextPoll) { ovPollDrag(app); O.nextPoll = now + std::chrono::milliseconds(50); }
-    if (app.cfg.overviewLive)
+    if (O.configured && !O.closing) ovUpdateCaptures(app);
+    if (app.cfg.overviewLive && !O.closing)
         for (auto& w : O.wins)
             if (!w->dead && w->sized && !w->inFlight && now >= w->next) ovRequestFrame(*w);
-    if (O.dirty && O.configured && now >= O.nextDraw) { drawOverview(app); O.nextDraw = now + std::chrono::milliseconds(sliding ? 12 : kOvDrawMs); }
+    const bool fast = app.cfg.overviewLive && now < O.captureBoostUntil;
+    if (O.dirty && O.configured && now >= O.nextDraw) {
+        drawOverview(app);
+        O.nextDraw = now + std::chrono::milliseconds(sliding ? 12 : fast ? kOvMotionFrameMs : kOvDrawMs);
+    }
 }
 std::chrono::steady_clock::time_point ovWake(const App& app) {
-    return app.ov.surface ? std::chrono::steady_clock::now() + std::chrono::milliseconds(16) : std::chrono::steady_clock::time_point::max();
+    if (!app.ov.surface) return std::chrono::steady_clock::time_point::max();
+    const auto now = std::chrono::steady_clock::now();
+    return now + std::chrono::milliseconds(app.cfg.overviewLive && now < app.ov.captureBoostUntil ? 8 : 16);
 }

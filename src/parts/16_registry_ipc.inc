@@ -551,7 +551,7 @@ void handleClient(App& app, int listenFd) {
     else if (cmd.rfind("qr ", 0) == 0) { openQrCard(app, cmd.substr(3)); reply = app.qr.surface ? "open" : "failed"; }
     else if (cmd == "overview status") {
         reply = "hoverPlus=" + std::string(app.ov.hoverPlus ? "y" : "n") + " hoverWs=" + std::to_string(app.ov.hoverWs) + " seen=" + std::to_string(app.ov.dragSeen) + " armed=" + (app.ov.dragArmed ? "y" : "n") + " onOv=" + (app.onOv ? "y" : "n") + " win=" + app.ov.dragWin + " drag=" + std::to_string(static_cast<int>(app.ov.dragX)) + "," + std::to_string(static_cast<int>(app.ov.dragY)) + " ptr=" + std::to_string(static_cast<int>(app.pointerX)) + "," + std::to_string(static_cast<int>(app.pointerY)) + "\n" + "handles=" + std::to_string(app.ftHandles.size()) + " src=" + (app.ftSrcMgr ? "y" : "n") + " cap=" + (app.copyCapMgr ? "y" : "n") + "\n";
-        for (const auto& w : app.ov.wins) reply += "win id=" + w->handleId + " ses=" + (w->ses ? "y" : "n") + " sized=" + (w->sized ? "y" : "n") + " dead=" + (w->dead ? "y" : "n") + " frame=" + (w->hasFrame ? "y" : "n") + " fails=" + std::to_string(w->fails) + " reason=" + std::to_string(w->lastReason) + " buf=" + std::to_string(w->bw) + "x" + std::to_string(w->bh) + " fmt=" + std::to_string(w->fmt) + "\n";
+        for (const auto& w : app.ov.wins) reply += "win id=" + w->handleId + " ses=" + (w->ses ? "y" : "n") + " sized=" + (w->sized ? "y" : "n") + " dead=" + (w->dead ? "y" : "n") + " frame=" + (w->hasFrame ? "y" : "n") + " fails=" + std::to_string(w->fails) + " reason=" + std::to_string(w->lastReason) + " buf=" + std::to_string(w->bw) + "x" + std::to_string(w->bh) + " fmt=" + std::to_string(w->fmt) + " rect=" + std::to_string(static_cast<int>(std::lround(w->x))) + "," + std::to_string(static_cast<int>(std::lround(w->y))) + "," + std::to_string(static_cast<int>(std::lround(w->w))) + "," + std::to_string(static_cast<int>(std::lround(w->h))) + "\n";
         for (const FtHandle& f : app.ftHandles) reply += "  handle " + f.id + "\n";
     }
     else if (cmd == "popuptab next" || cmd == "popuptab prev") { popupTabStep(app, cmd == "popuptab next" ? 1 : -1); reply = "ok"; }
@@ -758,7 +758,7 @@ bool readWmEvents(App& app, int fd, std::string& pending, std::string& hyprActiv
     if (ev.workspace > 0 || ev.monitors || ev.occupied)
         changed = refreshMonitorWorkspaces(app) || changed;
     if (app.ov.surface && changed) ovWorkspaceChanged(app);
-    if (app.ov.surface && (ev.occupied || ev.window || ev.title)) ovSoon(app);
+    if (app.ov.surface && (ev.occupied || ev.window || ev.title)) ovSoon(app, ev.occupied || ev.window);
     if (ev.covered && app.dv.surface) deskVizCheckCovered(app);
     if (ev.covered) videoPauseSync(app, true);
     if (ev.reread) {
