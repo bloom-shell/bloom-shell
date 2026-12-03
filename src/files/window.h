@@ -931,13 +931,49 @@ size_t nextChar(const std::string& s, size_t i) {
     do i++; while (i < s.size() && (static_cast<unsigned char>(s[i]) & 0xC0) == 0x80);
     return i;
 }
+bool modActive(const char* name);
+// The field a click or a drag selects in: the text, the caret, the anchor and the x where the text starts on screen.
+struct FieldRef { std::string* text; size_t* caret; size_t* anchor; double x0; };
+FieldRef fieldRef(int which) {
+    if (which == 3) { Pane& p = pane(); return {&p.address.s, &p.address.cur, &p.addressAnchor, p.addressTextX - p.addressScroll}; }
+    Field& f = which == 1 ? pane().search : g.dialogField;
+    return {&f.s, &f.cur, &f.anchor, f.textX};
+}
+size_t fieldIndexAtPointer(const FieldRef& r) {
+    PangoLayout* layout = addressLayout(g_measure, *r.text);
+    const size_t at = textsel::indexAtX(layout, *r.text, g.px - r.x0);
+    g_object_unref(layout);
+    return at;
+}
+// A press inside a one-line field: the caret, a word (double click) or everything (triple); shift extends. Dragging goes on from here.
+void clickField(int which) {
+    const FieldRef r = fieldRef(which);
+    if (*r.anchor > r.text->size()) *r.anchor = *r.caret;
+    textsel::Field field(*r.text, *r.caret, *r.anchor);
+    const int n = g.fieldClicks.press(std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now().time_since_epoch()).count(), g.px, g.py);
+    textsel::applyClick(field, fieldIndexAtPointer(r), n, modActive(XKB_MOD_NAME_SHIFT));
+    g.fieldDrag = textsel::beginDrag(field, n);
+    g.fieldDragging = which;
+    g.caretOn = true;
+    g.caretReset = Clock::now();
+    g.dirty = true;
+}
+void dragField() {
+    if (!g.fieldDragging) return;
+    const FieldRef r = fieldRef(g.fieldDragging);
+    textsel::Field field(*r.text, *r.caret, *r.anchor);
+    textsel::drag(field, fieldIndexAtPointer(r), g.fieldDrag);
+    g.caretOn = true;
+    g.caretReset = Clock::now();
+    g.dirty = true;
+}
 bool modActive(const char* name) { return g.xkbState && xkb_state_mod_name_is_active(g.xkbState, name, XKB_STATE_MODS_EFFECTIVE) > 0; }
 
-bool addressKey(uint32_t key, xkb_keysym_t sym, bool ctrl, bool shift) {
-    if (sym == XKB_KEY_Escape) { g.focus = 0; g.dirty = true; return false; }
-    if (sym == XKB_KEY_Return || sym == XKB_KEY_KP_Enter) { submitAddress(); return false; }
-    auto& p = pane();
-    textsel::Field field(p.address.s, p.address.cur, p.addressAnchor);
+// The editing keys every one-line field shares (shift + arrows select, Ctrl+A/C/X/V, typing replaces the selection).
+// True when the key can repeat.
+bool editText(std::string& text, size_t& caret, size_t& anchor, uint32_t key, xkb_keysym_t sym, bool ctrl, bool shift, size_t maxLen) {
+    if (anchor > text.size()) anchor = caret;
+    textsel::Field field(text, caret, anchor);
     textsel::Key action = textsel::Key::None;
     switch (xkb_keysym_to_lower(sym)) {
         case XKB_KEY_Left: case XKB_KEY_KP_Left: action = textsel::Key::Left; break;
@@ -959,7 +995,7 @@ bool addressKey(uint32_t key, xkb_keysym_t sym, bool ctrl, bool shift) {
         if (result.wantCopy) copyText({result.copyText});
         if (result.wantPaste) {
             std::string clip;
-            if (clipboard::paste(clip) && clip.size() < PATH_MAX &&
+            if (clipboard::paste(clip) && clip.size() < maxLen &&
                 g_utf8_validate(clip.data(), clip.size(), nullptr) && clip.find_first_of("\r\n") == std::string::npos)
                 field.insert(clip);
         }
@@ -968,15 +1004,23 @@ bool addressKey(uint32_t key, xkb_keysym_t sym, bool ctrl, bool shift) {
     if (ctrl) return false;
     char buf[16];
     const int count = xkb_state_key_get_utf8(g.xkbState, key + 8, buf, sizeof buf);
-    if (count > 0 && count < static_cast<int>(sizeof buf) && static_cast<unsigned char>(buf[0]) >= 32 && buf[0] != 127) {
+    if (count > 0 && count < static_cast<int>(sizeof buf) && static_cast<unsigned char>(buf[0]) >= 32 && buf[0] != 127 &&
+        text.size() < maxLen) {
         field.insert(std::string(buf, count));
         return true;
     }
     return false;
 }
 
+bool addressKey(uint32_t key, xkb_keysym_t sym, bool ctrl, bool shift) {
+    if (sym == XKB_KEY_Escape) { g.focus = 0; g.dirty = true; return false; }
+    if (sym == XKB_KEY_Return || sym == XKB_KEY_KP_Enter) { submitAddress(); return false; }
+    auto& p = pane();
+    return editText(p.address.s, p.address.cur, p.addressAnchor, key, sym, ctrl, shift, PATH_MAX);
+}
+
 // A key while a text field has the keyboard. True when it can repeat.
-bool fieldKey(uint32_t key, xkb_keysym_t sym, bool ctrl) {
+bool fieldKey(uint32_t key, xkb_keysym_t sym, bool ctrl, bool shift) {
     Field& f = g.focus == 1 ? pane().search : g.dialogField;
     f.cur = std::min(f.cur, f.s.size());
     g.caretReset = Clock::now();
@@ -992,27 +1036,12 @@ bool fieldKey(uint32_t key, xkb_keysym_t sym, bool ctrl) {
             if (g.dialog != Dlg::None) commitDialog();
             else { g.focus = 0; if (pane().view.size() == 1) openEntry(0); }
             return false;
-        case XKB_KEY_Left: f.cur = prevChar(f.s, f.cur); return true;
-        case XKB_KEY_Right: f.cur = nextChar(f.s, f.cur); return true;
-        case XKB_KEY_Home: f.cur = 0; return false;
-        case XKB_KEY_End: f.cur = f.s.size(); return false;
-        case XKB_KEY_BackSpace:
-            if (f.cur > 0) { const size_t p = prevChar(f.s, f.cur); f.s.erase(p, f.cur - p); f.cur = p; if (isSearch) pane().viewDirty = true; }
-            return true;
-        case XKB_KEY_Delete:
-            if (f.cur < f.s.size()) { f.s.erase(f.cur, nextChar(f.s, f.cur) - f.cur); if (isSearch) pane().viewDirty = true; }
-            return true;
         case XKB_KEY_Down: if (isSearch && !pane().view.empty()) { g.focus = 0; selectOnly(0); scrollToCursor(); } return false;
         default: break;
     }
-    if (ctrl) return false;
-    char buf[16];
-    const int n = xkb_state_key_get_utf8(g.xkbState, key + 8, buf, sizeof buf);
-    if (n <= 0 || static_cast<unsigned char>(buf[0]) < 0x20 || buf[0] == 0x7f || f.s.size() > 240) return false;
-    f.s.insert(f.cur, buf, static_cast<size_t>(n));
-    f.cur += static_cast<size_t>(n);
+    const bool repeat = editText(f.s, f.cur, f.anchor, key, sym, ctrl, shift, 240);
     if (isSearch) pane().viewDirty = true;
-    return true;
+    return repeat;
 }
 
 void moveCursor(int delta, bool extend) {
@@ -1068,7 +1097,7 @@ bool handleKey(uint32_t key) {
         return false;
     }
     if (g.focus == 3) return addressKey(key, sym, ctrl, shift);
-    if (g.focus != 0) return fieldKey(key, sym, ctrl);
+    if (g.focus != 0) return fieldKey(key, sym, ctrl, shift);
     if (ctrl) {
         switch (sym) {
             case XKB_KEY_a: case XKB_KEY_A: selectAll(); return false;
@@ -1076,7 +1105,7 @@ bool handleKey(uint32_t key) {
             case XKB_KEY_x: case XKB_KEY_X: copySelection(true); return false;
             case XKB_KEY_v: case XKB_KEY_V: pasteHere(); return false;
             case XKB_KEY_h: case XKB_KEY_H: toggleHidden(); return false;
-            case XKB_KEY_f: case XKB_KEY_F: g.focus = 1; pane().search.cur = pane().search.s.size(); g.caretReset = Clock::now(); g.dirty = true; return false;
+            case XKB_KEY_f: case XKB_KEY_F: g.focus = 1; pane().search.cur = pane().search.s.size(); pane().search.anchor = std::string::npos; g.caretReset = Clock::now(); g.dirty = true; return false;
             case XKB_KEY_r: case XKB_KEY_R: reload(true); return false;
             case XKB_KEY_1: setView(ViewMode::Icons); return false;
             case XKB_KEY_2: setView(ViewMode::Details); return false;
@@ -1119,8 +1148,8 @@ bool handleKey(uint32_t key) {
     const int n = xkb_state_key_get_utf8(g.xkbState, key + 8, buf, sizeof buf);
     if (n > 0 && static_cast<unsigned char>(buf[0]) > 0x20 && buf[0] != 0x7f) {
         g.focus = 1;
-        pane().search.cur = pane().search.s.size();
-        return fieldKey(key, sym, false);
+        pane().search.cur = pane().search.s.size(); pane().search.anchor = std::string::npos;
+        return fieldKey(key, sym, false, shift);
     }
     return false;
 }
@@ -1205,11 +1234,13 @@ void onMotion() {
         if (g.placeDrag) { updateDrop(); g.dirty = true; }
         else if (std::abs(g.py - g.pressY) > 8 || std::abs(g.px - g.pressX) > 8) g.pressedPlace = -2;
     }
+    if (g.fieldDragging) { dragField(); return; }
     if (pane().dragScroll) { dragScrollTo(); return; }
     if (pane().lasso) { updateLasso(); return; }
     setHover();
 }
 void onRelease() {
+    g.fieldDragging = 0;
     if (g.collapseOn >= 0 && g.dragPending && g.hoverId == Item) selectOnly(g.collapseOn);
     g.dragPending = false;
     g.collapseOn = -1;
@@ -1257,7 +1288,7 @@ void onClick(uint32_t button) {
     if (g.dialog != Dlg::None) {
         if (g.hoverId == DialogOk) commitDialog();
         else if (g.hoverId == DialogCancel || (g.hoverId == Scrim && g.hoverArg == 0)) closeDialog();
-        else if (g.hoverId == DialogField) { g.focus = 2; g.dialogField.cur = g.dialogField.s.size(); g.dirty = true; }
+        else if (g.hoverId == DialogField) { g.focus = 2; clickField(2); }
         return;
     }
     if (g.previewOpen) {
@@ -1301,24 +1332,13 @@ void onClick(uint32_t button) {
         case BtnHidden: toggleHidden(); break;
         case BtnCopyPath: copyText({pane().cwd}); break;
         case AddressBar: openAddress(false); break;
-        case AddressField: {
-            Pane& p = pane();
-            textsel::Field field(p.address.s, p.address.cur, p.addressAnchor);
-            PangoLayout* layout = addressLayout(g_measure, p.address.s);
-            field.setCaret(textsel::indexAtX(layout, p.address.s, g.px - p.addressTextX + p.addressScroll),
-                         modActive(XKB_MOD_NAME_SHIFT));
-            g_object_unref(layout);
-            g.caretOn = true;
-            g.caretReset = Clock::now();
-            g.dirty = true;
-            break;
-        }
+        case AddressField: clickField(3); break;
         case BtnGo: submitAddress(); break;
         case BtnSort:
             if (g.hoverArg >= 10) setSort(static_cast<Sort>(g.hoverArg - 10));
             else openViewMenu(true);
             break;
-        case SearchField: g.focus = 1; pane().search.cur = pane().search.s.size(); g.dirty = true; break;
+        case SearchField: g.focus = 1; clickField(1); break;
         case SearchClear: pane().search = {}; pane().viewDirty = true; g.dirty = true; break;
         case Crumb: {
             const auto& paths = pane().crumbPaths;

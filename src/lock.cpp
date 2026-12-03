@@ -758,8 +758,10 @@ void startFeed(VideoFeed& f, int w, int h) {
         prctl(PR_SET_PDEATHSIG, SIGKILL);  // (the player never outlives the lock screen)
         dup2(p[1], STDOUT_FILENO);
         const int nul = open("/dev/null", O_RDWR);
-        dup2(nul, STDIN_FILENO);
-        dup2(nul, STDERR_FILENO);
+        if (nul >= 0) {
+            dup2(nul, STDIN_FILENO);
+            dup2(nul, STDERR_FILENO);
+        }
         char vf[160];
         std::snprintf(vf, sizeof vf, "fps=%d,scale=%d:%d:force_original_aspect_ratio=increase,crop=%d:%d", kLockVideoFps, w, h, w, h);
         execlp("ffmpeg", "ffmpeg", "-nostdin", "-loglevel", "quiet", "-re", "-stream_loop", "-1", "-i", g_videoPath.c_str(), "-an", "-vf", vf,
@@ -1561,8 +1563,10 @@ void tellShell() {
     if (first == 0) {  // (twice: nobody has to wait for the shell's answer)
         if (fork() == 0) {
             const int nul = open("/dev/null", O_RDWR);
-            dup2(nul, STDOUT_FILENO);
-            dup2(nul, STDERR_FILENO);
+            if (nul >= 0) {
+                dup2(nul, STDOUT_FILENO);
+                dup2(nul, STDERR_FILENO);
+            }
             execl(shell.c_str(), shell.c_str(), "videosync", nullptr);
         }
         _exit(0);

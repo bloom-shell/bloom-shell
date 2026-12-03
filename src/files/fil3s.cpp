@@ -63,6 +63,8 @@ using Clock = std::chrono::steady_clock;
 struct Field {
     std::string s;
     size_t cur = 0;
+    size_t anchor = std::string::npos;  // the other end of the selection (npos or equal to cur: nothing selected)
+    double textX = 0;                   // where the text starts on screen (set when drawn; a click uses it)
 };
 
 constexpr int kDefaultW = 1180, kDefaultH = 720, kMinW = 760, kMinH = 480;
@@ -196,6 +198,9 @@ struct App {
     bool clipCut = false;
 
     // The preview that Space opens (src/files/preview.h).
+    textsel::Clicks fieldClicks;   // the clicks on a one-line field (double: a word, triple: all)
+    textsel::Drag fieldDrag;
+    int fieldDragging = 0;         // which field the pointer is selecting in: 0 none, 1 search, 2 dialog, 3 address
     bool previewOpen = false, previewLoading = false, previewFailed = false;
     int previewKind = 0;  // 1 picture, 2 video, 3 text, 4 PDF
     int previewIndex = -1;

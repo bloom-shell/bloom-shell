@@ -43,7 +43,7 @@ void discButton(cairo_t* cr, const Rect& r, int id, const char* ic, bool active 
     icon(cr, ic, r.x + (r.w - 22) / 2, r.y + (r.h - 22) / 2, 22, fg, enabled ? 1.0 : 0.38);
 }
 
-void drawField(cairo_t* cr, const Rect& r, int id, const Field& f, int which, const std::string& placeholder, bool clearButton, bool searchIcon = true) {
+void drawField(cairo_t* cr, const Rect& r, int id, Field& f, int which, const std::string& placeholder, bool clearButton, bool searchIcon = true) {
     const bool focused = g.focus == which, hov = hot(r, id);
     const Color bg = color(focused ? "surface_container_highest" : "surface_container_high");
     src(cr, hov && !focused ? mix(color("on_surface"), bg, 0.06) : bg);
@@ -57,9 +57,17 @@ void drawField(cairo_t* cr, const Rect& r, int id, const Field& f, int which, co
     }
     if (searchIcon) icon(cr, "magnifer", r.x + 14, r.y + (r.h - 22) / 2, 22, color("on_surface_variant"));
     const double lead = searchIcon ? 44 : 18, tx = r.x + lead, tw = r.w - lead - (clearButton && !f.s.empty() ? 44 : 16);
+    f.textX = tx;
+    if (focused && f.anchor <= f.s.size() && f.anchor != f.cur) {  // the selection's highlight
+        const size_t lo = std::min(f.anchor, f.cur), hi = std::max(f.anchor, f.cur);
+        const double x0 = std::min(textWidth(f.s.substr(0, lo), 15, false), tw), x1 = std::min(textWidth(f.s.substr(0, hi), 15, false), tw);
+        src(cr, color("primary"), 0.35);
+        rrect(cr, tx + x0 - 1, r.y + (r.h - 22) / 2, x1 - x0 + 2, 22, 5);
+        cairo_fill(cr);
+    }
     if (f.s.empty()) text(cr, placeholder, tx, r.y + (r.h - 18) / 2, 15, false, color("on_surface_variant"), 0.7, tw);
     else text(cr, f.s, tx, r.y + (r.h - 18) / 2, 15, false, color("on_surface"), 1, tw);
-    if (focused && g.caretOn) {
+    if (focused && g.caretOn && !(f.anchor <= f.s.size() && f.anchor != f.cur)) {
         const double cw = textWidth(f.s.substr(0, std::min(f.cur, f.s.size())), 15, false);
         src(cr, color("on_surface"));
         cairo_rectangle(cr, tx + std::min(cw, tw), r.y + (r.h - 22) / 2, 2, 22);
@@ -116,7 +124,7 @@ void drawAddress(cairo_t* cr, const Rect& r) {
         int* ranges = nullptr;
         int count = 0;
         pango_layout_line_get_x_ranges(pango_layout_get_line_readonly(layout, 0), selection.lo(), selection.hi(), &ranges, &count);
-        src(cr, color("secondary_container"));
+        src(cr, color("primary"), 0.35);
         for (int i = 0; i < count; ++i)
             cairo_rectangle(cr, x + ranges[2 * i] / double(PANGO_SCALE), y,
                             (ranges[2 * i + 1] - ranges[2 * i]) / double(PANGO_SCALE), textH);
@@ -962,7 +970,7 @@ void drawStatus(cairo_t* cr, const Rect& bar) {
         return;
     }
     std::string summary;
-    if (p.loading) summary = i18n::tr("Loading…");
+    if (p.loading) summary.clear();  // (it lasts a few milliseconds: nothing is drawn instead of a flash of text)
     else if (p.selectionFolders + p.selectionFiles > 0) {
         if (p.selectionFolders + p.selectionFiles == 1)
             summary = p.selectionName + " · " + p.selectionType;
@@ -1126,7 +1134,7 @@ void drawContent(cairo_t* cr, const Rect& card) {
     if (p.view.empty()) {
         p.scroll = p.scrollMax = 0;
         const bool emptyFolder = !p.loading && p.loadError.empty() && p.search.s.empty();
-        const std::string msg = p.loading ? i18n::tr("Loading…") : !p.loadError.empty() ? p.loadError : !p.search.s.empty() ? i18n::tr("No file matches your search") : i18n::tr("This folder is empty");
+        const std::string msg = p.loading ? std::string() : !p.loadError.empty() ? p.loadError : !p.search.s.empty() ? i18n::tr("No file matches your search") : i18n::tr("This folder is empty");
         if (!emptyFolder) text(cr, msg, area.x, area.y + area.h / 2 - 10, 16, false, color("on_surface_variant"), 0.8, area.w, 1);
         else {  // an empty folder: a Material shape with an empty box, what it says, and two buttons to put something in it
             const bool offer = !g.pickMarkdown && !inTrash();
