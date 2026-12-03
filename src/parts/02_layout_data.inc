@@ -124,17 +124,9 @@ bool resourcesInLayout(const App& app) {
     return false;
 }
 
-bool islandActive(const App& app) {
-    return app.cfg.dynamicIsland && (app.cfg.barStyle == "island" || app.cfg.barStyle == "split");
-}
-const std::vector<std::string>& centerModules(const App& app) {
-    static const std::vector<std::string> island{"island"};
-    if (islandActive(app)) return island;
-    return sideBar(app) ? app.cfg.sideCenter : app.cfg.layoutCenter;
-}
 bool inBarLayout(const App& app, const char* m) {
     const bool side = sideBar(app);
-    for (const auto* l : {side ? &app.cfg.sideLeft : &app.cfg.layoutLeft, &centerModules(app), side ? &app.cfg.sideRight : &app.cfg.layoutRight})
+    for (const auto* l : {side ? &app.cfg.sideLeft : &app.cfg.layoutLeft, side ? &app.cfg.sideCenter : &app.cfg.layoutCenter, side ? &app.cfg.sideRight : &app.cfg.layoutRight})
         if (std::find(l->begin(), l->end(), m) != l->end()) return true;
     return false;
 }
@@ -228,6 +220,9 @@ constexpr double kIslandGap = 50;
 constexpr int kIslandViz = 7;
 constexpr double kIslandVizW = kIslandViz * (kVizDot + kVizGap) - kVizGap;
 constexpr double kIslandEndInset = 6;
+bool islandActive(const App& app) {
+    return app.cfg.dynamicIsland && (app.cfg.barStyle == "island" || app.cfg.barStyle == "split") && !sideBar(app);
+}
 bool islandShowsMusic(const App& app) { return !app.musicStatus.empty() && app.cfg.islandView == "media"; }
 bool g_icRecShown = false;
 double g_islandRecT = 0;
@@ -253,18 +248,19 @@ void islandSpring(double& x, double& v, double target, double dt) {
 }
 double islandEase(double t) { return 1 - std::pow(1 - t, 3); }
 constexpr double kIslandRecDot = 12, kIslandRecTextW = 30, kIslandRecTimeW = 60;
-double islandExtent(const App& app) {
-    const bool side = sideBar(app);
-    const double fixed = 2 * kIslandPadIn + kIslandItem + kIslandGap + kIslandEndInset;
-    const double idle = side ? 56 : fixed + app.islandTimeW;
-    const double music = side ? 66 : fixed + kIslandVizW;
-    const double rec = side ? 58 : fixed + kIslandRecTextW + kIslandRecTimeW;
+double islandW(const App& app) {
+    const double idle = kIslandItem + kIslandGap + app.islandTimeW + kIslandEndInset, music = kIslandItem + kIslandGap + kIslandVizW + kIslandEndInset;
+    const double rec = kIslandItem + kIslandRecTextW + kIslandGap + kIslandRecTimeW + kIslandEndInset;
     const double m = std::clamp(app.islandMusicT, -0.2, 1.2), r = std::clamp(g_islandRecT, -0.2, 1.2);
     const double base = idle + (music - idle) * m;
-    return base + (rec - base) * r;
+    return 2 * kIslandPadIn + base + (rec - base) * r;
+}
+std::vector<std::string> centerModules(const App& app) {
+    if (islandActive(app)) return {"island"};
+    return app.cfg.layoutCenter;
 }
 double moduleWidth(const App& app, const Bar& bar, const std::string& m) {
-    if (m == "island") return islandActive(app) ? islandExtent(app) : 0;
+    if (m == "island") return islandActive(app) ? islandW(app) : 0;
     if (m == "workspaces") return wsPlacement(bar, wsTotalW(app, bar), false).total;
     if (m == "media") return !mediaBarVisible(app) ? 0 : mediaHorizontalCompact(app) ? kMediaCompactWidth : musicW(app);
     if (m == "quickactions") return quickW(app);
@@ -454,7 +450,7 @@ Hit hitTest(const Bar& bar, double x, double y) {
     if (y < kButtonMargin || y >= bar.height - kButtonMargin) return HitNone;
     const App& app = *bar.app;
     if (hasSlot(bar, "island")) {
-        const double ix = slotX(bar, "island"), iw = islandExtent(app);
+        const double ix = slotX(bar, "island"), iw = islandW(app);
         if (x >= ix && x < ix + iw) {
             return HitIsland;
         }

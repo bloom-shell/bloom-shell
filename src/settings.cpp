@@ -403,7 +403,7 @@ std::vector<Page> makePages() {
         {Choice, "barStyle", "Style", "Shape of the bar.", {{"panel", "Panel"}, {"float", "Float"}, {"island", "Island"}, {"hug", "Hug"}, {"notch", "Notch"}, {"split", "Split hug"}}},
         {Slider, "notchWidth", "Notch width", "How wide the Notch bar is, as a share of the screen. 0 makes it only as wide as its widgets need.", {}, 0, 100, 5, "%"},
         {Slider, "islandRounding", "Island rounding", "How round the corners of each island are, as a share of its height. 50 makes them fully round.", {}, 0, 50, 1, "%"},
-        {Toggle, "dynamicIsland", "Dynamic island", "A small island in the middle of a horizontal or vertical bar. Shows the avatar and time, or the cover and visualizer while music plays. Island and Split hug bars only.", {}},
+        {Toggle, "dynamicIsland", "Dynamic island", "A small island in the middle of the bar that replaces the avatar, the clock and the media widget: the avatar and the time, or the cover and a visualizer while music plays. Island and Split hug bars only.", {}},
         {Choice, "groupStyle", "Group style", "How the widgets sit on the bar. Free: each widget has its own look, as you set it in Widgets. The others put every widget on a cell of the bar (Pills: one chain per zone; Separated: a pill each; Transparent: no cells). Their widgets use a look without frame, and the look can not be changed from the popups of the bar, except in Separated: there you can pick any look from them.", {{"free", "Free"}, {"transparent", "Transparent"}, {"pills", "Pills"}, {"separated", "Separated"}}},
         {Swatch, "groupColor", "Group color", "The color of the cells.", {{"surface", "Layer 0"}, {"surface_container_low", "Layer 1"}, {"surface_container", "Layer 2"}, {"surface_container_high", "Surface container high"}, {"surface_container_highest", "Surface container highest"}, {"primary_container", "Primary container"}, {"secondary_container", "Secondary container"}, {"tertiary_container", "Tertiary container"}}},
         {Text, "groupColor", "Custom group color", "Or type your own color, like #1e1e2e, and press Enter. Type - for the default."},
@@ -1663,7 +1663,7 @@ void sendSet(const std::string& key, const std::string& value) {
     g.val[key] = value;
     ipc("set " + key + " " + (value.empty() ? "-" : value));
     if (key == "updatesAur" || key == "updatesFlatpak") refreshUpdSummary();
-    if ((key == "dynamicIsland" || key == "barStyle") && g.val["layoutFor"] != "v" && edCenterLocked()) g.lay[1].clear();
+    if ((key == "dynamicIsland" || key == "barStyle") && edCenterLocked()) g.lay[1].clear();
     if (key == "fontFamily" || key == "fontWeightText" || key == "fontWeightTitle") {  // live: this window changes at once, the shell gets the same setting
         const std::string fam = key == "fontFamily" ? (value == "-" ? "" : value) : (g.val["fontFamily"] == "-" ? "" : g.val["fontFamily"]);
         applyShellFont(fam, std::atoi(g.val["fontWeightText"].c_str()), std::atoi(g.val["fontWeightTitle"].c_str()));
@@ -2968,9 +2968,9 @@ double cardW() { return g.width - kMargin - kSideW - kGap - kMargin; }
 double cardH() { return g.height - 2 * kMargin; }
 
 bool repeatableMod(const std::string& id) { return id == "divider" || id == "visualizer"; }
-bool edCenterLocked() { return g.val["dynamicIsland"] == "1" && (g.val["barStyle"] == "island" || g.val["barStyle"] == "split"); }
+bool edCenterLocked() { return g.val["layoutFor"] != "v" && g.val["dynamicIsland"] == "1" && (g.val["barStyle"] == "island" || g.val["barStyle"] == "split"); }
 void edLists(std::vector<std::string> out[4]) {
-    for (int k = 0; k < 3; k++) if (k != 1 || !edCenterLocked()) out[k] = g.lay[k];
+    for (int k = 0; k < 3; k++) out[k] = g.lay[k];
     for (const auto& m : kMods) {
         bool used = false;
         for (int k = 0; k < 3; k++) if (std::find(g.lay[k].begin(), g.lay[k].end(), m.id) != g.lay[k].end()) used = true;
@@ -2987,7 +2987,7 @@ void edLists(std::vector<std::string> out[4]) {
     }
 }
 constexpr double kEdChipH = 34, kEdChipGap = 6, kEdPad = 12, kEdHead = 34;
-bool edClearShown() { return !g.lay[0].empty() || (!edCenterLocked() && !g.lay[1].empty()) || !g.lay[2].empty(); }
+bool edClearShown() { return !g.lay[0].empty() || !g.lay[1].empty() || !g.lay[2].empty(); }
 constexpr double kEdClearGapTop = 8, kEdClearH = 30, kEdClearGapBelow = 16;
 double edTop() { return edClearShown() ? kEdClearGapTop + kEdClearH + kEdClearGapBelow : 16; }
 double edChipW(const std::string& id) {
@@ -5145,7 +5145,7 @@ void clearLayout() {
     static const char* vNames[3] = {"sideLeft", "sideCenter", "sideRight"};
     const char* const* names = g.val["layoutFor"] == "v" ? vNames : hNames;
     for (int k = 0; k < 3; k++) {
-        if (g.lay[k].empty() || (k == 1 && edCenterLocked())) continue;
+        if (g.lay[k].empty()) continue;
         g.lay[k].clear();
         sendSet(names[k], "");
     }

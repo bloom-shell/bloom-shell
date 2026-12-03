@@ -160,24 +160,16 @@ int icItemAt(const std::vector<IcItem>& items, double x, double y) {
 
 void islandBodyPath(cairo_t* cr, const IslandCard& C, double r) {
     const double t = std::clamp(r, 0.0, 1.0);
-    double x0 = C.col.x + (C.exp.x - C.col.x) * r, x1 = C.col.x + C.col.w + (C.exp.x + C.exp.w - C.col.x - C.col.w) * r;
-    double y0 = C.col.y + (C.exp.y - C.col.y) * r, y1 = C.col.y + C.col.h + (C.exp.y + C.exp.h - C.col.y - C.col.h) * r;
-    const double thickness = C.vertical ? C.col.w : C.col.h;
+    const double x0 = C.col.x + (C.exp.x - C.col.x) * r, x1 = C.col.x + C.col.w + (C.exp.x + C.exp.w - C.col.x - C.col.w) * r;
+    const double y0 = C.col.y + (C.exp.y - C.col.y) * r, y1 = C.col.y + C.col.h + (C.exp.y + C.exp.h - C.col.y - C.col.h) * r;
+    const double h = y1 - y0;
     if (!C.notch) {
-        const double rad = thickness / 2.0 + (kIcRadius - thickness / 2.0) * t;
-        roundedRect(cr, x0, y0, x1 - x0, y1 - y0, rad);
+        const double rad = std::min(C.col.h / 2.0 + (kIcRadius - C.col.h / 2.0) * t, h / 2.0);
+        roundedRect(cr, x0, y0, x1 - x0, h, rad);
         return;
     }
+    const double e = kNotchEar, r0 = std::min(kFloatRadius + 2, C.col.h / 2.0 - 1), rad = std::min(r0 + (kIcRadius - r0) * t, h / 2.0);
     cairo_save(cr);
-    if (C.vertical) {
-        // Draw the split hug ears along the screen edge.
-        const cairo_matrix_t swap{0, 1, 1, 0, 0, 0};
-        cairo_transform(cr, &swap);
-        std::swap(x0, y0);
-        std::swap(x1, y1);
-    }
-    const double e = kNotchEar, r0 = std::min(kFloatRadius + 2, thickness / 2.0 - 1);
-    const double rad = std::min(r0 + (kIcRadius - r0) * t, std::min(x1 - x0, y1 - y0) / 2.0);
     if (C.flip) { cairo_translate(cr, 0, y0 + y1); cairo_scale(cr, 1, -1); }
     cairo_new_sub_path(cr);
     cairo_move_to(cr, x0 - e, y0);
@@ -615,9 +607,7 @@ void islandRegion(App& app) {
     if (!C.open()) return;
     const double ear = C.notch ? kNotchEar : 0;
     wl_region* region = wl_compositor_create_region(app.compositor);
-    const double earX = C.vertical ? 0 : ear, earY = C.vertical ? ear : 0;
-    wl_region_add(region, static_cast<int>(C.exp.x - earX), static_cast<int>(C.exp.y - earY),
-                  static_cast<int>(C.exp.w + 2 * earX), static_cast<int>(C.exp.h + 2 * earY));
+    wl_region_add(region, static_cast<int>(C.exp.x - ear), static_cast<int>(C.exp.y), static_cast<int>(C.exp.w + 2 * ear), static_cast<int>(C.exp.h));
     wl_surface_set_input_region(C.surface, region);
     wl_region_destroy(region);
 }
@@ -627,8 +617,6 @@ void icPaintBase(App& app, cairo_t* cr, int mode) {
     else if (mode == 1) islandContentPaint(app, cr);
     else islandIdlePaint(app, cr);
 }
-
-bool islandBarBody(const Bar& bar, double& x0, double& x1);
 
 void drawIslandCard(App& app) {
     IslandCard& C = app.ic;
@@ -643,16 +631,8 @@ void drawIslandCard(App& app) {
         if (std::fabs(tw - nw) < 0.4) nw = tw;
         if (std::fabs(th - nh) < 0.4) nh = th;
         bool changed = false;
-        if (nw != C.exp.w) {
-            C.exp.x += (C.exp.w - nw) * (C.vertical ? (C.flip ? 1.0 : 0.0) : 0.5);
-            C.exp.w = nw;
-            changed = true;
-        }
-        if (nh != C.exp.h) {
-            C.exp.y += (C.exp.h - nh) * (C.vertical ? 0.5 : (C.flip ? 1.0 : 0.0));
-            C.exp.h = nh;
-            changed = true;
-        }
+        if (nw != C.exp.w) { C.exp.x += (C.exp.w - nw) / 2; C.exp.w = nw; changed = true; }
+        if (nh != C.exp.h) { if (C.flip) C.exp.y += C.exp.h - nh; C.exp.h = nh; changed = true; }
         g_icSizeMoving = C.exp.w != tw || C.exp.h != th;
         if (changed) islandRegion(app);
         if (!g_icSizeMoving) g_icSizeLast = {};
@@ -673,14 +653,6 @@ void drawIslandCard(App& app) {
 
     const double r = std::max(0.0, C.anim.reveal), t = std::min(1.0, r);
     const Bar& bar = *C.bar;
-    if (C.vertical && hasSlot(bar, "island")) {
-        double start = 0, end = 0;
-        if (islandBarBody(bar, start, end)) {
-            C.col.y = C.barOy + start;
-            C.col.h = end - start;
-        }
-    }
-    BarInkScope inkScope(app);
     // Everything is drawn into one group and the body's curve cuts it ONCE at the end: a body filled first and a picture clipped to the same curve
     // after it would add their antialiased edges, and a dark fringe (dots on the notch's ears) would show round the picture.
     cairo_push_group(cr);
@@ -688,7 +660,7 @@ void drawIslandCard(App& app) {
     else setSource(cr, app.color("surface"), app.cfg.barOpacity / 100.0);
     cairo_paint(cr);
     const double outA = 1 - std::clamp(t / 0.35, 0.0, 1.0);
-    if (outA > 0.01 && hasSlot(bar, "island")) {
+    if (outA > 0.01) {
         PangoLayout* L = pango_cairo_create_layout(cr);
         cairo_save(cr);
         cairo_translate(cr, C.barOx, C.barOy);
@@ -705,10 +677,7 @@ void drawIslandCard(App& app) {
     if (inA > 0.01) {
         cairo_save(cr);
         cairo_translate(cr, C.exp.x, C.exp.y);
-        if (g_animStyle == "slide") {
-            const double shift = (C.flip ? 1 : -1) * 14 * (1 - inA);
-            cairo_translate(cr, C.vertical ? shift : 0, C.vertical ? 0 : shift);
-        }
+        if (g_animStyle == "slide") cairo_translate(cr, 0, (C.flip ? -1 : 1) * -14 * (1 - inA));
         else if (g_animStyle == "zoom") {
             const double s = 0.9 + 0.1 * inA;
             cairo_translate(cr, C.exp.w / 2 * (1 - s), C.exp.h / 2 * (1 - s));
@@ -755,7 +724,7 @@ void drawIslandCard(App& app) {
     hidpi::present(C.surface, buffer, hf, C.scale);
 }
 
-void closeIslandCard(App& app, bool redraw) {
+void closeIslandCard(App& app) {
     IslandCard& C = app.ic;
     if (!C.open()) return;
     if (C.layer) zwlr_layer_surface_v1_destroy(C.layer);
@@ -781,10 +750,8 @@ void closeIslandCard(App& app, bool redraw) {
     if (!app.userW.open() && app.userW.hero) { cairo_surface_destroy(app.userW.hero); app.userW.hero = nullptr; app.userW.heroPath.clear(); }
     C.anim = PopAnim{};
     app.onIsland = false;
-    if (redraw) {
-        drawAll(app);
-        updateCursor(app);
-    }
+    drawAll(app);
+    updateCursor(app);
     malloc_trim(0);
 }
 
@@ -802,7 +769,7 @@ const zwlr_layer_surface_v1_listener kIcListener = {onIcConfigure, onIcClosed};
 
 bool islandBarBody(const Bar& bar, double& x0, double& x1) {
     const App& app = *bar.app;
-    const double ix = slotX(bar, "island"), iw = islandExtent(app);
+    const double ix = slotX(bar, "island"), iw = islandW(app);
     if (app.cfg.barStyle == "split") {
         for (const auto& [a, b] : bar.segs) if (a <= ix + 0.5 && ix + iw <= b + 0.5) { x0 = a; x1 = b; return true; }
         return false;
@@ -811,68 +778,40 @@ bool islandBarBody(const Bar& bar, double& x0, double& x1) {
     return false;
 }
 
-double placeSideIslandCard(IslandCard& C, const Bar& bar, double start, double end) {
-    const App& app = *bar.app;
-    const double margin = app.cfg.frame + (C.notch ? 0 : kBarGap);
-    const double center = margin + (start + end) / 2.0;
-    C.surfW = static_cast<int>(std::max(kIcW, kIcPMax) + 2 * kIcRoom);
-    C.surfH = static_cast<int>(kIcH + 2 * (kIcRoom + kIcOver + kNotchEar));
-    const double surfaceTop = center - C.surfH / 2.0;
-    const double edge = C.flip ? C.surfW - kIcRoom : kIcRoom;
-    const double cardW = islandCardW(app), cardH = islandCardH(app);
-    C.exp = {edge - (C.flip ? cardW : 0), (C.surfH - cardH) / 2.0, cardW, cardH};
-    C.col = {edge - (C.flip ? bar.height : 0), margin + start - surfaceTop, double(bar.height), end - start};
-    C.barOx = C.col.x;
-    C.barOy = margin - surfaceTop;
-    return surfaceTop;
-}
-
 void openIslandCard(App& app, Bar* bar) {
-    if (!bar || !bar->configured || !hasSlot(*bar, "island") || !app.layerShell || !app.compositor || !app.shm) return;
+    if (!bar || !hasSlot(*bar, "island") || !app.layerShell || !app.compositor || !app.shm) return;
     IslandCard& C = app.ic;
     if (C.open()) return;
     double bx0 = 0, bx1 = 0;
     if (!islandBarBody(*bar, bx0, bx1)) return;
-    C.vertical = sideBar(app);
-    C.notch = app.cfg.barStyle == "split";
-    C.flip = barAtEnd(app);
-    const bool split = C.notch, atBottom = C.flip;
-    double surfaceTop = 0, surfLeft = 0;
-    if (C.vertical) {
-        surfaceTop = placeSideIslandCard(C, *bar, bx0, bx1);
-    } else {
-        const double sideMargin = app.cfg.frame + (split ? 0 : kBarGap);
-        const double barH = bar->height, screenW = bar->width + 2.0 * sideMargin;
-        const double cx = sideMargin + (bx0 + bx1) / 2.0;
-        const double ear = split ? kNotchEar : 0;
-        const double expW = islandCardW(app), expLeft = std::clamp(cx - expW / 2.0, app.cfg.frame + 12.0 + ear, std::max(app.cfg.frame + 12.0 + ear, screenW - app.cfg.frame - 12.0 - ear - expW));
-        surfLeft = expLeft - kIcOver - ear - kIcRoom;
-        C.surfW = static_cast<int>(std::max(kIcW, kIcPMax) + 2 * (kIcOver + ear + kIcRoom));
-        C.surfH = static_cast<int>(kIcH + kIcOver + 2 * kIcRoom);
-        const double cardH = islandCardH(app);
-        C.exp = {expLeft - surfLeft, 0, expW, cardH};
-        C.col = {sideMargin + bx0 - surfLeft, 0, bx1 - bx0, barH};
-        if (!atBottom) { C.col.y = kIcRoom; C.exp.y = kIcRoom; }
-        else { C.col.y = C.surfH - kIcRoom - barH; C.exp.y = C.surfH - kIcRoom - cardH; }
-        C.barOx = C.col.x - bx0;
-        C.barOy = C.col.y;
-    }
+    const bool split = app.cfg.barStyle == "split", atBottom = app.cfg.barPosition == "bottom";
+    const double sideMargin = app.cfg.frame + (split ? 0 : kBarGap), edgeGap = app.cfg.frame + (split ? 0 : kBarGap);
+    const double barH = bar->height, screenW = bar->width + 2.0 * sideMargin;
+    const double cx = sideMargin + (bx0 + bx1) / 2.0;
+    const double ear = split ? kNotchEar : 0;
+    const double expW = islandCardW(app), expLeft = std::clamp(cx - expW / 2.0, app.cfg.frame + 12.0 + ear, std::max(app.cfg.frame + 12.0 + ear, screenW - app.cfg.frame - 12.0 - ear - expW));
+    const double surfLeft = expLeft - kIcOver - ear - kIcRoom;
+    C.surfW = static_cast<int>(std::max(kIcW, kIcPMax) + 2 * (kIcOver + ear + kIcRoom));
+    C.surfH = static_cast<int>(kIcH + kIcOver + 2 * kIcRoom);
+    C.notch = split;
+    C.flip = atBottom;
+    const double cardH = islandCardH(app);
+    C.exp = {expLeft - surfLeft, 0, expW, cardH};
+    C.col = {sideMargin + bx0 - surfLeft, 0, bx1 - bx0, barH};
+    if (!atBottom) { C.col.y = kIcRoom; C.exp.y = kIcRoom; }
+    else { C.col.y = C.surfH - kIcRoom - barH; C.exp.y = C.surfH - kIcRoom - cardH; }
+    C.barOx = C.col.x - bx0;
+    C.barOy = C.col.y;
     C.bar = bar;
     C.hover = C.pressed = -1;
     C.configured = false;
     C.surface = wl_compositor_create_surface(app.compositor);
     attachScale(app, C.scale, C.surface, [&app] { drawIslandCard(app); });
-    C.layer = zwlr_layer_shell_v1_get_layer_surface(app.layerShell, C.surface, bar->output, ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY, "end4pC-island-card");
-    constexpr uint32_t kB = ZWLR_LAYER_SURFACE_V1_ANCHOR_BOTTOM, kT = ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP,
-                       kL = ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT, kR = ZWLR_LAYER_SURFACE_V1_ANCHOR_RIGHT;
-    const int edgeM = static_cast<int>(app.cfg.frame + (split ? 0 : kBarGap) - kIcRoom);
-    if (C.vertical) {
-        zwlr_layer_surface_v1_set_anchor(C.layer, kT | (C.flip ? kR : kL));
-        zwlr_layer_surface_v1_set_margin(C.layer, static_cast<int>(surfaceTop), C.flip ? edgeM : 0, 0, C.flip ? 0 : edgeM);
-    } else {
-        zwlr_layer_surface_v1_set_anchor(C.layer, (atBottom ? kB : kT) | kL);
-        zwlr_layer_surface_v1_set_margin(C.layer, atBottom ? 0 : edgeM, 0, atBottom ? edgeM : 0, static_cast<int>(surfLeft));
-    }
+    C.layer = zwlr_layer_shell_v1_get_layer_surface(app.layerShell, C.surface, nullptr, ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY, "end4pC-island-card");
+    constexpr uint32_t kB = ZWLR_LAYER_SURFACE_V1_ANCHOR_BOTTOM, kT = ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP, kL = ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT;
+    zwlr_layer_surface_v1_set_anchor(C.layer, (atBottom ? kB : kT) | kL);
+    const int edgeM = static_cast<int>(edgeGap - kIcRoom);
+    zwlr_layer_surface_v1_set_margin(C.layer, atBottom ? 0 : edgeM, 0, atBottom ? edgeM : 0, static_cast<int>(surfLeft));
     zwlr_layer_surface_v1_set_size(C.layer, C.surfW, C.surfH);
     zwlr_layer_surface_v1_set_exclusive_zone(C.layer, -1);
     zwlr_layer_surface_v1_set_keyboard_interactivity(C.layer, g_icPowerMode ? ZWLR_LAYER_SURFACE_V1_KEYBOARD_INTERACTIVITY_ON_DEMAND : ZWLR_LAYER_SURFACE_V1_KEYBOARD_INTERACTIVITY_NONE);

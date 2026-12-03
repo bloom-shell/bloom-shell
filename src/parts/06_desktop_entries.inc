@@ -342,7 +342,6 @@ void dtpBarPaint(cairo_t* cr, App& app, const Bar& bar, Hit hot);
 std::vector<DockItem>& dtpItems(const App& app);
 double sideModuleH(const Bar& bar, const std::string& m) {
     const App& app = *bar.app;
-    if (m == "island") return islandExtent(app);
     if (m == "workspaces") return wsPlacement(bar, sideWsTotal(bar), true).total;
     if (m == "media") return mediaBarVisible(app) ? 40 : 0;
     if (m == "docktopanel") return dtpSideHeight(app);
@@ -382,7 +381,7 @@ std::vector<SideItem> sideLayout(const Bar& bar, std::vector<std::pair<double, d
     const bool notch = app.cfg.barStyle == "notch", split = app.cfg.barStyle == "split";
     double nY0 = 0, nLen = 0, nSpan[3] = {0, 0, 0}, nNatural = 0, nWide = 0;
     int dividerN = 0;  // (the dividers are numbered in the order they show on the bar)
-    const std::vector<std::string> numLeft = numberDividers(app.cfg.sideLeft, dividerN), numCenter = numberDividers(centerModules(app), dividerN), numRight = numberDividers(app.cfg.sideRight, dividerN);
+    const std::vector<std::string> numLeft = numberDividers(app.cfg.sideLeft, dividerN), numCenter = numberDividers(app.cfg.sideCenter, dividerN), numRight = numberDividers(app.cfg.sideRight, dividerN);
     if (notch || split) {
         const std::vector<std::string>* lists[3] = {&numLeft, &numCenter, &numRight};
         int groups = 0;
@@ -442,7 +441,6 @@ std::vector<SideItem> sideLayout(const Bar& bar, std::vector<std::pair<double, d
                     v.push_back({HitSpecialWsClosed, {x + (40 - width) / 2, y + placement.closed, width, kSpecialWsInitialHeight}});
                 }
             }
-            else if (m == "island") v.push_back({HitIsland, {0, y, kSideBarW, sideModuleH(bar, m)}});
             else if (m == "media") v.push_back({HitMedia, {x, y, 40, 40}});
             else if (m == "docktopanel") for (const auto& p : dtpSideRects(app, x, y)) v.push_back({p.first, p.second});
             else if (m == "quickactions") { const auto q = quickShown(app); for (size_t k = 0; k < q.size(); k++) v.push_back({kHitQuick + q[k], {x, y + k * 44.0, 40, 40}}); }
@@ -763,11 +761,11 @@ void paintBarBody(cairo_t* cr, const Bar& bar) {
         cairo_fill(cr);
     } else if (style == "island") {
         const bool dyn = hasSlot(bar, "island");
-        const double ix = dyn ? slotX(bar, "island") : 0, iw = dyn ? islandExtent(app) : 0;
+        const double ix = dyn ? slotX(bar, "island") : 0, iw = dyn ? islandW(app) : 0;
         for (const Rect& r : islandRects(bar)) {
             const bool isIsland = dyn && r.x <= ix + 0.5 && ix + iw <= r.x + r.w + 0.5;
             if (gIslandBodyOnly && !isIsland) continue;
-            if (isIsland && app.ic.bar == &bar && app.ic.hidesBar()) continue;
+            if (isIsland && app.ic.hidesBar()) continue;
             if (isIsland) {
                 roundedRect(cr, r.x, r.y, r.w, r.h, r.h / 2.0);
             } else
@@ -801,9 +799,9 @@ void paintBarBody(cairo_t* cr, const Bar& bar) {
         cairo_translate(cr, 0, bar.contentY);
         if (barAtEnd(app)) { cairo_translate(cr, 0, H); cairo_scale(cr, 1, -1); }
         for (const auto& [x0, x1] : bar.segs) {
-            const bool isIslandSeg = hasSlot(bar, "island") && x0 <= slotX(bar, "island") + 0.5 && slotX(bar, "island") + islandExtent(app) <= x1 + 0.5;
+            const bool isIslandSeg = hasSlot(bar, "island") && x0 <= slotX(bar, "island") + 0.5 && slotX(bar, "island") + islandW(app) <= x1 + 0.5;
             if (gIslandBodyOnly && !isIslandSeg) continue;
-            if (isIslandSeg && app.ic.bar == &bar && app.ic.hidesBar()) continue;
+            if (isIslandSeg && app.ic.hidesBar()) continue;
             const bool flushL = x0 <= 0.5, flushR = x1 >= W - 0.5;
             const double r = r0;
             if (flushL) { cairo_move_to(cr, 0, 0); cairo_line_to(cr, 0, H); }
@@ -969,7 +967,6 @@ void refreshBarShadow(Bar& bar) {
     for (const auto& [a, b] : bar.segs) sig += ":" + std::to_string(static_cast<int>(a)) + "-" + std::to_string(static_cast<int>(b));
     if (app.cfg.barStyle == "island")
         for (const Rect& r : islandRects(bar)) sig += ":" + std::to_string(static_cast<int>(r.x)) + "," + std::to_string(static_cast<int>(r.w));
-    if (islandActive(app)) sig += app.ic.bar == &bar && app.ic.hidesBar() ? ":expanded" : ":collapsed";
     if (sig == bar.shSig) return;
     bar.shSig = sig;
     const int w = static_cast<int>(bar.shW), h = static_cast<int>(bar.shH);
@@ -1835,8 +1832,6 @@ void musicDiscM3(cairo_t* cr, const App& app, double x, double y, double w, doub
     }
 }
 
-void islandPaint(cairo_t* cr, const App& app, PangoLayout* layout, const Bar& bar);
-
 void drawSide(Bar& bar) {
     App& app = *bar.app;
     BarInkScope inkScope(app);
@@ -1846,11 +1841,7 @@ void drawSide(Bar& bar) {
     if (!hidpi::begin(frame, W, H, bar.scale.factor(), "end4pC-buffer")) { std::perror("shm"); std::exit(1); }
     cairo_t* cr = mkcr(frame.surface);
 
-    const std::vector<SideItem> items = sideItems(bar);
-    bar.slot.erase("island");
-    for (const SideItem& item : items)
-        if (item.id == HitIsland) bar.slot["island"] = item.r.y;
-    if (notchLike(app.cfg.barStyle)) setBarRegion(bar);
+    if (notchLike(app.cfg.barStyle)) { sideLayout(bar); setBarRegion(bar); }
     {
         cairo_matrix_t m;
         cairo_matrix_init(&m, 0, 1, 1, 0, 0, 0);
@@ -1864,6 +1855,7 @@ void drawSide(Bar& bar) {
     const Hit hit = app.hoverBar == &bar ? hitTest(bar, app.pointerX, app.pointerY) : HitNone;
     PangoLayout* layout = pango_cairo_create_layout(cr);
     int tw = 0, th = 0;
+    const std::vector<SideItem> items = sideItems(bar);
     Rect aiBox;
     int aiFirst = -1;
     for (const SideItem& s : items)
@@ -1891,10 +1883,6 @@ void drawSide(Bar& bar) {
         const bool hot = hit == it.id;
         if (it.id == HitSpecialWs || it.id == HitSpecialWsCompact || it.id == HitSpecialWsClosed) {
             drawSpecialWorkspace(cr, pango_layout_get_context(layout), bar, r, true, it.id);
-            continue;
-        }
-        if (it.id == HitIsland) {
-            if (app.ic.bar != &bar || !app.ic.hidesBar()) islandPaint(cr, app, layout, bar);
             continue;
         }
         if (it.id == HitWeather) { weatherSidePaint(cr, app, layout, r, hot); continue; }
@@ -2290,7 +2278,7 @@ void drawSide(Bar& bar) {
 }
 
 void islandPaintBase(cairo_t* cr, const App& app, PangoLayout* layout, const Bar& bar) {
-    const double x0 = slotX(bar, "island"), w = islandExtent(app), cy = bar.height / 2.0, m = std::clamp(app.islandMusicT, 0.0, 1.0);
+    const double x0 = slotX(bar, "island"), w = islandW(app), cy = bar.height / 2.0, m = std::clamp(app.islandMusicT, 0.0, 1.0);
     const double idleA = 1 - islandSmooth(0.0, 0.55, m), musicA = islandSmooth(0.45, 1.0, m);
     const double idleDx = -10 * (1 - idleA), musicDx = 10 * (1 - musicA);
     const double lx = x0 + kIslandPadIn, rx = x0 + w - kIslandPadIn, iy = cy - kIslandItem / 2.0;
@@ -2369,7 +2357,7 @@ void islandPaintBase(cairo_t* cr, const App& app, PangoLayout* layout, const Bar
 }
 
 void islandPaintRec(cairo_t* cr, const App& app, PangoLayout* layout, const Bar& bar) {
-    const double x0 = slotX(bar, "island"), w = islandExtent(app), cy = bar.height / 2.0;
+    const double x0 = slotX(bar, "island"), w = islandW(app), cy = bar.height / 2.0;
     const double lx = x0 + kIslandPadIn, rx = x0 + w - kIslandPadIn - kIslandEndInset;
     const long sec = static_cast<long>(std::chrono::duration<double>(std::chrono::steady_clock::now() - g_recStartAt).count());
     cairo_new_sub_path(cr);
@@ -2395,82 +2383,13 @@ void islandPaintRec(cairo_t* cr, const App& app, PangoLayout* layout, const Bar&
     pango_cairo_show_layout(cr, layout);
 }
 
-void islandSidePaint(cairo_t* cr, const App& app, PangoLayout* layout, const Bar& bar, bool recording) {
-    const double cx = bar.height / 2.0, y = slotX(bar, "island"), h = islandExtent(app);
-    auto text = [&](const std::string& value, double cy, double px, const char* role) {
-        PangoFontDescription* font = pango_font_description_from_string("Sans Bold");
-        pango_font_description_set_absolute_size(font, px * PANGO_SCALE);
-        pango_layout_set_font_description(layout, font);
-        pango_font_description_free(font);
-        pango_layout_set_text(layout, value.c_str(), -1);
-        int tw = 0, th = 0;
-        pango_layout_get_pixel_size(layout, &tw, &th);
-        setSource(cr, app.color(role));
-        cairo_move_to(cr, cx - tw / 2.0, cy - th / 2.0);
-        pango_cairo_show_layout(cr, layout);
-    };
-    if (recording) {
-        cairo_new_sub_path(cr);
-        cairo_arc(cr, cx, y + 10, 4, 0, 2 * M_PI);
-        const std::string elapsed = recElapsed();
-        setSource(cr, app.color("error"), (elapsed.back() - '0') % 2 == 0 ? 1.0 : 0.55);
-        cairo_fill(cr);
-        text("REC", y + 25, 11, "on_surface");
-        text(elapsed, y + h - 12, elapsed.size() > 5 ? 9 : 12, "on_surface_variant");
-        return;
-    }
-    auto paint = [&](bool music, double alpha) {
-        if (alpha <= 0.003) return;
-        constexpr double size = 28, top = 3;
-        cairo_push_group(cr);
-        cairo_save(cr);
-        const double x = cx - size / 2, ay = y + top;
-        cairo_new_sub_path(cr);
-        cairo_arc(cr, cx, ay + size / 2, size / 2, 0, 2 * M_PI);
-        cairo_surface_t* image = music ? app.musicArt : app.avatar;
-        if (image) {
-            cairo_clip(cr);
-            drawWsAppIcon(cr, image, cx, ay + size / 2, size);
-        } else {
-            setSource(cr, app.color(music ? "surface_container_high" : "primary_container"));
-            cairo_fill(cr);
-            if (music) drawIcon(cr, "music_note", x + 6, ay + 6, 16, app.color("on_surface_variant"));
-        }
-        cairo_restore(cr);
-        if (music) {
-            const bool playing = app.musicStatus == "Playing" && !app.vizShown.empty();
-            const double vy = y + (top + size + h) / 2;
-            setSource(cr, app.color("primary"), playing ? 0.9 : 0.35);
-            for (int i = 0; i < kIslandViz; i++) {
-                const double v = playing ? app.vizShown[i * app.vizShown.size() / kIslandViz] : 0;
-                const double len = std::max<double>(kVizDot, std::clamp(v, 0.0, 1.0) * 20);
-                const double vx = cx - kIslandVizW / 2 + i * (kVizDot + kVizGap);
-                roundedRect(cr, vx, vy - len / 2, kVizDot, len, kVizDot / 2.0);
-                cairo_fill(cr);
-            }
-        } else text(app.clockTime, y + h - 12, 13, "on_surface");
-        cairo_pop_group_to_source(cr);
-        cairo_paint_with_alpha(cr, alpha);
-    };
-    const double m = app.islandMusicT;
-    paint(false, 1 - islandSmooth(0.0, 0.55, m));
-    paint(true, islandSmooth(0.45, 1.0, m));
-}
-
 void islandPaint(cairo_t* cr, const App& app, PangoLayout* layout, const Bar& bar) {
-    const bool side = sideBar(app);
     const double r = std::clamp(g_islandRecT, 0.0, 1.0);
     const double baseA = 1 - islandSmooth(0.0, 0.55, r), recA = islandSmooth(0.45, 1.0, r);
     if (baseA > 0.003) {
         cairo_save(cr);
-        const double shift = -10 * (1 - baseA);
-        cairo_translate(cr, side ? 0 : shift, side ? shift : 0);
-        if (side) {
-            cairo_push_group(cr);
-            islandSidePaint(cr, app, layout, bar, false);
-            cairo_pop_group_to_source(cr);
-            cairo_paint_with_alpha(cr, baseA);
-        } else if (baseA < 0.997) {
+        cairo_translate(cr, -10 * (1 - baseA), 0);
+        if (baseA < 0.997) {
             cairo_push_group(cr);
             islandPaintBase(cr, app, layout, bar);
             cairo_pop_group_to_source(cr);
@@ -2480,11 +2399,9 @@ void islandPaint(cairo_t* cr, const App& app, PangoLayout* layout, const Bar& ba
     }
     if (recA > 0.003) {
         cairo_save(cr);
-        const double shift = 10 * (1 - recA);
-        cairo_translate(cr, side ? 0 : shift, side ? shift : 0);
+        cairo_translate(cr, 10 * (1 - recA), 0);
         cairo_push_group(cr);
-        if (side) islandSidePaint(cr, app, layout, bar, true);
-        else islandPaintRec(cr, app, layout, bar);
+        islandPaintRec(cr, app, layout, bar);
         cairo_pop_group_to_source(cr);
         cairo_paint_with_alpha(cr, recA);
         cairo_restore(cr);
@@ -3326,7 +3243,7 @@ void draw(Bar& bar) {
 
     if (hasSlot(bar, "island")) {
         if (!app.avatarTried) loadAvatar(const_cast<App&>(app));
-        if (app.ic.bar != &bar || !app.ic.hidesBar()) islandPaint(cr, app, layout, bar);
+        if (!app.ic.hidesBar()) islandPaint(cr, app, layout, bar);
         pango_layout_set_font_description(layout, font);
     }
 

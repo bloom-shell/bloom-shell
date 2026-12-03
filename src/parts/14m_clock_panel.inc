@@ -1727,7 +1727,7 @@ double clkWidgetCentre(const App& app, const Bar& bar, int kind, int provider = 
         }
         return margin + slotX(bar, "resources");
     }
-    if (kind == 0 && !hasSlot(bar, "clock") && hasSlot(bar, "island")) return margin + slotX(bar, "island") + islandExtent(app) - kIslandPadIn - kIslandEndInset - app.islandTimeW / 2.0;
+    if (kind == 0 && !hasSlot(bar, "clock") && hasSlot(bar, "island")) return margin + slotX(bar, "island") + islandW(app) - kIslandPadIn - kIslandEndInset - app.islandTimeW / 2.0;
     return kind == 1 ? margin + slotX(bar, "weather") + app.weatherBarW / 2.0 : margin + clockX(bar) + app.clockW / 2.0;
 }
 

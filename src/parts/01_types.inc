@@ -1156,7 +1156,7 @@ struct IslandCard {
     Bar* bar = nullptr;
     Rect col, exp;
     double barOx = 0, barOy = 0;
-    bool notch = false, flip = false, vertical = false;
+    bool notch = false, flip = false;
     PopAnim anim;
     int surfW = 0, surfH = 0;
     cairo_surface_t* art = nullptr;
