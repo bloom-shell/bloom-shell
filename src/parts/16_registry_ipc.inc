@@ -533,6 +533,10 @@ void handleClient(App& app, int listenFd) {
         openView3r(cmd.size() > 7 ? cmd.substr(7) : "");
         reply = "ok";
     }
+    else if (cmd == "part3d" || cmd.rfind("part3d ", 0) == 0) {
+        openPart3d();
+        reply = "ok";
+    }
     else if (cmd == "tools" || cmd.rfind("tools ", 0) == 0) {
         toggleTools();
         reply = "ok";

@@ -1423,6 +1423,15 @@ void openView3r(const std::string& argument) {
     else runDetached({path.c_str(), argument.c_str()});
 }
 
+// The disk manager (end4pC-part3d): every call opens a window.
+void openPart3d() {
+    char exe[4096];
+    const ssize_t n = readlink("/proc/self/exe", exe, sizeof exe - 1);
+    std::string path = n > 0 ? std::string(exe, n) : "";
+    path = path.substr(0, path.rfind('/') + 1) + "end4pC-part3d";
+    runDetached({path.c_str()});
+}
+
 // The video player (end4pC-vid3os): every call opens a window (playing the file given, if any).
 void openVid3os(const std::string& argument) {
     char exe[4096];

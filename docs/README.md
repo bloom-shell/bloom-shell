@@ -10,6 +10,7 @@
 | [Fil3s](fil3s.md) | The file manager: places, thumbnails, conversions, archives, trash |
 | [T3xt](t3xt.md) | The text editor: tabs, sidebar, find and replace, syntax highlighting |
 | [Calculat3](calculat3.md) | The calculator: basic, scientific, programming and unit modes, history, variables and functions |
+| [Part3d Disk](part3d.md) | The disk manager: disks, partitions and bootable USB drives from an ISO |
 | [View3r](view3r.md) | The PDF viewer: search, links, outline, thumbnails, text selection |
 | [Softwar3](softwar3.md) | The software store: Flatpak, pacman and the AUR in one place, with updates |
 | [Vid3os](vid3os.md) | The video player: controls that go away while it plays, folder playlist, subtitles and audio tracks |

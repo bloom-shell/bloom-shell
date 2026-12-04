@@ -2418,7 +2418,7 @@ void rebuildRuleRows() {
                 char exe[4096];
                 const ssize_t n = readlink("/proc/self/exe", exe, sizeof exe - 1);
                 const std::string dir = n > 0 ? std::string(exe, static_cast<size_t>(n)).substr(0, std::string(exe, static_cast<size_t>(n)).rfind('/') + 1) : "";
-                for (const char* name : {"play3r", "fil3s", "t3xt", "imag3s", "calculat3", "view3r", "vid3os"}) {
+                for (const char* name : {"play3r", "fil3s", "t3xt", "imag3s", "calculat3", "view3r", "part3d", "vid3os"}) {
                     const std::string cls = std::string("end4pC-") + name;
                     if (!dir.empty() && access((dir + cls).c_str(), X_OK) == 0 && seen.insert(cls).second) r.opts.push_back({cls, cls});
                 }

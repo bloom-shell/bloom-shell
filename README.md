@@ -48,7 +48,7 @@ It started as a C++ port of my Quickshell config and keeps its Material 3 look.
 - **Wallpaper and themes:** local, Wallhaven, Unsplash and Pexels wallpapers, palettes generated from the wallpaper (matugen) or ready-made themes.
 - **Capture and tools:** screenshots and recording with annotations, OCR, Google Lens and QR; Tools with a translator, notes, converters, timers, a key bind editor and more.
 - **Desktop and system:** widgets, lock screen, game overlay, hot corners, Task Manager, accessibility, and a Settings app that configures almost everything.
-- **Eight small programs of their own**, in the same Material look: [**Play3r**](docs/play3r.md), a music player with synced lyrics; [**Fil3s**](docs/fil3s.md), a file manager with one-click conversions and archives; [**T3xt**](docs/t3xt.md), a text editor with syntax highlighting in the colours of the shell; [**Imag3s**](docs/imag3s.md), an image viewer where you can also draw on the picture; [**Calculat3**](docs/calculat3.md), a calculator with scientific, programming and unit modes; [**View3r**](docs/view3r.md), a PDF viewer; [**Vid3os**](docs/vid3os.md), a video player; [**Softwar3**](docs/softwar3.md), a software store for Flatpak, pacman and the AUR.
+- **Nine small programs of their own**, in the same Material look: [**Play3r**](docs/play3r.md), a music player with synced lyrics; [**Fil3s**](docs/fil3s.md), a file manager with one-click conversions and archives; [**T3xt**](docs/t3xt.md), a text editor with syntax highlighting in the colours of the shell; [**Imag3s**](docs/imag3s.md), an image viewer where you can also draw on the picture; [**Calculat3**](docs/calculat3.md), a calculator with scientific, programming and unit modes; [**View3r**](docs/view3r.md), a PDF viewer; [**Part3d Disk**](docs/part3d.md), a disk manager that makes bootable USB drives from an ISO; [**Vid3os**](docs/vid3os.md), a video player; [**Softwar3**](docs/softwar3.md), a software store for Flatpak, pacman and the AUR.
 
 The full list is in [Features](docs/features.md).
 
@@ -70,7 +70,7 @@ Other distributions, the packages it needs, updating (`end4pC update`) and launc
 |---|---|
 | [Requirements and install](docs/install.md) | Packages, installer, building by hand, updating, launching |
 | [Features](docs/features.md) | Everything the shell does |
-| [Play3r](docs/play3r.md) · [Fil3s](docs/fil3s.md) · [T3xt](docs/t3xt.md) · [Imag3s](docs/imag3s.md) · [Calculat3](docs/calculat3.md) · [View3r](docs/view3r.md) · [Vid3os](docs/vid3os.md) · [Softwar3](docs/softwar3.md) | The music player, the file manager, the text editor, the image viewer, the calculator, the PDF viewer, the video player and the software store |
+| [Play3r](docs/play3r.md) · [Fil3s](docs/fil3s.md) · [T3xt](docs/t3xt.md) · [Imag3s](docs/imag3s.md) · [Calculat3](docs/calculat3.md) · [View3r](docs/view3r.md) · [Part3d Disk](docs/part3d.md) · [Vid3os](docs/vid3os.md) · [Softwar3](docs/softwar3.md) | The music player, the file manager, the text editor, the image viewer, the calculator, the PDF viewer, the disk manager, the video player and the software store |
 | [Command line reference](docs/commands.md) | Every `end4pC` command |
 | [Keybinds](docs/keybinds.md) | The default binds and how to edit them |
 | [Configuration](docs/configuration.md) | Where the settings live |

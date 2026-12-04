@@ -133,6 +133,15 @@ hl.window_rule({
     size   = "(monitor_w*0.5) (monitor_h*0.78)",
 })
 
+-- Part3d Disk is always a floating window in the middle of the screen.
+hl.window_rule({
+    name  = "end4pC-part3d",
+    match = { class = "^end4pC-part3d$" },
+    float  = true,
+    center = true,
+    size   = "(monitor_w*0.59) (monitor_h*0.58)",
+})
+
 -- Task Manager (end4pC-tools tasks): the same kind of window as Tools, with a name of its own.
 hl.window_rule({
     name  = "end4pC-tasks",

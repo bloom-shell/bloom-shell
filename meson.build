@@ -170,6 +170,14 @@ executable('end4pC-calculat3', 'src/calc/calculat3.cpp', generated,
   install: false)
 test('calc', executable('calc-test', 'tests/calc/test_calc.cpp', cpp_args: ['-O1'], install: false), timeout: 30)
 
+# Part3d Disk: the disk manager (src/disks/). `lsblk` is read in a thread of its own; the reading and the rules of what may be written to are tested alone.
+executable('end4pC-part3d', 'src/disks/part3d.cpp', generated,
+  dependencies: [wayland_client, pangocairo, pangoft2, fontconfig, gdkpixbuf, rsvg, xkb, threads],
+  install: false)
+# The program that runs as root to write an image to a drive (started with pkexec by Part3d Disk); it checks the drive again by itself.
+executable('end4pC-part3d-write', 'src/disks/bootwrite.cpp', install: false)
+test('disks', executable('disks-test', 'tests/disks/test_disks.cpp', cpp_args: ['-O1'], install: false), timeout: 30)
+
 # View3r: the document viewer (src/pdf/). poppler reads and draws the pages in a thread of its own; where the pages go (zoom, turn, fit) is tested alone.
 poppler_glib = dependency('poppler-glib', required: false)
 if poppler_glib.found()
