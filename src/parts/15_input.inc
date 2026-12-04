@@ -68,7 +68,7 @@ void closeAllPopups(App& app) {
 // What a hot corner opens (a click on it, or the pointer entering it when that is turned on).
 void hotCornerAct(App& app, int corner, const std::string& output) {
     const auto act = app.cfg.cornerAction(corner, app.outputs.size() > 1 ? output : "");
-    if (act == "controlcenter") toggleControlCenter(app, false, corner == 0 || corner == 2 ? 1 : 2, output);  // (on the side of the corner)
+    if (act == "controlcenter") toggleControlCenter(app, false, output);
     else if (act == "media") toggleMediaPanel(app);
     else if (act == "wallpapers") toggleSelector(app, output);
     else if (act == "launcher") toggleLauncher(app);

@@ -702,8 +702,7 @@ void runSystemUpdate(const App& app) {
 }
 
 std::string focusedOutputName();  // (bar_popup_placement.inc)
-// forceSide: 1 opens it at the left of the screen, 2 at the right (a hot corner: on the side of the corner); 0 as usual (the right, or under the avatar).
-void openControlCenter(App& app, bool fromAvatar = false, int forceSide = 0, const std::string& connector = {}) {
+void openControlCenter(App& app, bool fromAvatar = false, const std::string& connector = {}) {
     if (app.cc.open()) return;
     closeSelector(app);
     closeLauncher(app);
@@ -719,8 +718,7 @@ void openControlCenter(App& app, bool fromAvatar = false, int forceSide = 0, con
     if (!connector.empty())
         for (const auto& candidate : app.bars)
             if (candidate->connector == connector) { clicked = candidate.get(); break; }
-    const std::string preference = fromAvatar ? "widget" : forceSide == 1 ? "start" :
-                                   forceSide == 2 ? "end" : app.cfg.controlCenterShortcutPosition;
+    const std::string preference = fromAvatar ? "widget" : app.cfg.controlCenterShortcutPosition;
     const auto placement = barPopupAnchor(app, clicked, preference, [&](const Bar& bar, bool vertical) {
         if (vertical) {
             for (const auto& item : sideItems(bar))
@@ -776,9 +774,9 @@ void retractControlCenter(App& app) {
     drawControlCenter(app);
 }
 
-void toggleControlCenter(App& app, bool fromAvatar = false, int forceSide = 0, const std::string& connector = {}) {
+void toggleControlCenter(App& app, bool fromAvatar = false, const std::string& connector = {}) {
     ControlCenter& C = app.cc;
-    if (!C.open()) { openControlCenter(app, fromAvatar, forceSide, connector); return; }
+    if (!C.open()) { openControlCenter(app, fromAvatar, connector); return; }
     if (popIsOut(C.anim)) {
         popReverse(C.anim, std::chrono::steady_clock::now());
         drawControlCenter(app);
