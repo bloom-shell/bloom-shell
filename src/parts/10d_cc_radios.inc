@@ -314,7 +314,7 @@ void ccDlgButton(App& app, int id) {
 void ccRadioMotion(App& app) {
     ControlCenter& C = app.cc;
     if (!C.pageOpen || C.slide < 1) return;
-    const int h = ccHitIndex(C.radio, app.pointerX - kCcRoom, app.pointerY - kCcRoom);
+    const int h = ccHitIndex(C.radio, app.pointerX - C.cardX, app.pointerY - C.cardY);
     const std::string key = h >= 0 ? C.radio.hits[h].key() : std::string();
     if (key == C.radio.hover) return;
     C.radio.hover = key;
@@ -326,7 +326,7 @@ void ccRadioClick(App& app) {
     ControlCenter& C = app.cc;
     CcRadio& R = C.radio;
     if (!C.pageOpen || C.slide < 1) return;
-    const double x = app.pointerX - kCcRoom, y = app.pointerY - kCcRoom;
+    const double x = app.pointerX - C.cardX, y = app.pointerY - C.cardY;
     const int h = ccHitIndex(R, x, y);
     if (h < 0) {
         if (R.dialog != CcDlgNone && !R.dlgBox.contains(x, y)) ccDlgClose(R);
