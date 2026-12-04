@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# end4pC installer (test version). Arch Linux only.
+# end4pC installer (test version). Arch Linux and Fedora.
 #
 #   ./install.sh                 asks before doing anything
 #   ./install.sh -y              no questions (what the defaults say)
@@ -123,7 +123,9 @@ comp_title() { case "$1" in hyprland) echo "Hyprland" ;; niri) echo "niri" ;; sw
 
 # ---------------------------------------------------------------------------------------------------------------- checks
 [ "$(id -u)" -ne 0 ] || die "do not run this as root: it asks for sudo only where it needs it"
-command -v pacman >/dev/null 2>&1 || die "this installer is for Arch Linux (pacman was not found)"
+if command -v pacman >/dev/null 2>&1; then DISTRO=arch   # the package manager decides: pacman is Arch, dnf is Fedora
+elif command -v dnf >/dev/null 2>&1; then DISTRO=fedora
+else die "this installer is for Arch Linux and Fedora (neither pacman nor dnf was found)"; fi
 [ -d "$HERE/dots" ] || DO_DOTS=0
 if [ -f "$HERE/../meson.build" ]; then  # run from a clone of the repository: the clone has to be ~/.config/end4pC (the Hyprland, niri and sway configs point there)
     [ "$(cd "$HERE/.." && pwd -P)" = "$(readlink -f "$PROJECT" 2>/dev/null || echo "$PROJECT")" ] || die "clone the repository into ~/.config/end4pC:  git clone <repository> ~/.config/end4pC  and run ~/.config/end4pC/installer/install.sh"
@@ -184,14 +186,55 @@ if [ "$DO_DOTS" = 1 ] && [ -d "$HERE/fonts" ]; then
 fi
 
 # ---------------------------------------------------------------------------------------------------------------- packages
+# The package manager is behind a few functions (pacman on Arch, dnf on Fedora). The lists are packages/pacman.txt, apps.txt and
+# compositors/<name>.txt for Arch, and packages/dnf.txt, apps.dnf.txt and compositors/<name>.dnf.txt for Fedora.
 read_list() { grep -vE '^\s*(#|$)' "$1" | sed 's/[[:space:]]*#.*$//'; }
+
+case "$DISTRO" in
+    arch)   PKG_LIST=pacman.txt; APPS_LIST=apps.txt; COMP_EXT=txt; PM_NAME="pacman, --needed" ;;
+    fedora) PKG_LIST=dnf.txt; APPS_LIST=apps.dnf.txt; COMP_EXT=dnf.txt; PM_NAME="dnf" ;;
+esac
+declare -A KNOWN=()   # Fedora: the names the repositories have (asked once for the whole list)
+
+pm_have() {  # already installed, or provided by something that is
+    case "$DISTRO" in
+        arch) pacman -T "$1" >/dev/null 2>&1 ;;
+        fedora) rpm -q --whatprovides "$1" >/dev/null 2>&1 ;;
+    esac
+}
+pm_known_load() {  # pm_known_load NAME...: asks the repositories about all the names at once (Arch asks one by one in pm_known)
+    [ "$DISTRO" = fedora ] || return 0
+    local n
+    KNOWN=()
+    while IFS= read -r n; do [ -n "$n" ] && KNOWN["$n"]=1; done < <(dnf repoquery -q --available --queryformat '%{name}\n' "$@" 2>/dev/null)
+    return 0
+}
+pm_known() {  # the repositories have this package
+    case "$DISTRO" in
+        arch) pacman -Si "$1" >/dev/null 2>&1 ;;
+        fedora) [ -n "${KNOWN[$1]:-}" ] ;;
+    esac
+}
+pm_install() {  # pm_install PACKAGE...
+    case "$DISTRO" in
+        arch) if [ "$ASSUME_YES" = 1 ]; then run sudo pacman -S --needed --noconfirm "$@"; else run sudo pacman -S --needed "$@"; fi ;;
+        fedora) if [ "$ASSUME_YES" = 1 ]; then run sudo dnf install -y "$@"; else run sudo dnf install "$@"; fi ;;
+    esac
+}
+copr_enabled() { compgen -G "/etc/yum.repos.d/_copr:copr.fedorainfracloud.org:${1/\//:}.repo" >/dev/null 2>&1; }
+copr_enable() {  # copr_enable owner/project: asks first (a COPR is a repository kept by one person)
+    copr_enabled "$1" && return 0
+    ask "Enable the COPR $1 (a repository kept by one person, not by Fedora)?" y || return 1
+    command -v dnf >/dev/null 2>&1 && ! rpm -q dnf-plugins-core >/dev/null 2>&1 && run sudo dnf install -y dnf-plugins-core
+    run sudo dnf copr enable -y "$1" || { warn "could not enable the COPR $1"; return 1; }
+}
 
 # pick_apps FILE: shows "package | description" lines numbered; the user picks numbers (Enter = all, n = none). Sets PICKED.
 pick_apps() {
     local names=() descs=() line n d i reply
     while IFS= read -r line; do
         n="$(sed 's/[[:space:]]*|.*$//' <<<"$line")"; d="$(sed -n 's/^[^|]*|[[:space:]]*//p' <<<"$line")"
-        pacman -T "$n" >/dev/null 2>&1 && continue   # already there
+        pm_have "$n" && continue   # already there
         names+=("$n"); descs+=("$d")
     done < <(read_list "$1")
     PICKED=()
@@ -207,43 +250,126 @@ pick_apps() {
     esac
 }
 
-if [ "$DO_PACKAGES" = 1 ]; then
-    section "Packages (pacman, --needed)"
-    mapfile -t wanted < <(read_list "$HERE/packages/pacman.txt")
-    for c in "${COMPOSITORS[@]}"; do   # what each compositor needs (packages/compositors/<name>.txt)
-        [ -f "$HERE/packages/compositors/$c.txt" ] && mapfile -t -O "${#wanted[@]}" wanted < <(read_list "$HERE/packages/compositors/$c.txt")
+# Skips an optional entry "name|path:..." / "name|font:..." when that is already on the machine, whichever package put it there.
+# (The AUR cursor theme conflicts with the one the illogical-impulse packages install.) Returns 0 when it is there.
+already_there() {  # already_there NAME HINT
+    local hp fonts
+    pm_have "$1" && { ok "$1: already installed or provided by another package (skipped)"; return 0; }
+    case "$2" in
+        path:*) hp="${2#path:}"; hp="${hp/#\~/$HOME}"  # (a leading ~ is the home folder)
+                [ -e "$hp" ] && { echo "    $1: $hp is already there (skipped)"; return 0; } ;;
+        font:*) fonts="$(fc-list 2>/dev/null || true)"  # (a variable: `fc-list | grep -q` dies of SIGPIPE under pipefail)
+                grep -qi -- "${2#font:}" <<<"$fonts" && { echo "    $1: the font ${2#font:} is already there (skipped)"; return 0; } ;;
+    esac
+    return 1
+}
+
+# Arch: the AUR helper (yay or paru) installs the optional packages of aur.txt (and SwayFX, for sway).
+install_aur() {
+    local helper="" entry p hint
+    command -v yay >/dev/null 2>&1 && helper=yay
+    [ -n "$helper" ] || { command -v paru >/dev/null 2>&1 && helper=paru; }
+    if [ -z "$helper" ]; then
+        warn "no AUR helper (yay or paru): the AUR packages are skipped (see packages/aur.txt)"
+        return 0
+    fi
+    ask "Try the optional AUR packages with $helper --needed?" y || return 0
+    mapfile -t aur < <(read_list "$HERE/packages/aur.txt")
+    for c in "${COMPOSITORS[@]}"; do   # SwayFX for sway (packages/compositors/<name>.aur.txt)
+        [ -f "$HERE/packages/compositors/$c.aur.txt" ] && mapfile -t -O "${#aur[@]}" aur < <(read_list "$HERE/packages/compositors/$c.aur.txt")
     done
-    pick_apps "$HERE/packages/apps.txt"
+    for entry in "${aur[@]}"; do
+        p="${entry%%|*}"; hint=""
+        [[ "$entry" == *"|"* ]] && hint="${entry#*|}"
+        already_there "$p" "$hint" && continue
+        say "AUR: $p"
+        if [ "$ASSUME_YES" = 1 ]; then run "$helper" -S --needed --noconfirm "$p" || warn "$p failed: go on without it"
+        else run "$helper" -S --needed "$p" || warn "$p failed: go on without it"; fi
+    done
+}
+
+# Fedora: the optional programs of copr.txt, each from its COPR (asked first).
+install_copr_extras() {
+    local entry repo p hint rest
+    ask "Try the optional programs that only a COPR has (packages/copr.txt)?" y || return 0
+    while IFS= read -r entry; do
+        repo="${entry%%|*}"; rest="${entry#*|}"; p="${rest%%|*}"; hint=""
+        [[ "$rest" == *"|"* ]] && hint="${rest#*|}"
+        already_there "$p" "$hint" && continue
+        say "COPR: $p ($repo)"
+        copr_enable "$repo" || { warn "$p skipped: its COPR is not enabled"; continue; }
+        pm_install "$p" || warn "$p failed: go on without it"
+    done < <(read_list "$HERE/packages/copr.txt")
+}
+
+# Fedora: fonts it does not package are downloaded from their project (packages/fonts-download.txt): "Family | archive".
+install_downloaded_fonts() {
+    local line family url dest tmp fonts_now
+    fonts_now="$(fc-list 2>/dev/null || true)"
+    while IFS= read -r line; do
+        family="$(sed 's/[[:space:]]*|.*$//' <<<"$line")"; url="$(sed -n 's/^[^|]*|[[:space:]]*//p' <<<"$line")"
+        if grep -qi -- "$family" <<<"$fonts_now"; then ok "$family: already installed (skipped)"; continue; fi
+        ask "Download the font $family ($url)?" y || continue
+        dest="${XDG_DATA_HOME:-$HOME/.local/share}/fonts/${family// /}"
+        if [ "$DRY" = 1 ]; then info "[dry-run] download $url -> $dest"; continue; fi
+        tmp="$(mktemp -d)"
+        if curl -fsSL "$url" -o "$tmp/font.tar.xz" && mkdir -p "$dest" && tar -xJf "$tmp/font.tar.xz" -C "$dest"; then
+            ok "$family -> $dest"
+            command -v fc-cache >/dev/null 2>&1 && fc-cache -f "$dest" >/dev/null 2>&1 || true
+        else warn "$family failed: go on without it"; fi
+        rm -rf "$tmp"
+    done < <(read_list "$HERE/packages/fonts-download.txt")
+}
+
+if [ "$DO_PACKAGES" = 1 ]; then
+    section "Packages ($PM_NAME)"
+    if [ "$DISTRO" = fedora ] && [ "$DO_AUR" = 1 ]; then   # Hyprland is not in Fedora: its COPR has to be enabled before the lists are checked
+        for c in "${COMPOSITORS[@]}"; do
+            [ -f "$HERE/packages/compositors/$c.copr.txt" ] || continue
+            while IFS= read -r repo; do copr_enable "$repo" || warn "without the COPR $repo the packages of $c are not available"; done < <(read_list "$HERE/packages/compositors/$c.copr.txt")
+        done
+    fi
+    mapfile -t wanted < <(read_list "$HERE/packages/$PKG_LIST")
+    for c in "${COMPOSITORS[@]}"; do   # what each compositor needs (packages/compositors/<name>.txt)
+        [ -f "$HERE/packages/compositors/$c.$COMP_EXT" ] && mapfile -t -O "${#wanted[@]}" wanted < <(read_list "$HERE/packages/compositors/$c.$COMP_EXT")
+    done
+    pick_apps "$HERE/packages/$APPS_LIST"
     wanted+=("${PICKED[@]}")
     if [ "$ASSUME_YES" != 1 ]; then
         read -r -p "  ${C}?${N} Add other packages? names separated by spaces, ${B}Enter${N} = none: " extra || extra=""
         # shellcheck disable=SC2206
         [ -z "$extra" ] || wanted+=($extra)
     fi
+    pm_known_load "${wanted[@]}"
     available=() missing=() provided=()
     for p in "${wanted[@]}"; do
         # `--needed` only knows the exact name: a package another one provides (adw-gtk-theme-git provides adw-gtk-theme) would be
-        # installed too, and the two conflict. `pacman -T` knows what is provided, so what is already satisfied is skipped.
-        if pacman -T "$p" >/dev/null 2>&1; then provided+=("$p")
-        elif pacman -Si "$p" >/dev/null 2>&1; then available+=("$p")
+        # installed too, and the two conflict. pm_have knows what is provided, so what is already satisfied is skipped.
+        if pm_have "$p"; then provided+=("$p")
+        elif pm_known "$p"; then available+=("$p")
         else missing+=("$p"); fi
     done
     [ "${#provided[@]}" -eq 0 ] || ok "already installed or provided by another package: ${#provided[@]} (skipped)"
     [ "${#missing[@]}" -eq 0 ] || warn "not in your repositories (skipped): ${missing[*]}"
-    # sudo refreshes the databases only when asked: a fresh machine needs -Sy once
     if [ "${#available[@]}" -eq 0 ]; then
         info "nothing to install from the repositories"  # (pacman would stop with "no targets specified")
-    elif ask "Install ${#available[@]} packages with sudo pacman -S --needed?" y; then
-        if [ "$ASSUME_YES" = 1 ]; then run sudo pacman -S --needed --noconfirm "${available[@]}"
-        else run sudo pacman -S --needed "${available[@]}"; fi
+    elif ask "Install ${#available[@]} packages with sudo $([ "$DISTRO" = arch ] && echo 'pacman -S --needed' || echo 'dnf install')?" y; then
+        # dnf reports a failed %post script of any package as a failed transaction even when everything was installed: say so and go on
+        if [ "$DISTRO" = fedora ]; then pm_install "${available[@]}" || warn "dnf reported an error (see above). Packages already installed stay; run the installer again to retry the rest."
+        else pm_install "${available[@]}"; fi
     fi
+    if [ "$DISTRO" = fedora ]; then
+        [ "$DO_AUR" = 1 ] && install_copr_extras
+        install_downloaded_fonts
+        has_comp sway && warn "Fedora has plain sway, not SwayFX: the sway config reports its shadow, blur and rounded-corner lines as errors."
+    else
     # packages that are not in the AUR: the ones the Quickshell setup (dots-hyprland) builds from its own folder (packages/local/<name>/PKGBUILD)
     # `name|path:...` in packages/local/list.txt: skipped when that is already on the machine, whichever package put it there
     if [ -d "$HERE/packages/local" ]; then
         for pk in "$HERE"/packages/local/*/PKGBUILD; do
             [ -f "$pk" ] || continue
             name="$(basename "$(dirname "$pk")")"
-            if pacman -T "$name" >/dev/null 2>&1 || [ -d /usr/share/icons/Bibata-Modern-Classic ] || [ -d "$HOME/.local/share/icons/Bibata-Modern-Classic" ]; then
+            if pm_have "$name" || [ -d /usr/share/icons/Bibata-Modern-Classic ] || [ -d "$HOME/.local/share/icons/Bibata-Modern-Classic" ]; then
                 ok "$name: Bibata-Modern-Classic is already installed (skipped)"; continue
             fi
             say "Local package: $name (makepkg)"
@@ -257,37 +383,10 @@ if [ "$DO_PACKAGES" = 1 ]; then
             fi
         done
     fi
-    if [ "$DO_AUR" = 1 ]; then
-        helper=""
-        command -v yay >/dev/null 2>&1 && helper=yay
-        [ -n "$helper" ] || { command -v paru >/dev/null 2>&1 && helper=paru; }
-        if [ -z "$helper" ]; then
-            warn "no AUR helper (yay or paru): the AUR packages are skipped (see packages/aur.txt)"
-        elif ask "Try the optional AUR packages with $helper --needed?" y; then
-            mapfile -t aur < <(read_list "$HERE/packages/aur.txt")
-            for c in "${COMPOSITORS[@]}"; do   # SwayFX for sway (packages/compositors/<name>.aur.txt)
-                [ -f "$HERE/packages/compositors/$c.aur.txt" ] && mapfile -t -O "${#aur[@]}" aur < <(read_list "$HERE/packages/compositors/$c.aur.txt")
-            done
-            for entry in "${aur[@]}"; do
-                # "name|path:/usr/share/icons/X" or "name|font:Family": skipped when that thing is already on the machine, whichever package put it
-                # there (the AUR cursor theme conflicts with the one the illogical-impulse packages install)
-                p="${entry%%|*}"; hint=""
-                [[ "$entry" == *"|"* ]] && hint="${entry#*|}"
-                if pacman -T "$p" >/dev/null 2>&1; then ok "$p: already installed or provided by another package (skipped)"; continue; fi
-                case "$hint" in
-                    path:*) hp="${hint#path:}"; hp="${hp/#\~/$HOME}"  # (a leading ~ is the home folder)
-                            [ -e "$hp" ] && { echo "    $p: $hp is already there (skipped)"; continue; } ;;
-                    font:*) fonts="$(fc-list 2>/dev/null || true)"  # (a variable: `fc-list | grep -q` dies of SIGPIPE under pipefail)
-                            grep -qi -- "${hint#font:}" <<<"$fonts" && { echo "    $p: the font ${hint#font:} is already there (skipped)"; continue; } ;;
-                esac
-                say "AUR: $p"
-                if [ "$ASSUME_YES" = 1 ]; then run "$helper" -S --needed --noconfirm "$p" || warn "$p failed: go on without it"
-                else run "$helper" -S --needed "$p" || warn "$p failed: go on without it"; fi
-            done
-        fi
-    fi
-    if has_comp sway && ! pacman -T swayfx >/dev/null 2>&1 && ! { command -v sway >/dev/null 2>&1 && sway --version 2>/dev/null | grep -qi swayfx; }; then
+    [ "$DO_AUR" = 1 ] && install_aur
+    if has_comp sway && ! pm_have swayfx && ! { command -v sway >/dev/null 2>&1 && sway --version 2>/dev/null | grep -qi swayfx; }; then
         warn "SwayFX is not installed (it is only in the AUR: yay -S swayfx). The sway config needs it: plain sway reports its shadow, blur and rounded-corner lines as errors."
+    fi
     fi
 fi
 
@@ -515,7 +614,9 @@ fi
 
 # ---------------------------------------------------------------------------------------------------------------- first palette
 section "First colours"
-if [ "$DRY" != 1 ] && command -v matugen >/dev/null 2>&1; then
+if [ -f "$HOME/.local/state/end4pC/generated/colors.json" ]; then
+    ok "there is a palette already: it stays as it is (change it in Settings -> Appearance)"
+elif [ "$DRY" != 1 ] && command -v matugen >/dev/null 2>&1; then
     wall=""
     for dir in "$HOME/Pictures/Wallpapers" "$HOME/Pictures"; do
         [ -d "$dir" ] || continue

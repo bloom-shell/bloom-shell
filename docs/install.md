@@ -53,7 +53,9 @@ The build looks for the protocol XML files in `/usr/share/wayland-protocols` and
 
 The shell has to live in **`~/.config/end4pC`**: the Hyprland, niri and sway files of this repository point there.
 
-### Arch Linux: the installer
+### Arch Linux and Fedora: the installer
+
+The installer picks `pacman` or `dnf` by what it finds. On Fedora, Hyprland is not in the repositories: it comes from the `lionheartp/Hyprland` COPR (a repository kept by one person, so the installer asks first), and the Nerd fonts are downloaded from their project. Fedora has plain sway, not SwayFX.
 
 ```bash
 git clone https://github.com/pctrade/end4pC.git ~/.config/end4pC

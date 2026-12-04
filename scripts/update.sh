@@ -111,7 +111,7 @@ say "${G}updated to $(version)${N}"
 if [ -x "$BUILD/end4pC-play3r" ]; then
     "$PROJECT/scripts/install-desktop-entries.sh" >/dev/null 2>&1 && echo "Play3r, Fil3s, T3xt, Imag3s, Calculat3, View3r, Vid3os and Softwar3 are in your application menu: look for them in the launcher, or run  end4pC play3r / fil3s / t3xt / imag3s / calculat3 / view3r / vid3os / softwar3" || true
 else
-    echo "Play3r (the music player) was not built: it needs ffmpeg, taglib and the PipeWire headers (Arch: pacman -S ffmpeg taglib pipewire), then  end4pC update  or  ninja -C $BUILD"
+    echo "Play3r (the music player) was not built: it needs ffmpeg, taglib and the PipeWire headers (Arch: pacman -S ffmpeg taglib pipewire; Fedora: dnf install ffmpeg-free-devel taglib-devel pipewire-devel), then  end4pC update  or  ninja -C $BUILD"
 fi
 if [ "$STASHED" = 1 ]; then
     echo "Your changes to the shell's files were set aside, not lost. To see them:  git -C \"$PROJECT\" stash show -p"

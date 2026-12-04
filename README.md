@@ -38,7 +38,7 @@ A showcase of the shell by [Geminiafk](https://github.com/Geminiafk) (click the 
 It started as a C++ port of my Quickshell config and keeps its Material 3 look.
 
 > [!WARNING]
-> **Pre-alpha.** The project changes quickly and things may break. Tested on Arch Linux with Hyprland 0.57.1 (Lua config); niri and sway (SwayFX) are supported too.
+> **Pre-alpha.** The project changes quickly and things may break. Tested on Arch Linux with Hyprland 0.57.1 (Lua config); niri and sway (SwayFX) are supported too. Fedora 45 is supported by the installer (packages and build checked in a container; the graphical session is not tested yet).
 
 ---
 
@@ -54,7 +54,7 @@ The full list is in [Features](docs/features.md).
 
 ## Install
 
-On Arch Linux the installer does everything (it asks before it changes anything, and moves your old configs to a backup, never deletes them):
+On Arch Linux and Fedora the installer does everything (it asks before it changes anything, and moves your old configs to a backup, never deletes them):
 
 ```bash
 git clone https://github.com/pctrade/end4pC.git ~/.config/end4pC

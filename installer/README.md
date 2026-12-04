@@ -1,7 +1,7 @@
 # end4pC installer
 
 A light Wayland shell written in C++ (bar, launcher, notifications, wallpaper, widgets, Settings) for **Hyprland, niri and sway
-(SwayFX)**, with the dotfiles it was made to work with. **Arch Linux only.**
+(SwayFX)**, with the dotfiles it was made to work with. **Arch Linux and Fedora.** On Fedora (dnf) the lists are `packages/dnf.txt`, `apps.dnf.txt` and `compositors/<name>.dnf.txt`; Hyprland, `hyprpicker`, Bibata and a few more come from a COPR (it asks before enabling each one; `packages/copr.txt`), and the Nerd fonts are downloaded (`packages/fonts-download.txt`). Fedora has plain sway, not SwayFX.
 
 ```bash
 git clone https://github.com/pctrade/end4pC.git ~/.config/end4pC
