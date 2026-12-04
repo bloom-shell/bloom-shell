@@ -1,5 +1,5 @@
 // View3r: the document viewer of the shell. A window of its own (a separate program, like Play3r, Fil3s, T3xt, Imag3s, Vid3os and Calculat3): it shows a PDF
-// as one long column of pages you scroll through, zooms, turns, searches, follows the links and selects text to copy. poppler (poppler-glib) reads and
+// in pages or spreads you can scroll through, zooms, turns, searches, follows the links and selects text to copy. poppler (poppler-glib) reads and
 // draws the pages in a thread of its own, so the window never waits for one. No toolkit.
 //   end4pC-view3r [file.pdf]     without arguments it asks for a document
 #include <cairo.h>
@@ -65,9 +65,12 @@ enum class Overlay { None, Find, Goto, Password };
 enum class Fit { Width, Page, Custom };
 enum class SideTab { Pages, Outline };
 enum class Style { Glyph, Word, Line };
+enum class Selection { Browse, Text, Area };
+enum class PageColor { Light, Invert, InvertLuma, Grayscale };
+enum class Menu { None, File, Recent, Modes, View, Select, Color };
 
-enum Id { None, BtnClose, BtnOpen, BtnSide, BtnFind, BtnRotate, BtnInvert, BtnZoomIn, BtnZoomOut, ZoomChip, PageChip, Pages, Thumb, OutlineRow, TabBtn, FindPrev, FindNext, FindCase,
-          FindClose, FieldBox, DlgOk, DlgCancel, Scrim, ScrollTrack, FullBtn };
+enum Id { None, BtnClose, BtnSide, BtnFind, BtnRotate, BtnInvert, BtnZoomIn, BtnZoomOut, ZoomChip, PageChip, Pages, Thumb, OutlineRow, TabBtn, FindPrev, FindNext, FindCase,
+          FindClose, FieldBox, DlgOk, DlgCancel, Scrim, ScrollTrack, FullBtn, BtnFile, BtnModes, MenuItem };
 struct Hit { Rect r; int id, arg; };
 
 struct Buffer {
@@ -86,12 +89,12 @@ struct OutlineItem { std::string title; int page = 0; int depth = 0; };
 struct LinkArea { pv::Box r; int page = -1; std::string uri; };  // in points on its page
 
 // A page drawn by the thread: what it was drawn for, so a later zoom or turn knows it is out of date.
-struct Want { uint64_t doc = 0; int page = 0; double scale = 1; int rot = 0; bool invert = false; bool thumb = false; };
+struct Want { uint64_t doc = 0; int page = 0; double scale = 1; int rot = 0; PageColor pageColor = PageColor::Light; bool thumb = false; };
 struct PageImage {
     cairo_surface_t* s = nullptr;
     double scale = 0;
     int rot = 0;
-    bool invert = false;
+    PageColor pageColor = PageColor::Light;
     void clear() { if (s) cairo_surface_destroy(s); s = nullptr; }
 };
 struct Done { Want w; cairo_surface_t* s = nullptr; };
@@ -169,11 +172,23 @@ struct App {
     Fit fit = Fit::Width;
     double zoom = 1;
     int rot = 0;
-    bool invert = false;
+    PageColor pageColor = PageColor::Light;
+    PageColor darkColor = PageColor::Invert;
+    pv::View view = pv::View::Single, readingView = pv::View::Single;
+    bool continuous = true;
+    int pagedPage = 0;
+    Menu menu = Menu::None;
+    double menuAnchor = kPad;
+    int recentOffset = 0;
+    std::vector<std::string> recent;
+    Selection selection = Selection::Text;
     pv::Layout layout;
     double layoutZoom = -1;
     int layoutRot = -1;
-    size_t layoutPages = 0;
+    Fit layoutFit = Fit::Width;
+    pv::View layoutView = pv::View::Single;
+    double layoutW = 0, layoutH = 0;
+    int layoutFitPage = 0;
     double scrollY = 0, scrollTarget = 0, panX = 0;
     Clock::time_point scrollAt{}, lastStep = Clock::now();
     Rect area;                         // where the pages are drawn

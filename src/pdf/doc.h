@@ -5,7 +5,7 @@
 void wake() { const char c = 1; if (g_wakeFd >= 0 && write(g_wakeFd, &c, 1) < 0) {} }
 
 bool sameWant(const Want& a, const Want& b) {
-    return a.doc == b.doc && a.page == b.page && a.thumb == b.thumb && a.rot == b.rot && a.invert == b.invert && std::fabs(a.scale - b.scale) < 1e-6;
+    return a.doc == b.doc && a.page == b.page && a.thumb == b.thumb && a.rot == b.rot && a.pageColor == b.pageColor && std::fabs(a.scale - b.scale) < 1e-6;
 }
 
 // ---- opening -----------------------------------------------------------------------------------------------------------------------------
@@ -92,7 +92,7 @@ void startLoad(const std::string& path, const std::string& password) {
 
 // ---- drawing a page (in the thread) ------------------------------------------------------------------------------------------------------
 cairo_surface_t* renderPage(const Want& w) {
-    std::lock_guard<std::mutex> lock(g.docMutex);
+    std::unique_lock<std::mutex> lock(g.docMutex);
     if (!g.doc || w.doc != g.docSerial.load()) return nullptr;
     PopplerPage* page = poppler_document_get_page(g.doc, w.page);
     if (!page) return nullptr;
@@ -115,14 +115,33 @@ cairo_surface_t* renderPage(const Want& w) {
     }
     cairo_scale(cr, s, s);
     poppler_page_render(page, cr);
-    if (w.invert) {  // the colours turned over: a white page reads as a dark one
-        cairo_identity_matrix(cr);
-        cairo_set_operator(cr, CAIRO_OPERATOR_DIFFERENCE);
-        cairo_set_source_rgb(cr, 1, 1, 1);
-        cairo_paint(cr);
-    }
     cairo_destroy(cr);
     g_object_unref(page);
+    lock.unlock();
+    if (w.pageColor != PageColor::Light) {
+        cairo_surface_flush(img);
+        auto* data = cairo_image_surface_get_data(img);
+        const int stride = cairo_image_surface_get_stride(img);
+        for (int y = 0; y < ih; ++y) {
+            auto* pixels = reinterpret_cast<uint32_t*>(data + static_cast<size_t>(y) * stride);
+            for (int x = 0; x < iw; ++x) {
+                const uint32_t rgb = pixels[x];
+                if (w.pageColor == PageColor::Invert) {
+                    pixels[x] = rgb ^ 0x00ffffff;
+                    continue;
+                }
+                const int r = (rgb >> 16) & 255, g = (rgb >> 8) & 255, b = rgb & 255;
+                const int luma = (54 * r + 183 * g + 19 * b + 128) >> 8;
+                const int target = 255 - luma;
+                const auto channel = [&](int value) -> uint32_t {
+                    if (w.pageColor == PageColor::Grayscale) return target;
+                    return std::clamp(value + target - luma, 0, 255);
+                };
+                pixels[x] = 0xff000000 | (channel(r) << 16) | (channel(g) << 8) | channel(b);
+            }
+        }
+        cairo_surface_mark_dirty(img);
+    }
     return img;
 }
 
@@ -292,6 +311,10 @@ PopplerRectangle selectionRect(int page, const Spot& a, const Spot& b) {
     if (page == b.page) { r.x2 = b.p.x; r.y2 = b.p.y; }
     return r;
 }
+PopplerRectangle areaSelection() {
+    const auto a = g.selA.p, b = g.selB.p;
+    return {std::min(a.x, b.x), std::min(a.y, b.y), std::max(a.x, b.x), std::max(a.y, b.y)};
+}
 std::string selectionText() {
     if (!g.haveSelection || !g.doc) return "";
     Spot a, b;
@@ -301,8 +324,9 @@ std::string selectionText() {
     for (int page = a.page; page <= b.page && page < static_cast<int>(g.sizes.size()); page++) {
         PopplerPage* p = poppler_document_get_page(g.doc, page);
         if (!p) continue;
-        PopplerRectangle r = selectionRect(page, a, b);
-        if (gchar* t = poppler_page_get_selected_text(p, popplerStyle(), &r)) {
+        const bool area = g.selection == Selection::Area;
+        PopplerRectangle r = area ? areaSelection() : selectionRect(page, a, b);
+        if (gchar* t = area ? poppler_page_get_text_for_area(p, &r) : poppler_page_get_selected_text(p, popplerStyle(), &r)) {
             if (!out.empty() && *t) out += '\n';
             out += t;
             g_free(t);
@@ -316,6 +340,11 @@ void rebuildSelection() {
     g.selRects.clear();
     g.selDirty = false;
     if (!g.haveSelection || !g.doc) return;
+    if (g.selection == Selection::Area) {
+        const auto r = areaSelection();
+        g.selRects[g.selA.page] = {{r.x1, r.y1, r.x2 - r.x1, r.y2 - r.y1}};
+        return;
+    }
     Spot a, b;
     orderedSelection(a, b);
     std::lock_guard<std::mutex> lock(g.docMutex);

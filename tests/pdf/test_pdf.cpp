@@ -29,6 +29,15 @@ int main() {
     CHECK(near(pv::fitPage({600, 800}, 0, 700, 900, 50), std::min(600.0 / 600, 800.0 / 800)));
     CHECK(near(pv::fitPage({600, 800}, 1, 700, 900, 50), std::min(600.0 / 800, 800.0 / 600)));
     CHECK(pv::pageAt(pv::layoutPages({}, 1, 0, 10), 5) == -1);
+    const auto facing = pv::layoutPages(pages, 1, 0, 10, pv::View::Facing);
+    CHECK(near(facing.top[0], facing.top[1]) && near(facing.top[2], 810));
+    CHECK(near(facing.left[1] - facing.left[0], 610) && near(facing.widest, 1210));
+    CHECK(pv::pageAt(facing, 5) == 0 && facing.rowLast[0] == 1 && facing.rowLast[2] == 2);
+    const auto cover = pv::layoutPages(pages, 1, 0, 10, pv::View::FacingCover);
+    CHECK(near(cover.left[0], -300) && near(cover.top[1], cover.top[2]));
+    CHECK(pv::pageAt(cover, 810) == 1 && cover.rowLast[1] == 2);
+    const auto grid = pv::layoutPages(pages, 1, 1, 10, pv::View::Overview);
+    CHECK(near(grid.total, 800) && grid.rowLast[0] == 2 && near(grid.left[2] - grid.left[1], 810));
     // a point goes to the screen and back, in every turn; the corners of the page land on the corners of the turned page
     const pv::Size page{600, 800};
     for (int rot = 0; rot < 4; rot++) {
