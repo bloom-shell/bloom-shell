@@ -18,3 +18,28 @@ The file manager, a program of its own (`end4pC-fil3s`, or `end4pC fil3s [folder
 - **Empty folders** show a Material shape with two buttons, *New file* and *New folder*.
 - **Places:** they are yours: right-click a folder > *Add to Places* (or right-click an empty part of the folder you are in), right-click a place > *Remove from Places*, hold the left button on a place for half a second to pick it up and drag it to another position. The list is saved in `~/.local/share/end4pC/fil3s-places.txt` (one folder per line); *Reset Places* in the menu of the blank part of the sidebar brings the usual ones back.
 - Keys: type to search, arrows move, Shift extends, Ctrl toggles (Ctrl+Space, Ctrl+arrows), Ctrl+A all, Enter opens, Backspace or Alt+Up goes up, Alt+Left / Right back and forward, F2 renames, Delete trashes (Shift+Delete deletes for good), Ctrl+C / X / V, Ctrl+H hidden files, Ctrl+1 / 2 grid and list, Ctrl+Shift+N new folder, F5 refresh, Ctrl+Q closes.
+
+## Fil3s as the Open and Save dialog of other programs
+
+When you press Ctrl+O in Geany, save a download in Firefox or attach a file in a chat, the program does not draw that dialog itself: it asks `xdg-desktop-portal`, which opens whatever file chooser is set up. end4pC ships one that opens Fil3s, so every program that uses the portal (GTK, Qt and Electron programs, Firefox, Flatpak apps) gets your file manager instead of the system's dialog.
+
+**It is on when Fil3s is your default file manager.** Choose it in *Settings > System > Default Apps > File manager* (or run `xdg-mime default end4pC-fil3s.desktop inode/directory`, then open that page once). Choosing another file manager there turns it off again.
+
+**By hand, with a script:** `scripts/fil3s-chooser.sh on`, `off` or `status`. It needs the shell built (`ninja -C build`), no root, and touches only your home folder:
+
+| What | Where |
+|---|---|
+| The chooser service | `build/end4pC-portal-filechooser` (it quits by itself after a minute without requests; the bus starts it again when needed) |
+| Its D-Bus service file | `~/.local/share/dbus-1/services/org.freedesktop.impl.portal.desktop.end4pc.service` |
+| Its portal definition | `~/.local/share/xdg-desktop-portal/portals/end4pc.portal` |
+| The portal preference | the `org.freedesktop.impl.portal.FileChooser` line of `~/.config/xdg-desktop-portal/<desktop>-portals.conf` (or `portals.conf`): `end4pc` goes first and what was there stays after it, so `off` puts the file back as it was |
+
+While the script runs it restarts `xdg-desktop-portal` once; programs that are already open pick the new dialog the next time they ask. Programs that bypass the portal (some Wine and old GTK 2 programs) keep their own dialog.
+
+**What the dialog does:** the same window as Fil3s, without the file operations, with a button at the bottom (*Open*, *Select* for folders or *Save*). It shows only the files the program asked for (its filter), lets you choose several files when the program allows it, and when saving asks for the name, with the one the program suggested already typed in; if the file exists you are asked to press *Save* again to replace it. Esc, or closing the window, cancels. The window is a floating one: the size is a window rule (`end4pC-fil3s-picker` in `hyprland/end4pC.lua`, 60 % of the screen wide and 70 % tall, centred).
+
+**Using it yourself:** `end4pC-fil3s --pick [--dir] [--save NAME] [--multiple] [--title TEXT] [--filter "*.png;*.jpg"] [folder]` prints the chosen paths, one per line, and exits with 1 when nothing was chosen, so a script can use it like `zenity --file-selection`:
+
+```sh
+file=$(end4pC-fil3s --pick --filter "*.md" ~/Documents) && echo "chose $file"
+```

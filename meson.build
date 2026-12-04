@@ -148,6 +148,9 @@ executable('end4pC-fil3s', 'src/files/fil3s.cpp', generated,
   dependencies: [wayland_client, pangocairo, pangoft2, fontconfig, gdkpixbuf, rsvg, xkb, threads, gio],
   install: false)
 
+# The file chooser of the system (src/portal_chooser.c): xdg-desktop-portal asks it for the dialogs of other programs and it opens Fil3s in --pick mode.
+executable('end4pC-portal-filechooser', 'src/portal_chooser.c', dependencies: [sdbus], install: false)
+
 # T3xt: the text editor (src/editor/). Its own libraries are only the ones every window of the shell uses; the highlighter and the document are tested alone.
 executable('end4pC-t3xt', 'src/editor/editor.cpp', generated,
   dependencies: [wayland_client, pangocairo, pangoft2, fontconfig, gdkpixbuf, rsvg, xkb, threads],

@@ -57,7 +57,7 @@ void rebuildView() {
     const std::string needle = lowerCase(pane().search.s);
     for (size_t i = 0; i < pane().entries.size(); i++) {
         const Entry& e = pane().entries[i];
-        if (g.pickMarkdown && !e.dir && (!e.regular || !markdownFilename(e.name))) continue;
+        if (g.pick.on && !e.dir && (g.pick.dir || !e.regular || !pickAccepts(e.name))) continue;
         if (e.hidden && !pane().showHidden && needle.empty()) continue;
         if (!needle.empty() && e.lower.find(needle) == std::string::npos) continue;
         pane().view.push_back(static_cast<int>(i));
@@ -148,7 +148,7 @@ std::string viewPrefsFile() { return dataDir() + "/fil3s.txt"; }
 std::string placesViewFile() { return dataDir() + "/fil3s-places-view"; }
 
 void saveViewPrefs(bool updateDefaults) {
-    if (g.pickMarkdown) return;
+    if (g.pick.on) return;
     static const char* sorts[] = {"name", "size", "date", "type", "extension", "accessed", "created"};
     static const char* modes[] = {"icons", "details", "compact"};
     if (updateDefaults && pane().directoryView == DirectoryView{}) g.defaultView = pane();
@@ -279,17 +279,23 @@ bool validName(const std::string& n) {
     for (const unsigned char c : n) if (c == '/' || c < 0x20 || c == 0x7f) return false;
     return true;
 }
-void pickMarkdownPath(const std::string& path) {
-    if (!markdownFilename(path)) { say(i18n::tr("Choose a Markdown file")); return; }
-    g.pickedPath = path;
+void commitPick(std::vector<std::string> paths) {
+    g.pick.paths = std::move(paths);
     g.running = false;
+}
+void openDialog(Dlg d, const std::string& initial = "", const std::string& target = "");
+// A file was opened (double click, Enter, the address): the file chooser takes it, or asks for the name when saving.
+void pickFile(const std::string& path) {
+    if (g.pick.dir) return;
+    if (g.pick.save) openDialog(Dlg::SaveAs, fs::path(path).filename().string());
+    else commitPick({path});
 }
 void openEntry(int i) {
     const Entry& e = entryAt(i);
     if (e.dir) { navigate(e.path); return; }
     if (inTrash()) { say(i18n::tr("Restore it from the Trash to open it")); return; }
     if (!e.regular) { say(i18n::tr("That is not a regular file")); return; }
-    if (g.pickMarkdown) pickMarkdownPath(e.path);
+    if (g.pick.on) pickFile(e.path);
     else launchDetached("xdg-open", e.path.c_str());
 }
 void openAddress(bool selectPath = true) {
@@ -324,7 +330,7 @@ void submitAddress() {
     const auto type = path.empty() ? fs::file_status{} : fs::status(path, ec);
     if (!ec && fs::is_directory(type)) navigate(path.string());
     else if (!ec && fs::is_regular_file(type)) {
-        if (g.pickMarkdown) pickMarkdownPath(path.string());
+        if (g.pick.on) pickFile(path.string());
         else launchDetached("xdg-open", path.c_str());
         g.focus = 0;
         g.dirty = true;
@@ -335,7 +341,7 @@ void toggleHidden() {
     const bool show = !pane().showHidden;
     if (!pane().directoryView.showHidden) {
         g.defaultView.showHidden = show;
-        if (!g.pickMarkdown && !rememberHidden(show)) say(i18n::tr("Could not save the hidden files preference"));
+        if (!g.pick.on && !rememberHidden(show)) say(i18n::tr("Could not save the hidden files preference"));
         auto& other = g.panes[1 - g.activePane];
         if (g.split && !other.directoryView.showHidden) { other.showHidden = show; other.viewDirty = true; }
     }
@@ -383,7 +389,7 @@ void emptyTrash() {
     for (fs::directory_iterator it(trashFiles(), ec), end; !ec && it != end; it.increment(ec)) all.push_back(it->path().string());
     if (!all.empty()) g.worker.submit({Op::Delete, all, "", {}});
 }
-void openDialog(Dlg d, const std::string& initial = "", const std::string& target = "") {
+void openDialog(Dlg d, const std::string& initial, const std::string& target) {
     g.dialog = d;
     g.dialogField = {initial, initial.size()};
     g.dialogTarget = target;
@@ -411,6 +417,14 @@ void commitDialog() {
     if (!validName(name)) { say(i18n::tr("That name is not valid")); return; }
     std::error_code ec;
     const Dlg kind = g.dialog;
+    if (kind == Dlg::SaveAs) {
+        const std::string to = (fs::path(pane().cwd) / name).string();
+        const auto type = fs::symlink_status(to, ec);
+        if (fs::is_directory(type)) { say(i18n::tr("A folder with that name already exists")); return; }
+        if (fs::exists(type) && g.pick.replace != to) { g.pick.replace = to; say(i18n::tr("That file exists. Save again to replace it")); return; }
+        commitPick({to});
+        return;
+    }
     if (kind == Dlg::Rename) {
         const std::string to = (fs::path(g.dialogTarget).parent_path() / name).string();
         if (to == g.dialogTarget) { closeDialog(); return; }
@@ -646,7 +660,7 @@ void openViewMenu(bool sortMenu, bool styleMenu = false) {
         choice("Icons", "widget", Act::SetView, static_cast<int>(ViewMode::Icons), pane().mode == ViewMode::Icons);
         choice("Details", "list", Act::SetView, static_cast<int>(ViewMode::Details), pane().mode == ViewMode::Details);
         choice("Compact", "widget-2", Act::SetView, static_cast<int>(ViewMode::Compact), pane().mode == ViewMode::Compact);
-        if (!g.pickMarkdown && !inTrash()) {
+        if (!g.pick.on && !inTrash()) {
             g.menu.push_back(separatorItem());
             g.menu.push_back(item(i18n::tr("Save View for This Folder"), "diskette", Act::SaveFolderView));
         }
@@ -1082,8 +1096,8 @@ bool handleKey(uint32_t key) {
     if (g.menuOpen) { if (sym == XKB_KEY_Escape) closeMenu(); return false; }
     if (g.previewOpen) { previewKey(sym); return sym == XKB_KEY_Up || sym == XKB_KEY_Down; }
     if (ctrl && (sym == XKB_KEY_q || sym == XKB_KEY_w)) { g.running = false; return false; }
-    if (g.pickMarkdown && g.focus == 0 && sym == XKB_KEY_Escape) { g.running = false; return false; }
-    if (g.pickMarkdown && (sym == XKB_KEY_F3 || sym == XKB_KEY_F2 || sym == XKB_KEY_Delete ||
+    if (g.pick.on && g.focus == 0 && sym == XKB_KEY_Escape) { g.running = false; return false; }
+    if (g.pick.on && (sym == XKB_KEY_F3 || sym == XKB_KEY_F2 || sym == XKB_KEY_Delete ||
         (ctrl && (sym == XKB_KEY_x || sym == XKB_KEY_v || (shift && xkb_keysym_to_lower(sym) == XKB_KEY_n)))))
         return false;
     if (sym == XKB_KEY_F3) {
@@ -1138,7 +1152,7 @@ bool handleKey(uint32_t key) {
         case XKB_KEY_Return: case XKB_KEY_KP_Enter: if (pane().cursor >= 0 && pane().cursor < static_cast<int>(pane().view.size())) openEntry(pane().cursor); return false;
         case XKB_KEY_BackSpace: goUp(); return false;
         case XKB_KEY_Delete: if (shift) askDeleteForever(); else trashSelection(); return false;
-        case XKB_KEY_space: if (!g.pickMarkdown && spacePreview()) return false; if (pane().cursor >= 0 && pane().cursor < static_cast<int>(pane().view.size())) selectOnly(pane().cursor); return false;
+        case XKB_KEY_space: if (!g.pick.on && spacePreview()) return false; if (pane().cursor >= 0 && pane().cursor < static_cast<int>(pane().view.size())) selectOnly(pane().cursor); return false;
         case XKB_KEY_F2: startRename(); return false;
         case XKB_KEY_F5: reload(true); return false;
         case XKB_KEY_Escape: if (!pane().selected.empty()) { pane().selected.clear(); pane().selectionDirty = true; g.dirty = true; } else if (!pane().search.s.empty()) { pane().search = {}; pane().viewDirty = true; } return false;
@@ -1311,7 +1325,7 @@ void onClick(uint32_t button) {
     if (button == 0x113) { goBack(); return; }     // the "back" button of the mouse
     if (button == 0x114) { goForward(); return; }  // and the "forward" one
     if (right) {
-        if (g.pickMarkdown) return;
+        if (g.pick.on) return;
         if (g.hoverId == Item) { if (!pane().selected.count(entryAt(g.hoverArg).path)) selectOnly(g.hoverArg); openMenu(true); }
         else if (g.hoverId == AddressBar || g.hoverId == AddressField || g.hoverId == Crumb || g.hoverId == BtnCopyPath) openMenu(false, -2, true);
         else if (g.hoverId == PlaceRow) openMenu(false, g.hoverArg);
@@ -1325,7 +1339,10 @@ void onClick(uint32_t button) {
         case BtnForward: goForward(); break;
         case BtnUp: goUp(); break;
         case BtnClose: g.running = false; break;
-        case PickOpen: if (const auto* selected = markdownSelection()) pickMarkdownPath(selected->path); break;
+        case PickOpen:
+            if (g.pick.save) openDialog(Dlg::SaveAs, g.pick.name);
+            else if (auto targets = pickTargets(); !targets.empty()) commitPick(std::move(targets));
+            break;
         case BtnView: openViewMenu(false); break;
         case BtnStyle: openViewMenu(false, true); break;
         case BtnSplit: toggleSplit(); break;
@@ -1387,7 +1404,7 @@ void onClick(uint32_t button) {
             else if (i == pane().lastClickIndex && now - pane().lastClick < std::chrono::milliseconds(400)) { openEntry(i); pane().lastClickIndex = -1; return; }
             else if (pane().selected.size() > 1 && isSelected(entryAt(i))) g.collapseOn = i;  // (a selection of several is kept: it may be about to be dragged)
             else selectOnly(i);
-            if (!g.pickMarkdown && !right && !ctrl && !shift) { g.dragPending = true; g.dragX0 = g.px; g.dragY0 = g.py; }
+            if (!g.pick.on && !right && !ctrl && !shift) { g.dragPending = true; g.dragX0 = g.px; g.dragY0 = g.py; }
             pane().lastClickIndex = i;
             pane().lastClick = now;
             break;
@@ -1546,15 +1563,15 @@ bool connectWayland() {
     wl_registry_add_listener(g.registry, &kRegistryListener, nullptr);
     if (wl_display_roundtrip(g.display) < 0 || !g.compositor || !g.shm || !g.wm) { std::fprintf(stderr, "end4pC-fil3s: missing Wayland globals\n"); return false; }
     wl_display_roundtrip(g.display);
-    if (!g.pickMarkdown && g.ddm && g.seat) { g.dd = wl_data_device_manager_get_data_device(g.ddm, g.seat); wl_data_device_add_listener(g.dd, &kDataDeviceListener, nullptr); }
+    if (!g.pick.on && g.ddm && g.seat) { g.dd = wl_data_device_manager_get_data_device(g.ddm, g.seat); wl_data_device_add_listener(g.dd, &kDataDeviceListener, nullptr); }
     g.surface = wl_compositor_create_surface(g.compositor);
     hidpi::attach(g.scale, g.surface, g.viewporter, g.fscaleMgr, [] { g.dirty = true; });
     g.xsurface = xdg_wm_base_get_xdg_surface(g.wm, g.surface);
     xdg_surface_add_listener(g.xsurface, &kXdgSurfaceListener, nullptr);
     g.toplevel = xdg_surface_get_toplevel(g.xsurface);
     xdg_toplevel_add_listener(g.toplevel, &kToplevelListener, nullptr);
-    xdg_toplevel_set_title(g.toplevel, g.pickMarkdown ? i18n::tr("Open Markdown file") : "Fil3s");
-    xdg_toplevel_set_app_id(g.toplevel, g.pickMarkdown ? "end4pC-fil3s-picker" : "end4pC-fil3s");
+    xdg_toplevel_set_title(g.toplevel, g.pick.on ? g.pick.title.c_str() : "Fil3s");
+    xdg_toplevel_set_app_id(g.toplevel, g.pick.on ? "end4pC-fil3s-picker" : "end4pC-fil3s");
     xdg_toplevel_set_min_size(g.toplevel, kMinW, kMinH);
     wl_surface_commit(g.surface);
     return true;
@@ -1744,8 +1761,25 @@ volatile sig_atomic_t g_term = 0;
 void onTermSignal(int) { g_term = 1; }
 
 int run(int argc, char** argv) {
-    g.pickMarkdown = argc > 1 && !std::strcmp(argv[1], "--pick-markdown");
-    const int folderArg = g.pickMarkdown ? 2 : 1;
+    bool markdown = false;
+    int folderArg = 1;
+    for (; folderArg < argc && !std::strncmp(argv[folderArg], "--", 2); ++folderArg) {
+        const std::string flag = argv[folderArg];
+        const auto value = [&]() { return folderArg + 1 < argc ? std::string(argv[++folderArg]) : std::string(); };
+        if (flag == "--") { ++folderArg; break; }
+        if (flag == "--pick") g.pick.on = true;
+        else if (flag == "--pick-markdown") g.pick.on = markdown = true;
+        else if (flag == "--dir") g.pick.dir = true;
+        else if (flag == "--multiple") g.pick.multiple = true;
+        else if (flag == "--save") { g.pick.save = true; g.pick.name = value(); }
+        else if (flag == "--title") g.pick.title = value();
+        else if (flag == "--filter") {
+            std::stringstream list(value());
+            for (std::string pattern; std::getline(list, pattern, ';');) if (!pattern.empty()) g.pick.globs.push_back(pattern);
+        }
+    }
+    if (!g.pick.on) g.pick = {};
+    if (markdown) g.pick.globs = {"*.md", "*.markdown"};
     std::string lang;
     const std::string cfg = readFile(configPath());
     jsonValue(cfg, "language", lang);
@@ -1763,7 +1797,8 @@ int run(int argc, char** argv) {
     i18n::load(lang, assetsDir(), dataDir() + "/i18n");
     applyShellFont(fontFamilyFromConfig(dataDir() + "/config.json"), fontWeightFromConfig(dataDir() + "/config.json", "fontWeightText", 450), fontWeightFromConfig(dataDir() + "/config.json", "fontWeightTitle", 550));
     loadColors();
-    if (!connectWayland()) return g.pickMarkdown ? 2 : 1;
+    if (g.pick.on && g.pick.title.empty()) g.pick.title = markdown ? i18n::tr("Open Markdown file") : g.pick.save ? i18n::tr("Save") : g.pick.dir ? i18n::tr("Select") : i18n::tr("Open");
+    if (!connectWayland()) return g.pick.on ? 2 : 1;
     cairo_surface_t* dummy = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, 1, 1);
     cairo_t* dcr = mkcr(dummy);
     g_measure = pango_cairo_create_layout(dcr);
@@ -1791,7 +1826,10 @@ int run(int argc, char** argv) {
     if (argc > folderArg) {
         std::error_code ec;
         const fs::path given = fs::weakly_canonical(argv[folderArg], ec);
-        first = !ec && fs::is_directory(given, ec) ? given.string() : !ec && fs::exists(given, ec) ? given.parent_path().string() : first;
+        const bool folder = !ec && fs::is_directory(given, ec);
+        const bool file = !ec && !folder && (fs::exists(given, ec) || g.pick.save);  // (a name to save under does not exist yet: its folder is the one to open)
+        if (folder) first = given.string();
+        else if (file && fs::is_directory(given.parent_path(), ec)) first = given.parent_path().string();
     }
     navigate(first, false);
 
@@ -1825,7 +1863,7 @@ int run(int argc, char** argv) {
         tick();
         if (g.dirty) render();
     }
-    if (!g.pickMarkdown && !inTrash() && !pane().cwd.empty()) {
+    if (!g.pick.on && !inTrash() && !pane().cwd.empty()) {
         std::error_code ec;
         fs::create_directories(dataDir(), ec);
         std::ofstream(lastDirFile(), std::ios::trunc) << pane().cwd << '\n';
@@ -1834,9 +1872,9 @@ int run(int argc, char** argv) {
     g_object_unref(g_measure);
     cairo_destroy(dcr);
     cairo_surface_destroy(dummy);
-    if (g.pickMarkdown) {
-        if (g.pickedPath.empty()) return 1;
-        std::puts(g.pickedPath.c_str());
+    if (g.pick.on) {
+        if (g.pick.paths.empty()) return 1;
+        for (const std::string& path : g.pick.paths) std::puts(path.c_str());
     }
     return 0;
 }

@@ -3,9 +3,11 @@
 // a thread, thumbnails decoded in workers, no toolkit. It looks like the rest of the shell and does the everyday things: browse, search, copy, move,
 // rename, trash, convert images / video / audio with one click, make and extract archives.
 //   end4pC-fil3s [folder]     without arguments it opens your home folder
-//   end4pC-fil3s --pick-markdown [folder]     writes the selected path to stdout
+//   end4pC-fil3s --pick [--dir] [--save NAME] [--multiple] [--title T] [--filter "*.md;*.txt"] [folder]     the file chooser of other programs: writes the choice to stdout
+//   end4pC-fil3s --pick-markdown [folder]     the same, for Markdown files
 #include <cairo.h>
 #include <fcntl.h>
+#include <fnmatch.h>
 #include <limits.h>
 #include <stdio.h>
 #include <gdk-pixbuf/gdk-pixbuf.h>
@@ -90,7 +92,16 @@ struct MenuItem {
     bool checked = false;
     std::optional<Color> swatch;
 };
-enum class Dlg { None, NewFolder, NewFile, Rename, ConfirmDelete };
+enum class Dlg { None, NewFolder, NewFile, Rename, ConfirmDelete, SaveAs };
+
+// Fil3s as the file chooser of other programs (--pick): the choice is printed, one path per line, and the exit code is 1 when nothing was chosen.
+struct Pick {
+    bool on = false, dir = false, save = false, multiple = false;
+    std::string title, name;         // the window title; the name suggested when saving
+    std::vector<std::string> globs;  // the files that can be chosen (empty: any)
+    std::vector<std::string> paths;  // what was chosen
+    std::string replace;             // a file that exists and was asked to be replaced: asking again confirms it
+};
 
 struct Buffer {
     hidpi::Frame frame;
@@ -168,8 +179,7 @@ struct App {
     Buffer buffers[3];
     int width = kDefaultW, height = kDefaultH;
     bool configured = false, running = true, dirty = true;
-    bool pickMarkdown = false;
-    std::string pickedPath;
+    Pick pick;
 
     xkb_context* xkbCtx = nullptr;
     xkb_keymap* xkbMap = nullptr;

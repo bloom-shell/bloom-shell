@@ -121,7 +121,7 @@ hl.window_rule({
     match = { class = "^end4pC-fil3s-picker$" },
     float  = true,
     center = true,
-    size   = "960 620",
+    size   = "(monitor_w*0.6) (monitor_h*0.7)",
 })
 
 -- Task Manager (end4pC-tools tasks): the same kind of window as Tools, with a name of its own.

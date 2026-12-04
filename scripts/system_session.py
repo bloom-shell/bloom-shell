@@ -5,6 +5,7 @@ Usage:
   system_session.py --apps-get                 kind=desktop-file lines
   system_session.py --apps-list KIND           "desktop-file|Name" lines of the apps that can open that kind
   system_session.py --apps-set KIND DESKTOP
+  system_session.py --chooser on|off|status    Fil3s as the Open / Save dialog of other programs (scripts/fil3s-chooser.sh)
   system_session.py --audio-get                sink=ID, source=ID, micmute=0|1
   system_session.py --audio-list sinks|sources "ID|Name" lines
   system_session.py --audio-set ID | --mic-mute 0|1
@@ -176,8 +177,109 @@ def files_sync():
     reload_bus()
 
 
+# ---- the file chooser of other programs
+# Firefox, Geany and every GTK / Qt program ask xdg-desktop-portal for their Open and Save dialogs. When Fil3s is the default file manager it
+# answers them too (build/end4pC-portal-filechooser opens it in --pick mode); with any other file manager the dialogs are the system's again.
+CHOOSER_NAME = "end4pc"
+CHOOSER_KEY = "org.freedesktop.impl.portal.FileChooser"
+CHOOSER_DESKTOP = "end4pC-fil3s.desktop"
+CHOOSER_BIN = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "build", "end4pC-portal-filechooser")
+CONFIG = os.environ.get("XDG_CONFIG_HOME", os.path.join(HOME, ".config"))
+
+
+def portals_conf():
+    """The portals.conf that applies to this desktop: the one named after it when it exists (that is the one the portal reads), else the general one."""
+    folder = os.path.join(CONFIG, "xdg-desktop-portal")
+    for desktop in os.environ.get("XDG_CURRENT_DESKTOP", "").lower().split(":"):
+        path = os.path.join(folder, f"{desktop}-portals.conf")
+        if desktop and os.path.exists(path):
+            return path
+    return os.path.join(folder, "portals.conf")
+
+
+def portals_prefer(path, enabled):
+    """Puts the chooser first in the FileChooser line of the [preferred] section (what was there stays after it as the second choice), or takes it out. True when the file changed."""
+    try:
+        with open(path) as f:
+            lines = f.read().splitlines()
+    except OSError:
+        lines = []
+    index = next((i for i, l in enumerate(lines) if l.split("=")[0].strip() == CHOOSER_KEY), None)
+    others = []
+    if index is not None:
+        others = [v for v in lines[index].split("=", 1)[1].strip().split(";") if v and v != CHOOSER_NAME]
+    value = ";".join(([CHOOSER_NAME] if enabled else []) + others)
+    line = f"{CHOOSER_KEY} = {value}" if value else None
+    if index is not None:
+        if lines[index] == line:
+            return False
+        if line is None:
+            del lines[index]
+        else:
+            lines[index] = line
+    elif line is not None:
+        head = next((i for i, l in enumerate(lines) if l.strip() == "[preferred]"), None)
+        if head is None:
+            lines = ["[preferred]"] + lines
+            head = 0
+        lines.insert(head + 1, line)
+    else:
+        return False
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w") as f:
+        f.write("\n".join(lines) + "\n")
+    return True
+
+
+def write_if_changed(path, text):
+    try:
+        with open(path) as f:
+            if f.read() == text:
+                return False
+    except OSError:
+        pass
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w") as f:
+        f.write(text)
+    return True
+
+
+def chooser_sync(enabled=None):
+    """Installs or removes the chooser service: to match the default file manager, or as told (True / False). Idempotent; the portal is restarted only when something changed."""
+    if enabled is None:
+        enabled = default_for("inode/directory") == CHOOSER_DESKTOP
+    enabled = enabled and os.access(CHOOSER_BIN, os.X_OK)
+    bus_name = f"org.freedesktop.impl.portal.desktop.{CHOOSER_NAME}"
+    service = os.path.join(DATA, "dbus-1", "services", bus_name + ".service")
+    portal = os.path.join(DATA, "xdg-desktop-portal", "portals", CHOOSER_NAME + ".portal")
+    changed = portals_prefer(portals_conf(), enabled)
+    if enabled:
+        changed |= write_if_changed(service, f"[D-BUS Service]\nName={bus_name}\nExec={CHOOSER_BIN}\n")
+        changed |= write_if_changed(portal, f"[portal]\nDBusName={bus_name}\nInterfaces={CHOOSER_KEY}\n")
+    else:
+        for path in (service, portal):
+            if os.path.exists(path):
+                os.remove(path)
+                changed = True
+    if changed:
+        reload_bus()
+        run("systemctl", "--user", "restart", "xdg-desktop-portal")
+
+
+def chooser_command(action):
+    """--chooser on | off | status: the same thing the Default Apps setting does, by hand (scripts/fil3s-chooser.sh)."""
+    if action == "status":
+        installed = os.path.exists(os.path.join(DATA, "xdg-desktop-portal", "portals", CHOOSER_NAME + ".portal"))
+        print("on" if installed else "off")
+    elif action in ("on", "off"):
+        if action == "on" and not os.access(CHOOSER_BIN, os.X_OK):
+            sys.exit("build/end4pC-portal-filechooser is missing: build the shell first (ninja -C build)")
+        chooser_sync(action == "on")
+
+
 def apps_get():
     files_sync()  # (what was chosen before this existed gets its service file the first time the page is read)
+    chooser_sync()
     for kind, (_, key) in KINDS.items():
         print(f"{kind}={default_for(key)}")
 
@@ -198,6 +300,7 @@ def apps_set(kind, desktop):
         run("xdg-mime", "default", desktop, mime)
     if kind == "files":
         files_sync()
+        chooser_sync()
 
 
 # ---- audio
@@ -332,6 +435,8 @@ def main(a):
         apps_list(a[1])
     elif a[:1] == ["--apps-set"] and len(a) > 2:
         apps_set(a[1], a[2])
+    elif a[:1] == ["--chooser"] and len(a) > 1:
+        chooser_command(a[1])
     elif a[:1] == ["--audio-get"]:
         audio_get()
     elif a[:1] == ["--audio-list"] and len(a) > 1:
