@@ -341,3 +341,11 @@ reset available
 resets available
 Add to favorites
 Remove from favorites
+ahead
+behind
+active days
+modified
+untracked
+lines against HEAD
+current
+remote only

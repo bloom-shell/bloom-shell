@@ -10,6 +10,7 @@ On Arch (package names):
 meson ninja gcc pkgconf
 wayland wayland-protocols wlr-protocols
 cairo pango gdk-pixbuf2 librsvg
+poppler-glib                  # View3r only
 libxkbcommon pam systemd-libs
 ffmpeg taglib pipewire        # Play3r only
 ```
@@ -82,6 +83,8 @@ Binaries produced in `build/`:
 | `end4pC-fil3s` | The file manager |
 | `end4pC-t3xt` | The text editor |
 | `end4pC-imag3s` | The image viewer |
+| `end4pC-calculat3` | The calculator |
+| `end4pC-view3r` | The PDF viewer (needs `poppler-glib`; it is not built without it) |
 | `end4pC-vid3os` | The video player (needs `libmpv`, in the `mpv` package) |
 | `end4pC-softwar3` | The software store (uses `flatpak`, `pacman`, and `yay` or `paru` for the AUR, if you have them) |
 | `end4pC-lock` | The lock screen |

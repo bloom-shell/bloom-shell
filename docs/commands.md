@@ -61,6 +61,8 @@ All take `toggle` (the default), `open` or `close` unless noted.
 | `fil3s [folder]` | The file manager: a new window, on that folder if given |
 | `t3xt [file]` | The text editor: a new window, with that file open if given |
 | `imag3s [picture]` | The image viewer: a new window, with that picture open if given |
+| `calculat3 [expression]` | The calculator: a new window, floating in the middle, starting on that expression if given |
+| `view3r [file.pdf]` | The PDF viewer: a new window, with that document open if given |
 | `vid3os [video]` | The video player: a new window, playing that video if given |
 | `softwar3` | The software store: a new window |
 | `tasks` | Task Manager window |

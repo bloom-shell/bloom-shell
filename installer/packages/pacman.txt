@@ -21,6 +21,8 @@ fontconfig
 ffmpeg
 taglib
 pipewire
+# View3r (the PDF viewer): poppler reads and draws the pages
+poppler-glib
 
 # --- the session (the compositors themselves are in packages/compositors/: you pick them in the installer)
 hyprpicker
@@ -61,6 +63,8 @@ libnotify
 
 # --- audio, media
 pipewire
+# View3r (the PDF viewer): poppler reads and draws the pages
+poppler-glib
 pipewire-pulse
 pipewire-alsa
 wireplumber

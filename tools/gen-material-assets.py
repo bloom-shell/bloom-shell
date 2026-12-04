@@ -28,7 +28,7 @@ FONT = "/usr/share/fonts/ttf-material-symbols-variable/MaterialSymbolsRounded[FI
 
 # Solar name (as the code asks for it) -> Material Symbols name.
 MAP = {
-    # the programs of their own (Play3r, Fil3s, T3xt, Imag3s, Vid3os, Softwar3) and the Score tab
+    # the programs of their own (Play3r, Fil3s, T3xt, Imag3s, Calculat3, View3r, Vid3os, Softwar3) and the Score tab
     "palette": "palette", "stars": "auto_awesome", "star": "star", "box-minimalistic": "inventory_2", "add-folder": "create_new_folder", "album": "album", "archive-down": "unarchive", "archive-down-minimlistic": "unarchive", "archive-up": "archive",
     "arrow-right": "arrow_forward", "bag-smile": "shopping_bag", "bookmark": "bookmark", "clipboard-add": "content_paste", "clipboard-text": "content_paste",
     "code-file": "code", "document-add": "note_add", "document-text": "description", "documents": "article", "file": "draft", "file-text": "description",

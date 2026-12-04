@@ -525,6 +525,14 @@ void handleClient(App& app, int listenFd) {
         openImag3s(cmd.size() > 7 ? cmd.substr(7) : "");
         reply = "ok";
     }
+    else if (cmd == "calculat3" || cmd.rfind("calculat3 ", 0) == 0) {
+        openCalculat3(cmd.size() > 10 ? cmd.substr(10) : "");
+        reply = "ok";
+    }
+    else if (cmd == "view3r" || cmd.rfind("view3r ", 0) == 0) {
+        openView3r(cmd.size() > 7 ? cmd.substr(7) : "");
+        reply = "ok";
+    }
     else if (cmd == "tools" || cmd.rfind("tools ", 0) == 0) {
         toggleTools();
         reply = "ok";

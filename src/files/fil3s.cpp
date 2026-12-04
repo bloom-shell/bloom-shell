@@ -53,12 +53,14 @@
 #include "../i18n.h"
 #include "../shellfont.h"
 #include "cursor-shape-v1-client-protocol.h"
+#include "gitmodel.h"
 #include "xdg-shell-client-protocol.h"
 
 namespace {
 using Clock = std::chrono::steady_clock;
 
 #include "../gui/draw.h"
+#include "../gui/proc.h"
 #include "model.h"
 #include "convert.h"
 
@@ -72,7 +74,7 @@ struct Field {
 constexpr int kDefaultW = 1180, kDefaultH = 720, kMinW = 760, kMinH = 480;
 constexpr double kPad = 16, kHeaderH = 56, kSideW = 248, kRadius = 28;
 
-enum Id { None, PreviewClose, PreviewOpen, PreviewPrev, PreviewNext, BtnStyle, BtnBack, BtnForward, BtnUp, BtnClose, BtnView, BtnSort, BtnSplit, BtnHidden, BtnNew, AddressBar, AddressField, BtnGo, BtnCopyPath, Crumb, SideEmpty, ScrollThumb, ScrollTrack, PlaceRow, Item, SearchField, SearchClear, MenuRow, DialogOk, DialogCancel, DialogField, Scrim, StatusCancel, PickOpen, DiskSpace, EmptyNewFile, EmptyNewFolder, Empty };
+enum Id { None, PreviewClose, PreviewOpen, PreviewPrev, PreviewNext, BtnStyle, BtnBack, BtnForward, BtnUp, BtnClose, BtnView, BtnSort, BtnSplit, BtnHidden, BtnNew, AddressBar, AddressField, BtnGo, BtnCopyPath, Crumb, SideEmpty, ScrollThumb, ScrollTrack, PlaceRow, Item, SearchField, SearchClear, MenuRow, DialogOk, DialogCancel, DialogField, Scrim, StatusCancel, PickOpen, DiskSpace, EmptyNewFile, EmptyNewFolder, BtnGit, GitBtn, GitCommit, Empty };
 struct Hit { Rect r; int id, arg, pane; };
 enum class IconStyle { Classic, Manila, Tonal, Stack, Squircle, Expressive };  // how folders and files are drawn (the button of the header)
 
@@ -92,7 +94,7 @@ struct MenuItem {
     bool checked = false;
     std::optional<Color> swatch;
 };
-enum class Dlg { None, NewFolder, NewFile, Rename, ConfirmDelete, SaveAs };
+enum class Dlg { None, NewFolder, NewFile, Rename, ConfirmDelete, SaveAs, NewBranch };
 
 // Fil3s as the file chooser of other programs (--pick): the choice is printed, one path per line, and the exit code is 1 when nothing was chosen.
 struct Pick {
@@ -281,12 +283,17 @@ struct App {
     Clock::time_point start = Clock::now(), lastTick = Clock::now();
 } g;
 
-Pane& pane() { return g.panes[g.hitPane >= 0 ? g.hitPane : g.activePane]; }
-bool horizontal() { return pane().mode == ViewMode::Compact; }
-
 int g_wakeFd = -1;
+void say(const std::string& msg);
+void drawRepoDashboard(cairo_t* cr, const Rect& area);
+#include "git.h"
+
+Pane& pane() { return g.panes[g.hitPane >= 0 ? g.hitPane : g.activePane]; }
+bool dashboardOpen() { return dashboardShown(pane().cwd, !pane().search.s.empty()); }  // a repository shows its dashboard instead of the files
+bool horizontal() { return pane().mode == ViewMode::Compact && !dashboardOpen(); }
 
 #include "ui.h"
+#include "gitui.h"
 #include "window.h"
 }  // namespace
 

@@ -413,6 +413,15 @@ void commitDialog() {
         if (!paths.empty()) g.worker.submit({Op::Delete, paths, "", {}});
         return;
     }
+    if (g.dialog == Dlg::NewBranch) {
+        const std::string branch = gitm::trimmed(g.dialogField.s), root = pane().cwd;
+        bool valid = false;
+        if (!branch.empty() && branch[0] != '-') runCapture(gitCommand(root, {"check-ref-format", "--branch", branch}), kGitReadMs, valid);
+        if (!valid) { say(i18n::tr("That name is not valid")); return; }
+        closeDialog();
+        gitRun(root, "branch", {"switch", "-c", branch}, i18n::tr("Branch created"), i18n::tr("That branch could not be created"));
+        return;
+    }
     const std::string name = g.dialogField.s;
     if (!validName(name)) { say(i18n::tr("That name is not valid")); return; }
     std::error_code ec;
@@ -1206,6 +1215,34 @@ void updateLasso() {
     }
     g.dirty = true;
 }
+// The buttons of the repository dashboard.
+void gitDo(GitAct act) {
+    const std::string root = pane().cwd;
+    switch (act) {
+        case GitAct::Pull: gitRun(root, "pull", {"pull", "--ff-only"}, i18n::tr("Pulled"), i18n::tr("Pull failed")); break;
+        case GitAct::Push: gitRun(root, "push", {"push"}, i18n::tr("Pushed"), i18n::tr("Push failed")); break;
+        case GitAct::Fetch: gitRun(root, "fetch", {"fetch", "--all", "--prune"}, i18n::tr("Fetched"), i18n::tr("Fetch failed")); break;
+        case GitAct::NewBranch: openDialog(Dlg::NewBranch, ""); break;
+        case GitAct::Terminal: launchDetached(g.terminal.c_str(), nullptr, root.c_str()); break;
+        case GitAct::Web: {
+            std::lock_guard<std::mutex> lock(g_git.mutex);
+            const auto it = g_git.repos.find(root);
+            if (it != g_git.repos.end() && !it->second.remoteUrl.empty()) launchDetached("xdg-open", it->second.remoteUrl.c_str());
+            break;
+        }
+        case GitAct::Files: g_git.showDashboard = false; g.dirty = true; break;
+    }
+}
+void copyCommit(int index) {
+    std::string hash;
+    {
+        std::lock_guard<std::mutex> lock(g_git.mutex);
+        const auto it = g_git.repos.find(pane().cwd);
+        if (it != g_git.repos.end() && index >= 0 && index < static_cast<int>(it->second.commits.size())) hash = it->second.commits[static_cast<size_t>(index)].hash;
+    }
+    if (!hash.empty()) { copyText({hash}); say(i18n::tr("Copied")); }
+}
+
 // The pointer: an arrow by default, a hand over what can be clicked, a text cursor over the fields. (Without this the compositor may show whatever it had.)
 void updateCursor() {
     if (!g.cursorMgr || !g.pointer || !g.inside) return;
@@ -1347,6 +1384,9 @@ void onClick(uint32_t button) {
         case BtnStyle: openViewMenu(false, true); break;
         case BtnSplit: toggleSplit(); break;
         case BtnHidden: toggleHidden(); break;
+        case BtnGit: g_git.showDashboard = !g_git.showDashboard; pane().scroll = 0; g.dirty = true; break;
+        case GitBtn: gitDo(static_cast<GitAct>(g.hoverArg)); break;
+        case GitCommit: copyCommit(g.hoverArg); break;
         case BtnCopyPath: copyText({pane().cwd}); break;
         case AddressBar: openAddress(false); break;
         case AddressField: clickField(3); break;
@@ -1625,6 +1665,7 @@ void updateStatus(Clock::time_point now) {
 // Once per turn of the loop: what the threads finished, what changed on disk, the colours, the repeat of a key.
 void tick() {
     applyPreviewResults();
+    gitPoll();
     if (g.dndReadFd >= 0 && Clock::now() - g.dndReadAt > std::chrono::seconds(5)) dndReadDone();  // (the other program did not finish sending: what came is used)
     const auto now = Clock::now();
     for (int index = 0; index < 2; ++index) {

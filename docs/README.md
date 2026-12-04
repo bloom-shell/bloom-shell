@@ -9,6 +9,8 @@
 | [Play3r](play3r.md) | The music player: lyrics, playlists, MPRIS |
 | [Fil3s](fil3s.md) | The file manager: places, thumbnails, conversions, archives, trash |
 | [T3xt](t3xt.md) | The text editor: tabs, sidebar, find and replace, syntax highlighting |
+| [Calculat3](calculat3.md) | The calculator: basic, scientific, programming and unit modes, history, variables and functions |
+| [View3r](view3r.md) | The PDF viewer: search, links, outline, thumbnails, text selection |
 | [Softwar3](softwar3.md) | The software store: Flatpak, pacman and the AUR in one place, with updates |
 | [Vid3os](vid3os.md) | The video player: controls that go away while it plays, folder playlist, subtitles and audio tracks |
 | [Imag3s](imag3s.md) | The image viewer: zoom, folder browsing, and annotations (pen, arrows, shapes, text, pixelate) |

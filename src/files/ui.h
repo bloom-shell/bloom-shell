@@ -210,9 +210,12 @@ void drawHeader(cairo_t* cr, int W) {
     const double right = W - kPad;
     const double closeX = right - h, hiddenX = closeX - 6 - h, styleX = hiddenX - 6 - h, sortX = styleX - 6 - h, viewX = sortX - 6 - h;
     const double splitX = viewX - 6 - h;
-    const double searchW = g.split ? splitX - 12 - x : std::clamp(W * 0.2, 150.0, 260.0);
-    const double searchX = splitX - 12 - searchW;
+    const bool repo = isRepoRoot(pane().cwd);
+    const double gitX = splitX - 6 - h, leftEdge = repo ? gitX : splitX;  // a repository has one more button: the dashboard
+    const double searchW = g.split ? leftEdge - 12 - x : std::clamp(W * 0.2, 150.0, 260.0);
+    const double searchX = leftEdge - 12 - searchW;
     if (!g.split) drawCrumbs(cr, {x, y, searchX - 12 - x, h});
+    if (repo) discButton(cr, {gitX, y, h, h}, BtnGit, "branching-paths-up", dashboardOpen());
     if (!g.pick.on) discButton(cr, {splitX, y, h, h}, BtnSplit, "sidebar-minimalistic", g.split);
     drawField(cr, {searchX, y, searchW, h}, SearchField, pane().search, 1, i18n::tr("Search"), true);
     discButton(cr, {viewX, y, h, h}, BtnView, pane().mode == ViewMode::Icons ? "widget" : pane().mode == ViewMode::Compact ? "widget-2" : "list");
@@ -1142,8 +1145,10 @@ void drawContent(cairo_t* cr, const Rect& card) {
     const Rect statusBar{card.x + 12, card.y + card.h - footer + (picking ? pickGap : 0), card.w - 24, picking ? pickBar : 30};
     const Rect area{card.x + 12, card.y + header, card.w - 24, card.h - header - footer};
     p.content = area;
-    hot(area, Empty);
-    if (p.view.empty()) {
+    const bool dashboard = dashboardOpen();
+    if (!dashboard) hot(area, Empty);
+    if (dashboard) drawRepoDashboard(cr, area);
+    else if (p.view.empty()) {
         p.scroll = p.scrollMax = 0;
         const bool emptyFolder = !p.loading && p.loadError.empty() && p.search.s.empty();
         const std::string msg = p.loading ? std::string() : !p.loadError.empty() ? p.loadError : !p.search.s.empty() ? i18n::tr("No file matches your search") : i18n::tr("This folder is empty");
@@ -1340,6 +1345,7 @@ void drawDialog(cairo_t* cr, int W, int H) {
         case Dlg::NewFile: title = i18n::tr("New file"); okLabel = i18n::tr("Create"); break;
         case Dlg::Rename: title = i18n::tr("Rename"); okLabel = i18n::tr("Rename"); break;
         case Dlg::SaveAs: title = i18n::tr("Save"); okLabel = i18n::tr("Save"); break;
+        case Dlg::NewBranch: title = i18n::tr("New branch"); okLabel = i18n::tr("Create"); break;
         default: title = i18n::tr("Delete forever?"); okLabel = i18n::tr("Delete"); break;
     }
     text(cr, title, x + 24, y + 22, 24, true, color("on_surface"));
