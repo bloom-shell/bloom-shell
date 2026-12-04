@@ -11,6 +11,7 @@ fontconfig = dependency('fontconfig')  # the shell font is chosen by an alias fo
 gdkpixbuf = dependency('gdk-pixbuf-2.0')
 rsvg = dependency('librsvg-2.0')
 threads = dependency('threads')  # wallpaper decoding for transitions runs in worker threads
+udev = dependency('libudev', required: false)
 sdbus = dependency('libsystemd')  # sd-bus: the notification service talks D-Bus
 pam = cc.find_library('pam')
 xkb = dependency('xkbcommon')  # turns key codes into text for the launcher's search box
@@ -54,8 +55,8 @@ else
 endif
 
 executable('end4pC', 'src/main.cpp', 'src/notify_dbus.c', 'src/tray_dbus.c', 'src/polkit_dbus.c', generated, wallpaper_egl_sources,
-  cpp_args: wallpaper_egl_args,
-  dependencies: [wayland_client, pangocairo, pangoft2, fontconfig, gdkpixbuf, rsvg, xkb, sdbus, threads] + wallpaper_egl_deps,
+  cpp_args: wallpaper_egl_args + (udev.found() ? ['-DEND4PC_HAVE_UDEV'] : []),
+  dependencies: [wayland_client, pangocairo, pangoft2, fontconfig, gdkpixbuf, rsvg, xkb, sdbus, threads, udev] + wallpaper_egl_deps,
   install: false)
 
 executable('end4pC-settings', 'src/settings.cpp', generated,

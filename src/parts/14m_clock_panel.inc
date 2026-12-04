@@ -1934,6 +1934,7 @@ void clockPanelClick(App& app) {
     else if (id == ClkCodexRefresh && app.codexRefresh != App::CodexRefresh::Pending) {
         app.codexRefresh = App::CodexRefresh::Pending;
         g_codexRefreshRequested = true;
+        g_aiWake.signal();
     }
     else if (id == ClkCodexResets) { P.codexResetsExpanded = !P.codexResetsExpanded; P.codexResetScroll = 0; }
     else if (id >= ClkRemove && id < ClkRemove + kClkMaxZones) {

@@ -579,6 +579,7 @@ void handleClient(App& app, int listenFd) {
             P.mic = P.test && arg.find("mic") != std::string::npos ? "preview" : "";
             P.cam = P.test && arg.find("cam") != std::string::npos ? "preview" : "";
             P.screen = P.test && arg.find("screen") != std::string::npos ? "preview" : "";
+            if (!P.test) privacyApply(app);
             drawAll(app);
         }
         reply = (P.mic.empty() ? "" : "mic: " + P.mic + "\n") + (P.cam.empty() ? "" : "cam: " + P.cam + "\n") + (P.screen.empty() ? "" : "screen: " + P.screen + "\n");
@@ -796,7 +797,21 @@ bool readWmEvents(App& app, int fd, std::string& pending, std::string& hyprActiv
     }
     if (app.cfg.dock && app.cfg.dockAutoHide == 2 && (changed || ev.workspace > 0)) dockSmartUpdate(app);
     if (!ev.occupied && ev.focus && app.cfg.workspaceApps && refreshWsApps(app)) changed = true;
-    if ((ev.window || ev.title) && inBarLayout(app, "activewindow") && awinRead(app)) changed = true;
+    if (inBarLayout(app, "activewindow")) {
+        auto& A = app.awin;
+        if (ev.window) {
+            A.titleDue = {};
+            A.pendingTitle.reset();
+            if (awinRead(app)) changed = true;
+        } else if (ev.title &&
+                   ((!sideBar(app) && widgetStyle(app, "activewindow") != "chip") ||
+                    (ev.activeTitle && !ev.activeTitle->first.empty() && ev.activeTitle->first != A.cls))) {
+            // Vertical bars show the icon, and the chip shows the app name.
+            A.pendingTitle = std::move(ev.activeTitle);
+            if (A.titleDue == std::chrono::steady_clock::time_point{})
+                A.titleDue = std::chrono::steady_clock::now() + std::chrono::milliseconds(250);
+        }
+    }
     if (ev.keyboard && kbdRead(app)) {
         oskSync(app);
         changed = true;

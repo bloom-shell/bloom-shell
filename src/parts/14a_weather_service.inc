@@ -1,4 +1,28 @@
 
+// Detached service workers share the lifetime of the process.
+struct ServiceWake {
+    std::mutex mutex;
+    std::condition_variable cv;
+    uint64_t generation = 0;
+
+    uint64_t snapshot() {
+        std::lock_guard lock(mutex);
+        return generation;
+    }
+    void signal() {
+        std::lock_guard lock(mutex);
+        ++generation;
+        cv.notify_one();
+    }
+    void wait(uint64_t seen, std::chrono::steady_clock::time_point deadline) {
+        std::unique_lock lock(mutex);
+        const auto changed = [&] { return generation != seen; };
+        if (deadline == std::chrono::steady_clock::time_point::max()) cv.wait(lock, changed);
+        else cv.wait_until(lock, deadline, changed);
+    }
+};
+
+ServiceWake& g_wsWake = *new ServiceWake;
 std::mutex g_wsMx;
 WeatherData g_wsData;
 std::string g_wsCity, g_wsUnit = "celsius";
@@ -189,30 +213,36 @@ bool wsFetch(const std::string& cityCfg, const std::string& unit) {
 }
 
 void wsLoop() {
+    using Clock = std::chrono::steady_clock;
     int failures = 0;
+    auto retry = Clock::time_point{};
     for (;;) {
+        const auto seen = g_wsWake.snapshot();
+        auto due = Clock::time_point::max();
         if (g_wsWanted.load()) {
             std::string city, unit;
-            bool need;
-            int interval;
+            int remaining;
             {
-                std::lock_guard<std::mutex> lk(g_wsMx);
+                std::lock_guard lock(g_wsMx);
                 city = g_wsCity;
                 unit = g_wsUnit;
-                interval = g_wsInterval;
-                need = !g_wsData.ok || g_wsData.unit != unit || std::time(nullptr) - g_wsData.fetched >= interval * 60;
+                remaining = g_wsData.ok && g_wsData.unit == unit
+                    ? static_cast<int>(std::clamp<time_t>(g_wsData.fetched + g_wsInterval * 60 - std::time(nullptr), 0, g_wsInterval * 60))
+                    : 0;
             }
-            if (g_wsRefresh.exchange(false) || g_wsForce.exchange(false)) need = true;
-            if (need) {
-                if (wsFetch(city, unit)) failures = 0;
-                else failures++;
+            const bool refresh = g_wsRefresh.exchange(false);
+            const bool force = g_wsForce.exchange(false);
+            const auto now = Clock::now();
+            due = std::max(retry, now + std::chrono::seconds(remaining));
+            if (refresh || force || now >= due) {
+                failures = wsFetch(city, unit) ? 0 : std::min(12, failures + 1);
+                retry = Clock::now() + std::chrono::seconds(5 * failures);
+                // Recalculate freshness from the result and any settings that changed during the fetch.
+                if (!failures) continue;
+                due = retry;
             }
         }
-        const int wait = failures ? std::min(60, 5 * failures) : 20;
-        for (int i = 0; i < wait; i++) {
-            std::this_thread::sleep_for(std::chrono::seconds(1));
-            if (g_wsRefresh.load() || g_wsForce.load()) break;
-        }
+        g_wsWake.wait(seen, due);
     }
 }
 
@@ -221,8 +251,11 @@ void weatherSvcConfigure(const App& app) {
     const bool changed = g_wsCity != app.cfg.weatherCity || g_wsUnit != app.cfg.weatherUnit;
     g_wsCity = app.cfg.weatherCity;
     g_wsUnit = app.cfg.weatherUnit;
-    g_wsInterval = std::clamp(app.cfg.weatherInterval, 5, 120);
+    const int interval = std::clamp(app.cfg.weatherInterval, 5, 120);
+    const bool intervalChanged = g_wsInterval != interval;
+    g_wsInterval = interval;
     if (changed) g_wsRefresh = true;
+    if (changed || intervalChanged) g_wsWake.signal();
 }
 
 void weatherSvcWant(App& app, bool want) {
@@ -239,10 +272,10 @@ void weatherSvcWant(App& app, bool want) {
         g_wsRefresh = false;
         std::thread(wsLoop).detach();
     }
-    g_wsWanted = want;
+    if (g_wsWanted.exchange(want) != want) g_wsWake.signal();
 }
 
-void weatherSvcRefreshNow() { g_wsForce = true; }
+void weatherSvcRefreshNow() { g_wsForce = true; g_wsWake.signal(); }
 
 bool weatherSvcGet(WeatherData& out, uint64_t* version) {
     std::lock_guard<std::mutex> lk(g_wsMx);

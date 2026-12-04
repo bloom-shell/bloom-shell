@@ -1,15 +1,12 @@
 
-bool awinRead(App& app) {
-    const std::string out = wmActiveWindowTsv();
-    std::string line = out.substr(0, out.find('\n'));
-    std::string cls, title;
-    if (const size_t tab = line.find('\t'); tab != std::string::npos) { cls = line.substr(0, tab); title = line.substr(tab + 1); }
-    if (cls.empty()) {
+bool awinUpdate(App& app, std::string cls, std::string title) {
+    const bool hasWindow = !cls.empty();
+    if (!hasWindow) {
         cls = i18n::tr("Desktop");
         title = std::string(i18n::tr("Workspace")) + " " + std::to_string(app.workspace);
     }
     std::string iconFor;
-    if (!line.empty() && line.front() != '\t') {
+    if (hasWindow) {
         ensureApps(app);
         const AppEntry* e = dockEntryFor(app, cls);
         iconFor = e && !e->icon.empty() ? e->icon : cls;
@@ -58,6 +55,25 @@ bool awinRead(App& app) {
     app.awin.clsW = widths[0];
     app.awin.titleW = widths[1];
     return changed;
+}
+
+bool awinRead(App& app) {
+    const std::string out = wmActiveWindowTsv();
+    const std::string line = out.substr(0, out.find('\n'));
+    const auto tab = line.find('\t');
+    if (tab == std::string::npos) return awinUpdate(app, {}, {});
+    return awinUpdate(app, line.substr(0, tab), line.substr(tab + 1));
+}
+
+void awinTitleTick(App& app, std::chrono::steady_clock::time_point now) {
+    auto& A = app.awin;
+    if (A.titleDue == std::chrono::steady_clock::time_point{} || now < A.titleDue) return;
+    A.titleDue = {};
+    auto title = std::exchange(A.pendingTitle, std::nullopt);
+    if (!inBarLayout(app, "activewindow")) return;
+    if (title && !title->first.empty() && title->first == A.cls) {
+        if (title->second != A.title && awinUpdate(app, title->first, title->second)) drawAll(app);
+    } else if (awinRead(app)) drawAll(app);
 }
 
 bool refreshWsApps(App& app) {

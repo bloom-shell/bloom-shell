@@ -1115,12 +1115,17 @@ struct DriveInfo {
 struct PrivacyBar {
     std::string mic, cam, screen;  // the apps using each (empty: none)
     bool test = false;             // a preview made by hand (end4pC privacy test)
-    std::chrono::steady_clock::time_point nextPoll{}, nextRead{};
+    std::array<std::string, 3> observed;
+    std::string pending;
+    int fd = -1;
+    pid_t pid = -1;
+    std::chrono::steady_clock::time_point retry{};
 };
 struct DrivesBar {
     std::vector<DriveInfo> list;
     std::set<std::string> ejecting;
     bool primed = false;
+    bool watching = false;
     long long stamp = 0;
     std::chrono::steady_clock::time_point nextPoll{}, nextRead{};
 };
@@ -1848,7 +1853,10 @@ struct App {
     double aiPillSplit = 0;
     // The bar's "keyboard" module and its popup: the layouts of the main keyboard (Hyprland's input:kb_layout) and the one in use.
     struct KbdLayout { std::string code, name; };
-    struct { std::string cls, title; cairo_surface_t* icon = nullptr; std::string iconFor; int barW = 0, titleW = 0, clsW = 0, m3W = 0; } awin;
+    struct { std::string cls, title; cairo_surface_t* icon = nullptr; std::string iconFor; int barW = 0, titleW = 0, clsW = 0, m3W = 0;
+        std::chrono::steady_clock::time_point titleDue{};
+        std::optional<std::pair<std::string, std::string>> pendingTitle;
+    } awin;
     struct { std::vector<KbdLayout> list; std::vector<std::string> variants; int active = 0; std::string device; int barW = 0, codeW = 0, m3W = 0; } kbd;
     int cavaFps = 0;
     std::vector<double> vizShown;

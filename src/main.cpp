@@ -1,3 +1,4 @@
+#include <condition_variable>
 #include "icontheme.h"
 #include <cairo/cairo.h>
 #include "i18n.h"
@@ -20,6 +21,9 @@
 #include <pango/pangocairo.h>
 #include "shellfont.h"
 #include <poll.h>
+#ifdef END4PC_HAVE_UDEV
+#include <libudev.h>
+#endif
 #include <sys/prctl.h>
 #include <fcntl.h>
 #include <linux/netlink.h>
@@ -44,6 +48,9 @@
 #include <xkbcommon/xkbcommon.h>
 
 #include <algorithm>
+#include <condition_variable>
+#include <optional>
+#include <utility>
 #include <charconv>
 #include <random>
 #include <cerrno>
@@ -480,7 +487,8 @@ int main(int argc, char** argv) {
     timersLoad();
     timeZoneSync(app);  // (the zone it starts with is the one to compare with)
 
-    pollfd fds[27] = {
+    DriveEvents driveEvents;
+    pollfd fds[30] = {
         {wl_display_get_fd(app.display), POLLIN, 0},
         {timerFd, POLLIN, 0},
         {sigFd, POLLIN, 0},
@@ -508,6 +516,9 @@ int main(int argc, char** argv) {
         {-1, POLLIN, 0},           // UPower's signals on the system bus (set every loop turn)
         {-1, POLLIN, 0},           // the launcher's file search (fd)
         {-1, POLLIN, 0},           // the snip tool's toplevel capture
+        {-1, POLLIN, 0},           // PipeWire privacy state
+        {-1, POLLIN, 0},           // block device changes
+        {-1, POLLPRI, 0},          // mount table changes
     };
     auto lastTick = std::chrono::steady_clock::now();
 
@@ -516,12 +527,16 @@ int main(int argc, char** argv) {
         wl_display_flush(app.display);
 
         const auto before = std::chrono::steady_clock::now();
+        privacyTick(app, before);
+        driveEvents.sync(app, fds[28], fds[29]);
         if (app.osd.open() && before >= app.osd.hideAt) retractOsd(app);
         int timeoutMs = -1;
         auto wakeIn = [&](std::chrono::steady_clock::time_point when) {
             const int ms = std::max<int>(1, std::chrono::duration_cast<std::chrono::milliseconds>(when - before).count());
             timeoutMs = timeoutMs < 0 ? ms : std::min(timeoutMs, ms);
         };
+        awinTitleTick(app, before);
+        if (app.awin.titleDue != std::chrono::steady_clock::time_point{}) wakeIn(app.awin.titleDue);
         if (app.conflictCheckAt != std::chrono::steady_clock::time_point{}) {
             if (before >= app.conflictCheckAt) { app.conflictCheckAt = {}; conflictsStartupCheck(app); }
             else wakeIn(app.conflictCheckAt);
@@ -783,6 +798,7 @@ int main(int argc, char** argv) {
         fds[21].fd = app.pk.fd;
         fds[22].fd = app.amenu.job.fd;
         fds[26].fd = app.cap.windowFd;
+        fds[27].fd = app.privacy.fd;
         if (poll(fds, std::size(fds), timeoutMs) < 0 && errno != EINTR) {
             wl_display_cancel_read(app.display);
             break;
@@ -967,7 +983,8 @@ int main(int argc, char** argv) {
             tickDesktopMenu(app, now);
             btTick(app, now);
             drivesTick(app, now);
-            privacyTick(app, now);
+            if (fds[27].revents & (POLLIN | POLLHUP | POLLERR)) privacyRead(app);
+            if (fds[28].revents || fds[29].revents) driveEvents.read(app, fds[28], fds[29], now);
             ovTick(app, now);
             popupKeysSync(app);
             tickGame(app, now);
@@ -1088,6 +1105,7 @@ int main(int argc, char** argv) {
 
     if (app.recording) stopRecording(app);
     closeDock(app);
+    privacyStop(app.privacy);
     if (netFd >= 0) close(netFd);
     if (powerFd >= 0) close(powerFd);
     if (upower.bus) sd_bus_unref(upower.bus);
