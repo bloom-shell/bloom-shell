@@ -36,6 +36,8 @@ When you press Ctrl+O in Geany, save a download in Firefox or attach a file in a
 
 **Firefox** draws its own dialog unless told otherwise, so turning this on also adds `user_pref("widget.use-xdg-desktop-portal.file-picker", 1);` to the `user.js` of each Firefox profile (turning it off removes the line); restart Firefox once for it to take effect.
 
+**"Show in folder"** (the button of a Firefox download, and the same in other programs) asks the session bus for `org.freedesktop.FileManager1`; the same service answers it by opening Fil3s on that folder with the file selected. Without this, the bus starts Nautilus or Dolphin, whichever is installed, whatever your default is. `off` gives that name back to the file manager you chose.
+
 While the script runs it restarts `xdg-desktop-portal` once; programs that are already open pick the new dialog the next time they ask. Programs that bypass the portal (some Wine and old GTK 2 programs) keep their own dialog.
 
 **What the dialog does:** the same window as Fil3s, without the file operations, with a button at the bottom (*Open*, *Select* for folders or *Save*). It shows only the files the program asked for (its filter), lets you choose several files when the program allows it, and when saving asks for the name, with the one the program suggested already typed in; if the file exists you are asked to press *Save* again to replace it. Esc, or closing the window, cancels. The window is a floating one: the size is a window rule (`end4pC-fil3s-picker` in `hyprland/end4pC.lua`, 60 % of the screen wide and 70 % tall, centred).

@@ -1,6 +1,7 @@
-// end4pC-portal-filechooser: the file chooser that other programs get when Fil3s is the default file manager.
+// end4pC-portal-filechooser: what other programs get from the default file manager when it is Fil3s: the Open / Save dialogs and "Show in folder".
 // xdg-desktop-portal asks this service (org.freedesktop.impl.portal.FileChooser) every time Firefox, Geany or any GTK / Qt program wants to open or
-// save a file; it starts `end4pC-fil3s --pick` and answers with what was chosen. scripts/system_session.py installs and removes it.
+// save a file; it starts `end4pC-fil3s --pick` and answers with what was chosen. The same service also answers org.freedesktop.FileManager1
+// (Firefox's "Show in folder" and the like) by opening Fil3s on that folder. scripts/system_session.py installs and removes it.
 #define _GNU_SOURCE
 #include <errno.h>
 #include <limits.h>
@@ -15,6 +16,9 @@
 #define BUS_NAME "org.freedesktop.impl.portal.desktop.end4pc"
 #define OBJECT "/org/freedesktop/portal/desktop"
 #define INTERFACE "org.freedesktop.impl.portal.FileChooser"
+#define FM_BUS_NAME "org.freedesktop.FileManager1"
+#define FM_OBJECT "/org/freedesktop/FileManager1"
+#define FM_INTERFACE "org.freedesktop.FileManager1"
 #define IDLE_EXIT_USEC (60ull * 1000000ull)  // with nothing to do the service leaves; the bus starts it again at the next request
 #define MAX_ARGS 16
 
@@ -230,10 +234,66 @@ static const sd_bus_vtable vtable[] = {
     SD_BUS_VTABLE_END,
 };
 
+// A file: URI back to a path (%XX decoded); NULL for anything that is not a local file.
+static char* uri_to_path(const char* uri) {
+    if (strncmp(uri, "file://", 7) != 0) return NULL;
+    uri += 7;
+    if (*uri != '/') { const char* slash = strchr(uri, '/'); if (!slash) return NULL; uri = slash; }  // (a host name before the path)
+    char* path = malloc(strlen(uri) + 1);
+    if (!path) return NULL;
+    char* p = path;
+    for (; *uri; ++uri) {
+        unsigned value;
+        if (uri[0] == '%' && uri[1] && uri[2] && sscanf(uri + 1, "%2x", &value) == 1) { *p++ = (char)value; uri += 2; }
+        else *p++ = *uri;
+    }
+    *p = 0;
+    return path;
+}
+
+// Opens Fil3s on a path and lets go of it (twice forked, so it is nobody's child and leaves no zombie).
+static void show_path(const char* path) {
+    char* program = fil3s_path();
+    if (!program) return;
+    if (fork() == 0) {
+        if (fork() == 0) {
+            setsid();
+            execl(program, program, "--", path, (char*)NULL);
+            _exit(127);
+        }
+        _exit(0);
+    }
+    wait(NULL);
+    free(program);
+}
+
+// ShowFolders, ShowItems and ShowItemProperties are (uris, startup id): the first address is shown (a file is shown inside its folder, selected).
+static int show_uris(sd_bus_message* m, void* userdata, sd_bus_error* error) {
+    (void)userdata; (void)error;
+    char** uris = NULL;
+    if (sd_bus_message_read_strv(m, &uris) >= 0 && uris && uris[0]) {
+        char* path = uri_to_path(uris[0]);
+        if (path) show_path(path);
+        free(path);
+    }
+    if (uris) { for (char** u = uris; *u; ++u) free(*u); free(uris); }
+    return sd_bus_reply_method_return(m, NULL);
+}
+
+static const sd_bus_vtable manager_vtable[] = {
+    SD_BUS_VTABLE_START(0),
+    SD_BUS_METHOD("ShowFolders", "ass", "", show_uris, SD_BUS_VTABLE_UNPRIVILEGED),
+    SD_BUS_METHOD("ShowItems", "ass", "", show_uris, SD_BUS_VTABLE_UNPRIVILEGED),
+    SD_BUS_METHOD("ShowItemProperties", "ass", "", show_uris, SD_BUS_VTABLE_UNPRIVILEGED),
+    SD_BUS_VTABLE_END,
+};
+
 int main(void) {
     sd_bus* bus = NULL;
     if (sd_bus_open_user(&bus) < 0) return 1;
-    if (sd_bus_add_object_vtable(bus, NULL, OBJECT, INTERFACE, vtable, NULL) < 0 || sd_bus_request_name(bus, BUS_NAME, 0) < 0) {
+    if (sd_bus_add_object_vtable(bus, NULL, OBJECT, INTERFACE, vtable, NULL) < 0 ||
+        sd_bus_add_object_vtable(bus, NULL, FM_OBJECT, FM_INTERFACE, manager_vtable, NULL) < 0 ||
+        sd_bus_request_name(bus, BUS_NAME, 0) < 0 || sd_bus_request_name(bus, FM_BUS_NAME, 0) < 0) {
         sd_bus_unref(bus);
         return 1;
     }

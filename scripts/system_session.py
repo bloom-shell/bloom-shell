@@ -158,6 +158,8 @@ def reload_bus():
 def files_sync():
     """Makes the default file manager the one the bus starts for FileManager1. Idempotent; without a matching service file the override goes."""
     mine = os.path.join(DATA, "dbus-1", "services", FM_NAME + ".service")
+    if default_for("inode/directory") == CHOOSER_DESKTOP and os.access(CHOOSER_BIN, os.X_OK):
+        return  # (Fil3s answers FileManager1 through its chooser service: chooser_sync writes that file)
     prog = exec_program(default_for("inode/directory"))
     text = next((t for _, p, t in service_files() if prog and p == prog), None)
     if text is None:
@@ -280,17 +282,28 @@ def chooser_sync(enabled=None):
     enabled = enabled and os.access(CHOOSER_BIN, os.X_OK)
     bus_name = f"org.freedesktop.impl.portal.desktop.{CHOOSER_NAME}"
     service = os.path.join(DATA, "dbus-1", "services", bus_name + ".service")
+    manager = os.path.join(DATA, "dbus-1", "services", FM_NAME + ".service")  # ("Show in folder" of Firefox and others: the same service answers it)
     portal = os.path.join(DATA, "xdg-desktop-portal", "portals", CHOOSER_NAME + ".portal")
     changed = portals_prefer(portals_conf(), enabled)
     firefox_portal(enabled)  # (it is read when Firefox starts: it needs no portal restart)
     if enabled:
         changed |= write_if_changed(service, f"[D-BUS Service]\nName={bus_name}\nExec={CHOOSER_BIN}\n")
+        changed |= write_if_changed(manager, f"[D-BUS Service]\nName={FM_NAME}\nExec={CHOOSER_BIN}\n")
         changed |= write_if_changed(portal, f"[portal]\nDBusName={bus_name}\nInterfaces={CHOOSER_KEY}\n")
     else:
         for path in (service, portal):
             if os.path.exists(path):
                 os.remove(path)
                 changed = True
+        try:
+            with open(manager) as f:
+                ours = CHOOSER_BIN in f.read()
+        except OSError:
+            ours = False
+        if ours:  # (the file manager that is the default now brings its own copy: files_sync)
+            os.remove(manager)
+            changed = True
+            files_sync()
     if changed:
         reload_bus()
         run("systemctl", "--user", "restart", "xdg-desktop-portal")

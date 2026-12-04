@@ -1823,15 +1823,17 @@ int run(int argc, char** argv) {
         std::error_code ec;
         if (!last.empty() && fs::is_directory(last, ec)) first = last;
     }
+    std::string revealed;  // a file that was asked for: its folder opens with it selected ("Show in folder" of other programs)
     if (argc > folderArg) {
         std::error_code ec;
         const fs::path given = fs::weakly_canonical(argv[folderArg], ec);
         const bool folder = !ec && fs::is_directory(given, ec);
         const bool file = !ec && !folder && (fs::exists(given, ec) || g.pick.save);  // (a name to save under does not exist yet: its folder is the one to open)
         if (folder) first = given.string();
-        else if (file && fs::is_directory(given.parent_path(), ec)) first = given.parent_path().string();
+        else if (file && fs::is_directory(given.parent_path(), ec)) { first = given.parent_path().string(); if (!g.pick.on) revealed = given.string(); }
     }
     navigate(first, false);
+    if (!revealed.empty()) pane().selectAfter = {revealed};
 
     std::signal(SIGTERM, onTermSignal);
     std::signal(SIGINT, onTermSignal);
