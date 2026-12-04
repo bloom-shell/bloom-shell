@@ -302,14 +302,14 @@ void drawEditor(cairo_t* cr, const Rect& card) {
 
 void drawFindBar(cairo_t* cr, const Rect& card) {
     if (!g.findOpen) return;
-    const double h = g.replaceOpen ? 108 : 56, w = std::min(card.w - 40, 560.0), x = card.x + card.w - w - 22, y = card.y + 14;
+    const double h = g.replaceOpen ? 106 : 56, w = std::min(card.w - 40, 560.0), x = card.x + card.w - w - 22, y = card.y + 14;
     for (int i = 5; i >= 1; i--) { src(cr, color("on_surface"), 0.03); rrect(cr, x - i, y - i + 3, w + 2 * i, h + 2 * i, 24 + i); cairo_fill(cr); }
     src(cr, color("surface_container_high"));
     rrect(cr, x, y, w, h, 24);
     cairo_fill(cr);
     hot({x, y, w, h}, Scrim, 2);  // (the bar itself: a click on it is not a click on the text under it)
     const double bw = 40;
-    const Rect field{x + 8, y + 7, w - 8 - 8 - 4 * (bw + 4) - 70, 42};
+    const Rect field{x + 8, y + 7, w - 8 - 8 - 6 - 4 * bw - 3 * 4, 42};
     drawField(cr, field, FindField, g.find, 1, i18n::tr("Find"));
     const int count = matchesOf(doc());
     const std::string cnt = g.find.s.empty() ? "" : std::to_string(count);
