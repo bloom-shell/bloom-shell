@@ -1,4 +1,4 @@
-// What Part3d Disk draws for a bootable drive: the image, the warning, the confirmation, the progress. Included once by part3d.cpp (after ui.h and
+// What Disk Manag3r draws for a bootable drive: the image, the warning, the confirmation, the progress. Included once by part3d.cpp (after ui.h and
 // bootrun.h), inside its anonymous namespace.
 #pragma once
 

@@ -9,7 +9,7 @@
       <stop offset="0.55" stop-color="#FFFFFF" stop-opacity="0"/>
     </linearGradient>
   </defs>
-  <!-- Part3d Disk: a rounded square with a disk drawn as a ring cut into three partitions, centred on the square -->
+  <!-- Disk Manag3r: a rounded square with a disk drawn as a ring cut into three partitions, centred on the square -->
   <rect x="8" y="10" width="112" height="112" rx="32" fill="#2E120B" opacity="0.18"/>
   <rect x="8" y="6" width="112" height="112" rx="32" fill="url(#bg)"/>
   <rect x="8" y="6" width="112" height="112" rx="32" fill="url(#shine)"/>

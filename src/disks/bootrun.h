@@ -1,4 +1,4 @@
-// What Part3d Disk does to make a bootable drive: choosing the image, and running the program that writes it (as root, through pkexec). Included once by
+// What Disk Manag3r does to make a bootable drive: choosing the image, and running the program that writes it (as root, through pkexec). Included once by
 // part3d.cpp, inside its anonymous namespace (after ui.h, before window.h).
 #pragma once
 #include "bootimage.h"

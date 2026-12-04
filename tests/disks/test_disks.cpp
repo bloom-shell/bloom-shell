@@ -1,4 +1,4 @@
-// The disk reading of Part3d Disk: what `lsblk` prints becomes the disks, their partitions and the bar, and the rules of what may be written to.
+// The disk reading of Disk Manag3r: what `lsblk` prints becomes the disks, their partitions and the bar, and the rules of what may be written to.
 #include <cstdio>
 #include <cstdlib>
 

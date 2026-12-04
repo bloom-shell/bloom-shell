@@ -133,7 +133,7 @@ hl.window_rule({
     size   = "(monitor_w*0.5) (monitor_h*0.78)",
 })
 
--- Part3d Disk is always a floating window in the middle of the screen.
+-- Disk Manag3r is always a floating window in the middle of the screen.
 hl.window_rule({
     name  = "end4pC-part3d",
     match = { class = "^end4pC-part3d$" },
