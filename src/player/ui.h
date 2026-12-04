@@ -14,6 +14,14 @@ bool hotIn(const Rect& r, const Rect& visible, int id, int arg = 0) {
     return hot({x0, y0, x1 - x0, y1 - y0}, id, arg);
 }
 
+// A heart: solid (the bold icon, whatever the icon style is) when the song is a favorite, the line of the chosen style when it is not.
+void heart(cairo_t* cr, double x, double y, int size, bool solid, const Color& c) {
+    const std::string style = g_iconStyle;
+    if (solid) g_iconStyle = "bold";
+    icon(cr, "heart", x, y, size, c);
+    g_iconStyle = style;
+}
+
 // An empty tab: a Material shape with an icon in it and what it says under it (every empty state of the programs looks like this).
 void placeholder(cairo_t* cr, const Rect& area, const char* ic, const std::string& msg) {
     constexpr double shape = 120, gap = 20, textH = 24;
@@ -291,6 +299,38 @@ void drawField(cairo_t* cr, const Rect& r, int id, const Field& f, int which, co
     }
 }
 
+// ---- the scroll mark ---------------------------------------------------------------------------------------------------------------------------
+// Hidden at rest; it shows while the wheel moves or the pointer is on it (and while it is dragged), then fades. It can be taken and dragged.
+// which: 0 the queue, 1 the playlists, 2 the other song lists.
+double& scrollPos(int which) { return which == 0 ? g.queuePos : which == 1 ? g.plPos : g.listPos; }
+double scrollMax(int which) { return which == 0 ? g.queueMax : which == 1 ? g.plMax : g.listMax; }
+void drawScrollMark(cairo_t* cr, int which, const Rect& area, double content, const Elastic& band) {
+    g.bars[which] = {};
+    const double max = scrollMax(which);
+    if (max <= 0) return;
+    const double th = std::max(36.0, area.h * area.h / content);
+    const Rect track{area.x + area.w - 12, area.y, 12, area.h};
+    const double top = area.y + (area.h - th) * (scrollPos(which) / max);
+    g.bars[which] = {track, top, th};
+    const bool dragging = g.scrollDrag == which + 1, over = hotIn({track.x, top, track.w, th}, track, ScrollThumb, which);
+    const double alpha = over || dragging ? 1.0 : band.thumbAlpha();
+    if (alpha <= 0) return;
+    src(cr, color(dragging ? "primary" : "on_surface_variant"), (dragging ? 0.9 : over ? 0.7 : 0.4) * alpha);
+    rrect(cr, area.x + area.w - 4, top, 4, th, 2);  // the size and place it always had: hovering or dragging only makes it stronger, never bigger
+    cairo_fill(cr);
+}
+// The pointer moved while a mark is held: the list goes to where the mark is.
+void dragScrollMark(double py) {
+    const int which = g.scrollDrag - 1;
+    if (which < 0 || which > 2) return;
+    const Rect& t = g.bars[which].track;
+    const double travel = t.h - g.bars[which].height;
+    if (travel <= 0) return;
+    const double top = std::clamp(py - g.scrollGrab, t.y, t.y + travel);
+    scrollPos(which) = (top - t.y) / travel * scrollMax(which);
+    g.dirty = true;
+}
+
 // ---- the queue -------------------------------------------------------------------------------------------------------------------------------
 void drawQueue(cairo_t* cr, const Rect& whole) {
     const Rect searchRect{whole.x + 4, whole.y, whole.w - 8, 44};
@@ -327,17 +367,22 @@ void drawQueue(cairo_t* cr, const Rect& whole) {
     const int first = std::max(0, static_cast<int>(off / (rowH + gap)));
     g_scanner.focus = g.view[static_cast<size_t>(std::min(first, rows - 1))];  // the scanner reads the tags from the rows on screen onwards
     const int last = std::min(rows - 1, static_cast<int>((off + area.h) / (rowH + gap)));
-    for (int k = first; k <= last; k++) {
-        const int i = g.view[static_cast<size_t>(k)];
-        const double y = area.y + k * (rowH + gap) - off;
-        const Rect row{area.x, y, w, rowH};
-        const bool now = i == g.current, hov = hotIn(row, area, QueueRow, i), marked = g.focus == 1 && k == g.selPos && !g.search.s.empty();
+    g.queueArea = area;
+    const bool reordering = g.drag == Drag::Reorder, canReorder = g.search.s.empty() && rows > 1;  // (with a search the rows are not in the order of the queue)
+    if (reordering) g.dragTo = std::clamp(static_cast<int>((g.py - area.y + off) / (rowH + gap)), 0, rows - 1);
+    constexpr double btn = 36, btnGap = 4, btnEdge = 10;
+    // One row. Hovering it shows the heart, the remove button and the grip to drag it; a favorite keeps its heart when not hovered.
+    auto paint = [&](const Rect& row, int i, int k, bool floating) {
+        if (!floating) hotIn(row, area, QueueRow, i);
+        const int hid = g.hoverId;
+        const bool now = i == g.current, fav = isFavoriteAt(i), picked = !floating && !reordering && g.hoverArg == i && (hid == QueueRow || hid == QueueFav || hid == QueueRemove || hid == QueueGrip),
+                   marked = g.focus == 1 && k == g.selPos && !g.search.s.empty();
         const player::TrackInfo ti = trackInfo(i);
-        const Color bg = now ? color("secondary_container") : color("surface_container_high"), fg = now ? color("on_secondary_container") : color("on_surface");
-        src(cr, hov && !now ? mix(fg, bg, 0.08) : bg);
+        const Color bg = floating ? color("surface_container_highest") : now ? color("secondary_container") : color("surface_container_high"), fg = now && !floating ? color("on_secondary_container") : color("on_surface");
+        src(cr, picked && !now ? mix(fg, bg, 0.08) : bg);
         rrect(cr, row.x, row.y, row.w, row.h, 18);
         cairo_fill(cr);
-        if (marked) {  // the result that Enter plays
+        if (marked || floating) {  // the result that Enter plays, or the row that is being carried
             src(cr, color("primary"));
             cairo_set_line_width(cr, 2);
             rrect(cr, row.x + 1, row.y + 1, row.w - 2, row.h - 2, 17);
@@ -345,22 +390,130 @@ void drawQueue(cairo_t* cr, const Rect& whole) {
         }
         if (now) icon(cr, g.engine->state() == player::State::Playing ? "play" : "pause", row.x + 16, row.y + (rowH - 22) / 2, 22, fg);
         else text(cr, std::to_string(i + 1), row.x + 8, row.y + (rowH - 15) / 2, 13, false, color("on_surface_variant"), 0.8, 36, 1);
-        text(cr, ti.title, row.x + 52, row.y + 9, 15, true, fg, 1, row.w - 52 - 70);
-        text(cr, ti.artist, row.x + 52, row.y + 31, 12, false, fg, 0.7, row.w - 52 - 70);
-        if (ti.duration > 0) text(cr, fmtTime(ti.duration), row.x + row.w - 16 - 50, row.y + (rowH - 14) / 2, 13, false, fg, 0.7, 50, 2);
+        const int shown = canReorder ? 3 : 2;
+        const double reserve = picked ? shown * btn + (shown - 1) * btnGap + btnEdge + 8 : fav ? 96 : 70;
+        text(cr, ti.title, row.x + 52, row.y + 9, 15, true, fg, 1, row.w - 52 - reserve);
+        text(cr, ti.artist, row.x + 52, row.y + 31, 12, false, fg, 0.7, row.w - 52 - reserve);
+        if (picked) {
+            double x = row.x + row.w - btnEdge - btn;
+            auto button = [&](int id, const char* ic, const Color& c) {  // (the heart is drawn apart: it can be solid)
+                const Rect r{x, row.y + (rowH - btn) / 2, btn, btn};
+                const bool h = hotIn(r, area, id, i);
+                if (h) { src(cr, color("on_surface"), 0.1); cairo_arc(cr, r.x + btn / 2, r.y + btn / 2, btn / 2, 0, 2 * M_PI); cairo_fill(cr); }
+                if (id == QueueFav) heart(cr, r.x + (btn - 20) / 2, r.y + (btn - 20) / 2, 20, fav, c);
+                else icon(cr, ic, r.x + (btn - 20) / 2, r.y + (btn - 20) / 2, 20, c);
+                x -= btn + btnGap;
+            };
+            if (canReorder) button(QueueGrip, "sort-vertical", fg);
+            button(QueueRemove, "close-circle", fg);
+            button(QueueFav, "heart", fav ? color("primary") : fg);
+        } else {
+            if (fav) heart(cr, row.x + row.w - 16 - 50 - 30, row.y + (rowH - 18) / 2, 18, true, color("primary"));
+            if (ti.duration > 0) text(cr, fmtTime(ti.duration), row.x + row.w - 16 - 50, row.y + (rowH - 14) / 2, 13, false, fg, 0.7, 50, 2);
+        }
+    };
+    for (int k = first; k <= last; k++) {
+        const int i = g.view[static_cast<size_t>(k)];
+        const Rect row{area.x, area.y + k * (rowH + gap) - off, w, rowH};
+        const bool carried = reordering && i == g.dragFrom;
+        if (carried) cairo_push_group(cr);
+        paint(row, i, k, false);
+        if (carried) { cairo_pop_group_to_source(cr); cairo_paint_with_alpha(cr, 0.4); }
+    }
+    if (reordering && g.dragFrom >= 0 && g.dragFrom < rows) {
+        if (g.dragTo != g.dragFrom) {  // where it would land: a line between two rows
+            const double ly = area.y + (g.dragTo > g.dragFrom ? g.dragTo + 1 : g.dragTo) * (rowH + gap) - off - gap / 2;
+            src(cr, color("primary"));
+            rrect(cr, area.x + 8, ly - 1.5, w - 16, 3, 1.5);
+            cairo_fill(cr);
+        }
+        paint({area.x, std::clamp(g.py - rowH / 2, area.y, area.y + area.h - rowH), w, rowH}, g.view[static_cast<size_t>(g.dragFrom)], g.dragFrom, true);
     }
     cairo_restore(cr);
-    if (g.queueMax > 0 && g.queueBand.thumbAlpha() > 0) {  // the scroll mark: shown while the wheel moves, then it fades
-        const double th = std::max(36.0, area.h * area.h / content), ty = area.y + (area.h - th) * (g.queuePos / g.queueMax);
-        src(cr, color("on_surface_variant"), 0.35 * g.queueBand.thumbAlpha());
-        rrect(cr, area.x + area.w - 4, ty, 4, th, 2);
+    drawScrollMark(cr, 0, area, content, g.queueBand);
+}
+
+// ---- the songs of the Favorites tab and of an open playlist -----------------------------------------------------------------------------------
+const std::vector<std::string>& shownSongs() { return g.tab == 3 ? g.favorites : g.openSongs; }
+
+void drawSongs(cairo_t* cr, const Rect& whole, const std::vector<std::string>& songs, bool detail) {
+    Rect area = whole;
+    if (detail) {  // an open playlist: the way back, its name and Play all
+        constexpr double headH = 44;
+        const Rect back{whole.x + 4, whole.y, headH, headH};
+        const bool bh = hot(back, ListBack);
+        src(cr, bh ? color("surface_container_highest") : color("surface_container_high"));
+        cairo_arc(cr, back.x + headH / 2, back.y + headH / 2, headH / 2, 0, 2 * M_PI);
         cairo_fill(cr);
+        icon(cr, "alt-arrow-left", back.x + (headH - 22) / 2, back.y + (headH - 22) / 2, 22, color("on_surface"));
+        const std::string all = i18n::tr("Play all");
+        const double allW = textWidth(all, 15, true) + 70;
+        const Rect b{whole.x + whole.w - 4 - allW, whole.y, allW, headH};
+        const bool can = !songs.empty(), hov = can && hot(b, PlayAll);
+        src(cr, hov ? mix(color("on_primary"), color("primary"), 0.12) : color("primary"), can ? 1.0 : 0.35);
+        rrect(cr, b.x, b.y, b.w, b.h, headH / 2);
+        cairo_fill(cr);
+        icon(cr, "play", b.x + 18, b.y + (headH - 22) / 2, 22, color("on_primary"), can ? 1.0 : 0.6);
+        text(cr, all, b.x + 48, b.y + (headH - textHeight(all, 15, true)) / 2, 15, true, color("on_primary"), can ? 1.0 : 0.6);
+        text(cr, g.openName, back.x + headH + 14, back.y + (headH - textHeight(g.openName, 18, true)) / 2, 18, true, color("on_surface"), 1, b.x - 14 - (back.x + headH + 14));
+        area = {whole.x, whole.y + 56, whole.w, whole.h - 56};
     }
+    if (songs.empty()) {
+        placeholder(cr, area, detail ? "playlist" : "heart", detail ? i18n::tr("This playlist is empty. Right click a song to add it.") : i18n::tr("No favorites yet. Tap the heart of a song to keep it here."));
+        return;
+    }
+    constexpr double rowH = 56, gap = 4, btn = 36, btnGap = 4, btnEdge = 10;
+    const int rows = static_cast<int>(songs.size());
+    const double content = rows * (rowH + gap) - gap;
+    g.listMax = std::max(0.0, content - area.h);
+    g.listPos = std::clamp(g.listPos, 0.0, g.listMax);
+    cairo_save(cr);
+    cairo_rectangle(cr, area.x, area.y, area.w, area.h);
+    cairo_clip(cr);
+    const double w = area.w - (g.listMax > 0 ? 10 : 0), off = g.listPos + g.listBand.over;
+    const std::string playing = g.current >= 0 && g.current < static_cast<int>(g.queue.size()) ? g.queue[static_cast<size_t>(g.current)].path : std::string();
+    const int first = std::max(0, static_cast<int>(off / (rowH + gap))), last = std::min(rows - 1, static_cast<int>((off + area.h) / (rowH + gap)));
+    for (int k = first; k <= last; k++) {
+        const std::string& path = songs[static_cast<size_t>(k)];
+        const Rect row{area.x, area.y + k * (rowH + gap) - off, w, rowH};
+        hotIn(row, area, SongRow, k);
+        const int hid = g.hoverId;
+        const bool now = path == playing, fav = queueedit::isFavorite(g.favorites, path), picked = g.hoverArg == k && (hid == SongRow || hid == SongFav || hid == SongRemove);
+        const player::TrackInfo& ti = tagsOf(path);
+        const Color bg = now ? color("secondary_container") : color("surface_container_high"), fg = now ? color("on_secondary_container") : color("on_surface");
+        src(cr, picked && !now ? mix(fg, bg, 0.08) : bg);
+        rrect(cr, row.x, row.y, row.w, row.h, 18);
+        cairo_fill(cr);
+        if (now) icon(cr, g.engine->state() == player::State::Playing ? "play" : "pause", row.x + 16, row.y + (rowH - 22) / 2, 22, fg);
+        else text(cr, std::to_string(k + 1), row.x + 8, row.y + (rowH - 15) / 2, 13, false, color("on_surface_variant"), 0.8, 36, 1);
+        const int shown = detail ? 2 : 1;
+        const double reserve = picked ? shown * btn + (shown - 1) * btnGap + btnEdge + 8 : fav ? 96 : 70;
+        text(cr, ti.title, row.x + 52, row.y + 9, 15, true, fg, 1, row.w - 52 - reserve);
+        text(cr, ti.artist, row.x + 52, row.y + 31, 12, false, fg, 0.7, row.w - 52 - reserve);
+        if (picked) {
+            double x = row.x + row.w - btnEdge - btn;
+            auto button = [&](int id, const char* ic) {
+                const Rect r{x, row.y + (rowH - btn) / 2, btn, btn};
+                if (hotIn(r, area, id, k)) { src(cr, color("on_surface"), 0.1); cairo_arc(cr, r.x + btn / 2, r.y + btn / 2, btn / 2, 0, 2 * M_PI); cairo_fill(cr); }
+                if (id == SongFav) heart(cr, r.x + (btn - 20) / 2, r.y + (btn - 20) / 2, 20, fav, fav ? color("primary") : fg);
+                else icon(cr, ic, r.x + (btn - 20) / 2, r.y + (btn - 20) / 2, 20, fg);
+                x -= btn + btnGap;
+            };
+            if (detail) button(SongRemove, "close-circle");
+            button(SongFav, "heart");
+        } else {
+            if (fav) heart(cr, row.x + row.w - 16 - 50 - 30, row.y + (rowH - 18) / 2, 18, true, color("primary"));
+            if (ti.duration > 0) text(cr, fmtTime(ti.duration), row.x + row.w - 16 - 50, row.y + (rowH - 14) / 2, 13, false, fg, 0.7, 50, 2);
+        }
+    }
+    cairo_restore(cr);
+    drawScrollMark(cr, 2, area, content, g.listBand);
 }
 
 // ---- the playlists ----------------------------------------------------------------------------------------------------------------------------
 void drawPlaylists(cairo_t* cr, const Rect& whole) {
     if (g.playlistsDirty) refreshPlaylists();
+    if (!g.openList.empty()) { drawSongs(cr, whole, g.openSongs, true); return; }
     const bool canSave = !g.queue.empty() && !cleanPlaylistName(g.plName.s).empty();
     const std::string saveLabel = i18n::tr("Save queue");
     const double saveW = textWidth(saveLabel, 15, true) + 70;
@@ -377,25 +530,20 @@ void drawPlaylists(cairo_t* cr, const Rect& whole) {
     }
     if (!g.plNote.empty()) text(cr, g.plNote, whole.x + 8, whole.y + 52, 12, false, color("primary"), 0.9, whole.w - 16);
     const Rect area{whole.x, whole.y + 72, whole.w, whole.h - 72};
-    if (g.playlists.empty()) {
-        const std::string msg = i18n::tr("No playlists yet. Type a name above to save the queue.");
-        placeholder(cr, area, "playlist", msg);
-        return;
-    }
     constexpr double rowH = 64, gap = 4;
-    const double content = g.playlists.size() * (rowH + gap) - gap;
+    const int rows = static_cast<int>(g.playlists.size());
+    const double content = rows * (rowH + gap) - gap;
     g.plMax = std::max(0.0, content - area.h);
     g.plPos = std::clamp(g.plPos, 0.0, g.plMax);
     cairo_save(cr);
     cairo_rectangle(cr, area.x, area.y, area.w, area.h);
     cairo_clip(cr);
     const double w = area.w - (g.plMax > 0 ? 10 : 0), off = g.plPos + g.plBand.over;
-    for (size_t i = 0; i < g.playlists.size(); i++) {
+    for (int i = 0; i < rows; i++) {
         const double y = area.y + i * (rowH + gap) - off;
         if (y + rowH < area.y || y > area.y + area.h) continue;
-        const PlaylistInfo& pl = g.playlists[i];
         const Rect row{area.x, y, w, rowH}, del{row.x + row.w - 16 - 40, row.y + (rowH - 40) / 2, 40, 40};
-        const bool hov = hotIn(row, area, PlaylistRow, static_cast<int>(i)), delHot = hotIn(del, area, PlaylistDelete, static_cast<int>(i));
+        const bool hov = hotIn(row, area, PlaylistRow, i), delHot = hotIn(del, area, PlaylistDelete, i);
         const Color bg = color("surface_container_high"), fg = color("on_surface");
         src(cr, hov ? mix(fg, bg, 0.08) : bg);
         rrect(cr, row.x, row.y, row.w, row.h, 20);
@@ -404,20 +552,16 @@ void drawPlaylists(cairo_t* cr, const Rect& whole) {
         shapePath(cr, "Cookie9Sided", row.x + 12, row.y + 10, 44);
         cairo_fill(cr);
         icon(cr, "playlist", row.x + 12 + 11, row.y + 10 + 11, 22, color("on_secondary_container"));
-        text(cr, pl.name, row.x + 70, row.y + 12, 16, true, fg, 1, row.w - 70 - 72);
-        text(cr, std::to_string(pl.count) + " " + i18n::tr("songs"), row.x + 70, row.y + 36, 13, false, fg, 0.7, row.w - 70 - 72);
+        text(cr, g.playlists[static_cast<size_t>(i)].name, row.x + 70, row.y + 12, 16, true, fg, 1, row.w - 70 - 72);
+        text(cr, std::to_string(g.playlists[static_cast<size_t>(i)].count) + " " + i18n::tr("songs"), row.x + 70, row.y + 36, 13, false, fg, 0.7, row.w - 70 - 72);
         src(cr, delHot ? color("error_container") : color("surface_container_highest"), hov || delHot ? 1.0 : 0.0);
         cairo_arc(cr, del.x + 20, del.y + 20, 20, 0, 2 * M_PI);
         cairo_fill(cr);
         if (hov || delHot) icon(cr, "close-circle", del.x + 9, del.y + 9, 22, color(delHot ? "on_error_container" : "on_surface_variant"));
     }
     cairo_restore(cr);
-    if (g.plMax > 0 && g.plBand.thumbAlpha() > 0) {
-        const double th = std::max(36.0, area.h * area.h / content), ty = area.y + (area.h - th) * (g.plPos / g.plMax);
-        src(cr, color("on_surface_variant"), 0.35 * g.plBand.thumbAlpha());
-        rrect(cr, area.x + area.w - 4, ty, 4, th, 2);
-        cairo_fill(cr);
-    }
+    if (g.playlists.empty()) placeholder(cr, area, "playlist", i18n::tr("No playlists yet. Type a name above to save the queue."));
+    drawScrollMark(cr, 1, area, content, g.plBand);
 }
 
 // The look of the lyrics as a drop-down like the ones of Settings: a pill with the name and a segment with an arrow; the list opens under it.
@@ -468,6 +612,7 @@ void drawTabContent(cairo_t* cr, const Rect& area, int tab) {
         drawLyrics(cr, area);
         if (!g.lyrics.empty()) drawLyricStyleDropdown(cr, area);
     } else if (tab == 1) drawQueue(cr, area);
+    else if (tab == 3) drawSongs(cr, area, g.favorites, false);
     else drawPlaylists(cr, area);
 }
 
@@ -492,18 +637,19 @@ void setTab(int to) {
     g.tab = to;
 }
 
-// The three tabs sit in the header like the ones of the Tools window: one capsule, the open tab is a filled pill with its name that glides to the tab that is
+// The four tabs sit in the header like the ones of the Tools window: one capsule, the open tab is a filled pill with its name that glides to the tab that is
 // clicked, the others are just their icon. It is centred in the window, between the name and the buttons.
 void drawTabs(cairo_t* cr, double W, double minX, double maxX, double y, double h) {
-    const std::string names[3] = {i18n::tr("Lyrics"), i18n::tr("Queue"), i18n::tr("Playlists")};
-    const char* icons[3] = {"music-notes", "playlist", "checklist-minimalistic"};
-    const int ids[3] = {TabLyrics, TabQueue, TabPlaylists};
-    const int order[3] = {1, 0, 2};
+    constexpr int kTabs = 4;
+    const std::string names[kTabs] = {i18n::tr("Lyrics"), i18n::tr("Queue"), i18n::tr("Playlists"), i18n::tr("Favorites")};
+    const char* icons[kTabs] = {"music-notes", "playlist", "checklist-minimalistic", "heart"};
+    const int ids[kTabs] = {TabLyrics, TabQueue, TabPlaylists, TabFavorites};
+    const int order[kTabs] = {1, 0, 3, 2};
     constexpr double pad = 4, padX = 18, gap = 8, ic = 20, btnH = 36;
-    double widths[3], total = 2 * pad, full = 2 * pad;
-    for (int k = 0; k < 3; k++) full += 2 * padX + ic + gap + textWidth(names[order[k]], 15, true);
+    double widths[kTabs], total = 2 * pad, full = 2 * pad;
+    for (int k = 0; k < kTabs; k++) full += 2 * padX + ic + gap + textWidth(names[order[k]], 15, true);
     const bool allNames = full <= maxX - minX;  // every tab shows its name when there is room, otherwise only the open one
-    for (int k = 0; k < 3; k++) {
+    for (int k = 0; k < kTabs; k++) {
         const int i = order[k];
         widths[k] = 2 * padX + ic + (allNames || g.tab == i ? gap + textWidth(names[i], 15, true) : 0);
         total += widths[k];
@@ -513,10 +659,10 @@ void drawTabs(cairo_t* cr, double W, double minX, double maxX, double y, double 
     rrect(cr, x0, y, total, h, h / 2);
     src(cr, color("surface_container_high"));
     cairo_fill(cr);
-    double xs[3], x = x0 + pad;
-    for (int k = 0; k < 3; k++) { xs[k] = x; x += widths[k]; }
+    double xs[kTabs], x = x0 + pad;
+    for (int k = 0; k < kTabs; k++) { xs[k] = x; x += widths[k]; }
     int on = 0;
-    for (int k = 0; k < 3; k++) if (order[k] == g.tab) on = k;
+    for (int k = 0; k < kTabs; k++) if (order[k] == g.tab) on = k;
     if (g.tabHw <= 0) { g.tabHx = xs[on]; g.tabHw = widths[on]; }
     g.tabBusy = std::abs(g.tabHx - xs[on]) > 0.4 || std::abs(g.tabHw - widths[on]) > 0.4;
     g.tabHx += (xs[on] - g.tabHx) * 0.3;
@@ -525,7 +671,7 @@ void drawTabs(cairo_t* cr, double W, double minX, double maxX, double y, double 
     rrect(cr, g.tabHx, by, g.tabHw, btnH, btnH / 2);
     src(cr, color("primary"));
     cairo_fill(cr);
-    for (int k = 0; k < 3; k++) {
+    for (int k = 0; k < kTabs; k++) {
         const int i = order[k];
         const Rect r{xs[k], by, widths[k], btnH};
         const bool open = g.tab == i, hov = hot(r, ids[i]);
@@ -569,6 +715,64 @@ void drawShapeMenu(cairo_t* cr, int W, int H) {
     cairo_restore(cr);
 }
 
+// The menu of a right click on a song: the favorites and every playlist; a check marks the ones that hold the song, a click adds it or takes it out.
+void drawSongMenu(cairo_t* cr, int W, int H) {
+    constexpr double w = 290, pad = 8, rowH = 44, titleH = 36;
+    constexpr int kMenuRows = 7;  // the menu shows this many entries at most; with more playlists it scrolls
+    const bool none = g.songMenuItems.size() <= 1;  // only the favorites: a hint says how to make playlists
+    const double hintH = none ? rowH : 0, content = g.songMenuItems.size() * rowH + hintH;
+    const double h = std::min(2 * pad + titleH + std::min(content, kMenuRows * rowH), H - 16.0), listH = h - 2 * pad - titleH;
+    const double x = std::clamp(g.songMenuX, 8.0, W - w - 8.0), y = std::clamp(g.songMenuY, 8.0, H - h - 8.0);
+    g.songMenuScroll = std::clamp(g.songMenuScroll, 0.0, std::max(0.0, content - listH));
+    const double t = std::clamp(std::chrono::duration<double>(Clock::now() - g.songMenuOpened).count() / 0.12, 0.0, 1.0);
+    const double sinceScroll = std::chrono::duration<double>(Clock::now() - g.songMenuScrolled).count();
+    const double markAlpha = std::clamp(1 - (sinceScroll - 0.7) / 0.4, 0.0, 1.0);  // the scroll mark shows while the wheel moves, then fades
+    g.songMenuBusy = t < 1 || (content > listH && markAlpha > 0);
+    cairo_save(cr);
+    cairo_translate(cr, x, y);
+    const double sc = 0.9 + 0.1 * morphEase(t);
+    cairo_scale(cr, sc, sc);
+    cairo_translate(cr, -x, -y);
+    cairo_push_group(cr);
+    hot({x, y, w, h}, MenuBg);
+    src(cr, color("surface_container_high"));
+    rrect(cr, x, y, w, h, 24);
+    cairo_fill(cr);
+    const std::string title = i18n::tr("Add to playlist");
+    text(cr, title, x + pad + 12, y + pad + (titleH - textHeight(title, 13, true)) / 2, 13, true, color("on_surface_variant"), 0.9, w - 2 * pad - 24);
+    const Rect list{x + pad, y + pad + titleH, w - 2 * pad, listH};
+    cairo_save(cr);
+    cairo_rectangle(cr, list.x, list.y, list.w, list.h);
+    cairo_clip(cr);
+    for (size_t i = 0; i < g.songMenuItems.size(); i++) {
+        const Rect r{list.x, list.y + i * rowH - g.songMenuScroll, list.w, rowH};
+        if (r.y + rowH < list.y || r.y > list.y + list.h) continue;
+        const App::MenuEntry& m = g.songMenuItems[i];
+        const bool hov = hotIn(r, list, MenuItem, static_cast<int>(i));
+        if (m.has || hov) { src(cr, m.has ? color("secondary_container") : color("surface_container_highest")); rrect(cr, r.x, r.y, r.w, r.h, 14); cairo_fill(cr); }
+        const Color fg = color(m.has ? "on_secondary_container" : "on_surface");
+        if (i == 0) heart(cr, r.x + 12, r.y + (rowH - 20) / 2, 20, m.has, fg);
+        else icon(cr, "playlist", r.x + 12, r.y + (rowH - 20) / 2, 20, fg);
+        text(cr, m.name, r.x + 12 + 30, r.y + (rowH - textHeight(m.name, 14, true)) / 2, 14, true, fg, 1, r.w - 12 - 30 - 12 - (m.has ? 28 : 0));
+        if (m.has) icon(cr, "check-circle", r.x + r.w - 12 - 20, r.y + (rowH - 20) / 2, 20, fg);
+    }
+    if (none) {
+        const std::string hint = i18n::tr("Make playlists in the Playlists tab");
+        const double hy = list.y + g.songMenuItems.size() * rowH - g.songMenuScroll;
+        text(cr, hint, list.x + 12, hy + (rowH - textHeight(hint, 13, false)) / 2, 13, false, color("on_surface_variant"), 0.8, list.w - 24);
+    }
+    cairo_restore(cr);
+    if (content > listH && markAlpha > 0) {
+        const double th = std::max(24.0, listH * listH / content), ty = list.y + (listH - th) * (g.songMenuScroll / (content - listH));
+        src(cr, color("on_surface_variant"), 0.35 * markAlpha);
+        rrect(cr, list.x + list.w - 4, ty, 4, th, 2);
+        cairo_fill(cr);
+    }
+    cairo_pop_group_to_source(cr);
+    cairo_paint_with_alpha(cr, t);
+    cairo_restore(cr);
+}
+
 void drawWindow(cairo_t* cr, int W, int H) {
     g.hits.clear();
     cairo_rectangle(cr, 0, 0, W, H);  // (square: the compositor rounds the corners of its windows, Hyprland does it with its own radius)
@@ -597,4 +801,5 @@ void drawWindow(cairo_t* cr, int W, int H) {
     drawNowPlaying(cr, {kEdge, kTop, kLeftW, bottom - kTop});
     drawRight(cr, {kEdge + kLeftW + kGap, kTop, W - 2 * kEdge - kLeftW - kGap, bottom - kTop});
     if (g.shapeMenu) drawShapeMenu(cr, W, H);
+    if (g.songMenu) drawSongMenu(cr, W, H);
 }

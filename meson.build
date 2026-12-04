@@ -143,6 +143,9 @@ else
   message('Play3r (the music player) is not built: it needs libpipewire, ffmpeg (libavformat, libavcodec, libswresample) and taglib')
 endif
 
+# The editing of the queue of Play3r (moving, removing, favorites): plain C++, no libraries, so it always runs.
+test('player_queue', executable('player-queue-test', 'tests/player/test_queue.cpp', install: false))
+
 # Fil3s: the file manager (src/files/). Light on purpose: no libraries beyond the ones every window of the shell already uses.
 executable('end4pC-fil3s', 'src/files/fil3s.cpp', generated,
   dependencies: [wayland_client, pangocairo, pangoft2, fontconfig, gdkpixbuf, rsvg, xkb, threads, gio],

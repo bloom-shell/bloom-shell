@@ -131,6 +131,15 @@ void pickCoverShape(int i) {
 void onRightClick() {
     setHover();
     g.styleMenu = false;
+    if (g.songMenu) closeSongMenu();
+    {   // a song (a row of the queue or of a list): the menu of the playlists to add it to
+        const int id = g.hoverId, arg = g.hoverArg;
+        const std::vector<std::string>& songs = shownSongs();
+        std::string path;
+        if ((id == QueueRow || id == QueueFav || id == QueueRemove || id == QueueGrip) && arg >= 0 && arg < static_cast<int>(g.queue.size())) path = g.queue[static_cast<size_t>(arg)].path;
+        else if ((id == SongRow || id == SongFav || id == SongRemove) && arg >= 0 && arg < static_cast<int>(songs.size())) path = songs[static_cast<size_t>(arg)];
+        if (!path.empty()) { if (g.shapeMenu) closeShapeMenu(); openSongMenu(path); return; }
+    }
     if (g.coverRect.contains(g.px, g.py) && !g.shapeMenu) {
         g.shapeMenu = true;
         g.shapeMenuX = g.px;
@@ -148,6 +157,11 @@ void onClick() {
         if (!keep) { g.styleMenu = false; g.dirty = true; }
         return;
     }
+    if (g.songMenu) {  // the menu of a song: a click on an entry adds the song to that playlist (or takes it out), anywhere else closes it
+        if (g.hoverId == MenuItem && g.hoverArg >= 0 && g.hoverArg < static_cast<int>(g.songMenuItems.size())) toggleInList(g.songMenuItems[static_cast<size_t>(g.hoverArg)].file, g.songMenuPath);
+        if (g.hoverId != MenuBg) closeSongMenu();
+        return;
+    }
     if (g.shapeMenu) {
         if (g.hoverId == ShapeTile) pickCoverShape(g.hoverArg);
         else if (g.hoverId != ShapeMenuBg) closeShapeMenu();
@@ -161,8 +175,20 @@ void onClick() {
         case TabPlaylists: setTab(2); g.playlistsDirty = true; g.plNote.clear(); g.dirty = true; break;
         case SaveList: saveQueueAsPlaylist(); break;
         case PlaylistRow:
-            if (g.hoverArg >= 0 && g.hoverArg < static_cast<int>(g.playlists.size())) { loadPlaylistFile(g.playlists[static_cast<size_t>(g.hoverArg)].path, true); setTab(1); g.search = {}; }
+            if (g.hoverArg >= 0 && g.hoverArg < static_cast<int>(g.playlists.size())) openPlaylistSongs(g.playlists[static_cast<size_t>(g.hoverArg)]);
             break;
+        case ListBack: g.openList.clear(); g.openSongs.clear(); g.dirty = true; break;
+        case PlayAll: playAllOf(g.openSongs); break;
+        case TabFavorites: setTab(3); g.listPos = 0; g.dirty = true; break;
+        case SongRow: case SongFav: case SongRemove: {
+            const std::vector<std::string> songs = shownSongs();  // (a copy: toggling changes the list)
+            if (g.hoverArg < 0 || g.hoverArg >= static_cast<int>(songs.size())) break;
+            const std::string path = songs[static_cast<size_t>(g.hoverArg)];
+            if (g.hoverId == SongRow) playFromList(songs, path);
+            else if (g.hoverId == SongFav) toggleInList(favoritesPath(), path);
+            else toggleInList(g.openList, path);
+            break;
+        }
         case PlaylistDelete:
             if (g.hoverArg >= 0 && g.hoverArg < static_cast<int>(g.playlists.size())) deletePlaylist(g.playlists[static_cast<size_t>(g.hoverArg)].path);
             break;
@@ -176,7 +202,13 @@ void onClick() {
         case BtnPrev: previousTrack(); break;
         case BtnNext: nextTrack(); break;
         case BtnPlay: togglePlay(); break;
-        case QueueRow: playIndex(g.hoverArg); break;
+        case QueueRow: g.context.clear(); playIndex(g.hoverArg); break;
+        case ScrollThumb:
+            if (g.hoverArg >= 0 && g.hoverArg < 3) { g.scrollDrag = g.hoverArg + 1; g.scrollGrab = g.py - g.bars[g.hoverArg].top; g.dirty = true; }
+            break;
+        case QueueFav: toggleFavoriteAt(g.hoverArg); break;
+        case QueueRemove: removeFromQueue(g.hoverArg); break;
+        case QueueGrip: g.drag = Drag::Reorder; g.dragFrom = g.dragTo = g.hoverArg; g.dirty = true; break;
         case UpNext: nextTrack(); break;
         case LyricRow:
             if (g.hoverArg >= 0 && g.hoverArg < static_cast<int>(g.lyrics.size())) seekAbs(g.lyrics[static_cast<size_t>(g.hoverArg)].time);
@@ -196,19 +228,25 @@ void onClick() {
 void onRelease() {
     if (g.drag == Drag::Seek) seekAbs(g.dragFrac * g.engine->duration());
     if (g.drag == Drag::Volume) saveSaved(g.saved);
+    if (g.scrollDrag) { g.scrollDrag = 0; g.dirty = true; }
+    if (g.drag == Drag::Reorder) { moveInQueue(g.dragFrom, g.dragTo); g.dragFrom = g.dragTo = -1; }
     g.drag = Drag::None;
     g.dirty = true;
 }
 void onMotion() {
+    if (g.scrollDrag) { dragScrollMark(g.py); setHover(); return; }
     if (g.drag == Drag::Seek) { g.dragFrac = fractionOn(Progress, g.px); g.dirty = true; }
     else if (g.drag == Drag::Volume) applyVolume(fractionOn(VolumeBar, g.px));
+    else if (g.drag == Drag::Reorder) g.dirty = true;  // the row follows the pointer
     setHover();
 }
 void onWheel(double v) {
+    if (g.songMenu) { g.songMenuScroll += v * 3; g.songMenuScrolled = Clock::now(); g.dirty = true; return; }
     const bool onList = g.px > kEdge + kLeftW + kGap && g.py > kTop;
     if (onList && g.tab == 1) { elasticWheel(g.queueBand, g.queuePos, g.queueMax, v * 3); g.dirty = true; }
-    else if (onList && g.tab == 2) { elasticWheel(g.plBand, g.plPos, g.plMax, v * 3); g.dirty = true; }
-    else if (!onList && g.py > kTop) { applyVolume(std::clamp(g.engine->volume() - v * 0.0015, 0.0, 1.0)); saveSaved(g.saved); }
+    else if (onList && g.tab == 2 && g.openList.empty()) { elasticWheel(g.plBand, g.plPos, g.plMax, v * 3); g.dirty = true; }
+    else if (onList && (g.tab == 3 || g.tab == 2)) { elasticWheel(g.listBand, g.listPos, g.listMax, v * 3); g.dirty = true; }
+    else if (g.hoverId == VolumeBar) { applyVolume(std::clamp(g.engine->volume() - v * 0.0015, 0.0, 1.0)); saveSaved(g.saved); }
 }
 
 size_t prevChar(const std::string& s, size_t i) {
@@ -234,7 +272,7 @@ bool fieldKey(uint32_t key, xkb_keysym_t sym, bool ctrl) {
             return false;
         case XKB_KEY_Return: case XKB_KEY_KP_Enter:
             if (g.focus == 2) saveQueueAsPlaylist();
-            else { if (g.viewDirty) rebuildView(); if (!g.view.empty()) playIndex(g.view[static_cast<size_t>(std::min<int>(g.selPos, static_cast<int>(g.view.size()) - 1))]); g.focus = 0; }
+            else { if (g.viewDirty) rebuildView(); if (!g.view.empty()) { g.context.clear(); playIndex(g.view[static_cast<size_t>(std::min<int>(g.selPos, static_cast<int>(g.view.size()) - 1))]); } g.focus = 0; }
             return false;
         case XKB_KEY_Left: f.cur = prevChar(f.s, f.cur); return true;
         case XKB_KEY_Right: f.cur = nextChar(f.s, f.cur); return true;
@@ -272,6 +310,7 @@ bool fieldKey(uint32_t key, xkb_keysym_t sym, bool ctrl) {
 
 bool handleKey(uint32_t key) {
     if (g.styleMenu) { g.styleMenu = false; g.dirty = true; return false; }
+    if (g.songMenu) { closeSongMenu(); return false; }
     if (g.shapeMenu) { closeShapeMenu(); return false; }  // any key closes the menu of the shape
     if (!g.xkbState) return false;
     const xkb_keysym_t sym = xkb_state_key_get_one_sym(g.xkbState, key + 8);
@@ -292,7 +331,9 @@ bool handleKey(uint32_t key) {
     if (ctrl && (sym == XKB_KEY_f || sym == XKB_KEY_F)) { setTab(1); g.focus = 1; g.search.cur = g.search.s.size(); g.caretReset = Clock::now(); g.dirty = true; return false; }
     if (ctrl && (sym == XKB_KEY_q || sym == XKB_KEY_w)) { g.running = false; return false; }
     if (ctrl && sym == XKB_KEY_o) { chooseFolder(); return false; }
+    if (ctrl && (sym == XKB_KEY_d || sym == XKB_KEY_D)) { toggleFavoriteAt(g.current); return false; }  // a heart to the song that plays
     switch (sym) {
+        case XKB_KEY_Escape: if (g.tab == 2 && !g.openList.empty()) { g.openList.clear(); g.openSongs.clear(); g.dirty = true; } return false;
         case XKB_KEY_space: togglePlay(); return false;
         case XKB_KEY_Left: seekAbs(g.engine->position() - 5); return true;
         case XKB_KEY_Right: seekAbs(g.engine->position() + 5); return true;
@@ -417,7 +458,7 @@ void tick() {
     }
     if (playing && wave) { g.waveDirty = true; g.lastWave = now; }  // the wave moves while it plays
     if (g.lyPending && g.tab == 0) { g.lyPending = false; requestLyrics(g.lyTitle, g.lyArtist, g.lyDuration); g.dirty = true; }  // the lyrics tab is open: now they are asked for
-    if (g.tabBusy || g.morphing || g.shapeMenuBusy || g.slide.active) g.dirty = true;
+    if (g.tabBusy || g.morphing || g.shapeMenuBusy || g.songMenuBusy || g.slide.active) g.dirty = true;
     if (g.lyBusy && g.tab == 0) g.dirty = true;                       // the lyrics are gliding
     if (g.engine->takeEnded()) {
         if (g.saved.repeat == 2 && g.current >= 0) playIndex(g.current, false);
@@ -437,7 +478,13 @@ void tick() {
         g.repeatAt = now + std::chrono::milliseconds(std::max(1, 1000 / std::max(1, g.kbRate)));
     }
     if (mtimeOf(colorsPath()) != g_colorsStamp) { loadColors(); g.dirty = true; }
-    if (g.queueBand.step() | g.plBand.step()) g.dirty = true;
+    if (g.drag == Drag::Reorder && g.queueMax > 0) {  // near the top or the bottom edge of the list it scrolls by itself
+        const double was = g.queuePos;
+        if (g.py < g.queueArea.y + kDragEdge) g.queuePos = std::max(0.0, g.queuePos - kDragScroll);
+        else if (g.py > g.queueArea.y + g.queueArea.h - kDragEdge) g.queuePos = std::min(g.queueMax, g.queuePos + kDragScroll);
+        if (g.queuePos != was) g.dirty = true;
+    }
+    if (g.queueBand.step() | g.plBand.step() | g.listBand.step()) g.dirty = true;
     if (g.viewDirty) { rebuildView(); g.queuePos = 0; g.dirty = true; }
     if (g.focus != 0) {  // the caret blinks
         const bool on = std::chrono::duration_cast<std::chrono::milliseconds>(now - g.caretReset).count() / 530 % 2 == 0;
@@ -448,7 +495,7 @@ void tick() {
 
 int pollTimeoutBase() {
     int t = g.engine && g.engine->state() == player::State::Playing ? 33 : 250;
-    if (g.queueBand.busy() || g.plBand.busy() || (g.lyBusy && g.tab == 0) || g.tabBusy || g.morphing || g.shapeMenuBusy || g.slide.active) t = 16;
+    if (g.drag == Drag::Reorder || g.songMenuBusy || g.queueBand.busy() || g.plBand.busy() || g.listBand.busy() || (g.lyBusy && g.tab == 0) || g.tabBusy || g.morphing || g.shapeMenuBusy || g.slide.active) t = 16;
     else if (g.focus != 0) t = std::min(t, 120);
     return t;
 }
@@ -505,6 +552,7 @@ int run(int argc, char** argv) {
     g_scanner.start(wake[1]);
 
     g.saved = loadSaved();
+    g.favorites = existingSongs(readM3u(favoritesPath()));
     g.engine = std::make_unique<player::Engine>();
     g.engine->setVolume(g.saved.volume);
     std::vector<std::string> inputs;

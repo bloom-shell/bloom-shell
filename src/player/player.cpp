@@ -40,6 +40,7 @@
 #include "../shellfont.h"
 #include "engine.h"
 #include "mpris.h"
+#include "queueedit.h"
 #include "cursor-shape-v1-client-protocol.h"
 #include "xdg-shell-client-protocol.h"
 
@@ -57,12 +58,13 @@ struct Field {
 
 constexpr int kDefaultW = 1000, kDefaultH = 640, kMinW = 820, kMinH = 520;
 // kPad: the padding inside the cards. kEdge, kGap and kTop: the margin of the window, the space between the cards and where they start: the same as in Fil3s.
+constexpr double kDragEdge = 36, kDragScroll = 10;  // dragging a song: the strip at the edge of the list that scrolls it, and how much per turn of the loop
 constexpr double kPad = 24, kRadius = 36, kLeftW = 400, kEdge = 16, kGap = 12, kTop = 72;
 
-enum Id { None, BtnOpen, BtnClose, TabLyrics, TabQueue, TabPlaylists, BtnShuffle, BtnPrev, BtnPlay, BtnNext, BtnRepeat, Progress, VolumeBar, QueueRow, LyricRow, SearchField, SearchClear, NameField, SaveList, PlaylistRow, PlaylistDelete, UpNext, BtnLyricStyle, ShapeTile, ShapeMenuBg, LyStyleItem, LyStyleMenuBg };
+enum Id { None, BtnOpen, BtnClose, TabLyrics, TabQueue, TabPlaylists, BtnShuffle, BtnPrev, BtnPlay, BtnNext, BtnRepeat, Progress, VolumeBar, QueueRow, LyricRow, SearchField, SearchClear, NameField, SaveList, PlaylistRow, PlaylistDelete, TabFavorites, ScrollThumb, SongRow, SongFav, SongRemove, ListBack, PlayAll, MenuItem, MenuBg, QueueFav, QueueRemove, QueueGrip, UpNext, BtnLyricStyle, ShapeTile, ShapeMenuBg, LyStyleItem, LyStyleMenuBg };
 struct Hit { Rect r; int id, arg; };
 #include "../gui/pageslide.h"
-enum class Drag { None, Seek, Volume };
+enum class Drag { None, Seek, Volume, Reorder };
 
 struct Buffer {
     hidpi::Frame frame;
@@ -117,6 +119,25 @@ struct App {
     std::vector<Track> queue;
     int current = -1;
     std::vector<int> history;  // the tracks played before, for Previous when shuffling
+    std::vector<std::string> context;    // the list being played (the favorites, a playlist): Next, Previous and the end of a song follow it; empty: the queue
+    std::vector<std::string> favorites;  // the files that have a heart, in the order they got it (kept in play3r/favorites.m3u)
+    int dragFrom = -1, dragTo = -1;      // the row being dragged to another place of the queue, and the place it would land
+    Rect queueArea;                      // where the rows of the queue are drawn (set when the window is drawn)
+    std::map<std::string, player::TrackInfo> tags;  // the tags of the songs shown in a list that are not in the queue (read once, when first drawn)
+    std::string openList, openName;      // the playlist whose songs the Playlists tab shows (empty: the list of playlists)
+    std::vector<std::string> openSongs;
+    struct ScrollBar { Rect track; double top = 0, height = 0; };
+    ScrollBar bars[3];                   // the scroll mark of the queue, of the playlists and of the other song lists (where they were drawn)
+    int scrollDrag = 0;                  // 1 + the one being dragged, 0 none
+    double scrollGrab = 0;               // where on the mark the pointer took it
+    Elastic listBand;                    // the scroll of the songs of the Favorites tab and of an open playlist
+    double listPos = 0, listMax = 0;
+    struct MenuEntry { std::string name, file; bool has = false; };
+    bool songMenu = false, songMenuBusy = false;  // the menu of a right click on a song: which playlist to add it to
+    std::string songMenuPath;
+    std::vector<MenuEntry> songMenuItems;
+    double songMenuX = 0, songMenuY = 0, songMenuScroll = 0;
+    Clock::time_point songMenuOpened = Clock::now(), songMenuScrolled = Clock::now() - std::chrono::seconds(10);
     std::mt19937 rng{std::random_device{}()};
     Saved saved;
     cairo_surface_t* cover = nullptr;
@@ -197,6 +218,7 @@ player::TrackInfo trackInfo(int i) {
 
 // ---- playing -------------------------------------------------------------------------------------------------------------------------
 int pickNext();
+int appendToQueue(const std::string& path);
 void playIndex(int index, bool pushHistory = true, bool autoplay = true) {
     if (index < 0 || index >= static_cast<int>(g.queue.size())) return;
     if (pushHistory && g.current >= 0) g.history.push_back(g.current);
@@ -227,7 +249,22 @@ void playIndex(int index, bool pushHistory = true, bool autoplay = true) {
     g.queueToCurrent = true;
     g.dirty = true;
 }
+// Where the song that plays is in the list being played (-1: there is no such list, or it is not in it).
+int contextPos() {
+    if (g.context.empty() || g.current < 0 || g.current >= static_cast<int>(g.queue.size())) return -1;
+    const auto it = std::find(g.context.begin(), g.context.end(), g.queue[static_cast<size_t>(g.current)].path);
+    return it == g.context.end() ? -1 : static_cast<int>(it - g.context.begin());
+}
 int pickNext() {
+    const int total = static_cast<int>(g.context.size()), at = contextPos();
+    if (at >= 0) {  // playing a list: the next song is the next of that list (it joins the end of the queue when it was not there)
+        int to;
+        if (g.saved.shuffle && total > 1) { do to = static_cast<int>(g.rng() % total); while (to == at); }
+        else if (at + 1 < total) to = at + 1;
+        else if (g.saved.repeat == 1) to = 0;
+        else return -1;
+        return appendToQueue(g.context[static_cast<size_t>(to)]);
+    }
     const int n = static_cast<int>(g.queue.size());
     if (n == 0) return -1;
     if (g.saved.shuffle && n > 1) {
@@ -246,6 +283,11 @@ void nextTrack() {
 void previousTrack() {
     if (g.engine->position() > 3 || g.queue.empty()) { g.engine->seek(0); return; }
     if (g.saved.shuffle && !g.history.empty()) { const int i = g.history.back(); g.history.pop_back(); playIndex(i, false); return; }
+    if (const int at = contextPos(); at >= 0) {  // playing a list: the one before in that list
+        if (at > 0) playIndex(appendToQueue(g.context[static_cast<size_t>(at - 1)]), false);
+        else g.engine->seek(0);
+        return;
+    }
     if (g.current > 0) playIndex(g.current - 1, false);
     else g.engine->seek(0);
 }
@@ -350,10 +392,10 @@ void saveQueueAsPlaylist() {
     refreshPlaylists();
     g.dirty = true;
 }
-void loadPlaylistFile(const std::string& path, bool autoplay);
 void deletePlaylist(const std::string& path) {
     std::error_code ec;
     std::filesystem::remove(path, ec);
+    if (g.openList == path) { g.openList.clear(); g.openSongs.clear(); }
     refreshPlaylists();
     g.dirty = true;
 }
@@ -361,6 +403,7 @@ void deletePlaylist(const std::string& path) {
 void setQueue(std::vector<Track> tracks, bool autoplay) {
     if (tracks.empty()) return;
     g.queue = std::move(tracks);
+    g.context.clear();  // a folder or a playlist opened by hand: the queue is what plays
     g_scanner.set(g.queue);
     g.current = -1;
     g.history.clear();
@@ -370,14 +413,6 @@ void setQueue(std::vector<Track> tracks, bool autoplay) {
     g.dirty = true;
 }
 void openMusic(const std::vector<std::string>& inputs, bool autoplay) { setQueue(collectTracks(inputs), autoplay); }
-void loadPlaylistFile(const std::string& path, bool autoplay) {
-    std::vector<Track> tracks;
-    for (const std::string& p : readM3u(path)) {
-        std::error_code ec;
-        if (std::filesystem::is_regular_file(p, ec) && isAudio(p)) tracks.push_back({p});
-    }
-    setQueue(std::move(tracks), autoplay);
-}
 void saveLastQueue() {
     std::vector<std::string> paths;
     for (const Track& t : g.queue) paths.push_back(t.path);
@@ -385,6 +420,125 @@ void saveLastQueue() {
     g.saved.current = g.current;
     saveSaved(g.saved);
 }
+// ---- editing the queue and the favorites ----------------------------------------------------------------------------------------------------
+std::string favoritesPath() { return dataDir() + "/play3r/favorites.m3u"; }
+bool isFavoriteAt(int i) { return i >= 0 && i < static_cast<int>(g.queue.size()) && queueedit::isFavorite(g.favorites, g.queue[static_cast<size_t>(i)].path); }
+void toggleFavoriteAt(int i) {
+    if (i < 0 || i >= static_cast<int>(g.queue.size())) return;
+    queueedit::toggleFavorite(g.favorites, g.queue[static_cast<size_t>(i)].path);
+    writeM3u(favoritesPath(), g.favorites);
+    g.playlistsDirty = true;
+    g.dirty = true;
+}
+// A song of the queue is taken out. When it is the one that plays, the one that was after it takes its place (and plays if the music was playing).
+void removeFromQueue(int at) {
+    const int n = static_cast<int>(g.queue.size());
+    if (at < 0 || at >= n) return;
+    const bool wasCurrent = at == g.current, wasPlaying = g.engine->state() == player::State::Playing;
+    g.queue.erase(g.queue.begin() + at);
+    g_scanner.erase(at);
+    queueedit::remapErase(g.history, at);
+    g.current = wasCurrent ? -1 : queueedit::afterErase(g.current, at);
+    if (wasCurrent) {
+        if (g.queue.empty()) g.engine->stop();
+        else playIndex(std::min(at, n - 2), false, wasPlaying);
+    } else g.nextIndex = pickNext();
+    rebuildView();  // (not through viewDirty: that one scrolls the list back to the top)
+    g.dirty = true;
+}
+void moveInQueue(int from, int to) {
+    const int n = static_cast<int>(g.queue.size());
+    if (from < 0 || from >= n || to < 0 || to >= n || from == to) return;
+    queueedit::moveItem(g.queue, from, to);
+    g_scanner.move(from, to);
+    queueedit::remapMove(g.history, from, to);
+    g.current = queueedit::afterMove(g.current, from, to);
+    g.nextIndex = pickNext();
+    rebuildView();
+    g.dirty = true;
+}
+
+// ---- songs outside the queue: the Favorites tab, the playlists, the menu of a right click -------------------------------------------------------
+// The tags of a song that is not (necessarily) in the queue.
+const player::TrackInfo& tagsOf(const std::string& path) {
+    auto it = g.tags.find(path);
+    if (it == g.tags.end()) {
+        player::TrackInfo info = player::readTags(path, false);
+        if (info.title.empty()) info.title = std::filesystem::path(path).stem().string();
+        it = g.tags.emplace(path, std::move(info)).first;
+    }
+    return it->second;
+}
+std::vector<std::string> existingSongs(const std::vector<std::string>& paths) {
+    std::vector<std::string> out;
+    for (const std::string& p : paths) { std::error_code ec; if (std::filesystem::is_regular_file(p, ec)) out.push_back(p); }
+    return out;
+}
+// Plays a song of a list without touching the queue: it plays where it is, or goes to the end of the queue when it was not there. (A playlist or the
+// favorites never take the queue away: the folder that was opened stays.)
+int indexInQueue(const std::string& path) {
+    for (size_t i = 0; i < g.queue.size(); i++) if (g.queue[i].path == path) return static_cast<int>(i);
+    return -1;
+}
+int appendToQueue(const std::string& path) {
+    const int at = indexInQueue(path);
+    if (at >= 0) return at;
+    g.queue.push_back({path});
+    g_scanner.append(path);
+    rebuildView();
+    g.dirty = true;
+    return static_cast<int>(g.queue.size()) - 1;
+}
+// Plays a song of a list, and goes on with that list (Next, Previous and the end of the song follow it, not the queue).
+void playFromList(const std::vector<std::string>& list, const std::string& path) {
+    g.context = list;
+    playIndex(appendToQueue(path));
+}
+void playAllOf(const std::vector<std::string>& paths) {
+    if (!paths.empty()) playFromList(paths, paths.front());
+}
+
+// A playlist file, or the favorites, holds the song or not; the toggle adds it or takes it out. True when it holds it afterwards.
+bool listHolds(const std::string& file, const std::string& song) {
+    return file == favoritesPath() ? queueedit::isFavorite(g.favorites, song) : queueedit::isFavorite(readM3u(file), song);
+}
+bool toggleInList(const std::string& file, const std::string& song) {
+    bool now;
+    if (file == favoritesPath()) {
+        now = queueedit::toggleFavorite(g.favorites, song);
+        writeM3u(file, g.favorites);
+    } else {
+        std::vector<std::string> paths = readM3u(file);
+        now = queueedit::toggleFavorite(paths, song);
+        writeM3u(file, paths);
+        if (file == g.openList) g.openSongs = existingSongs(paths);
+    }
+    g.playlistsDirty = true;
+    g.dirty = true;
+    return now;
+}
+void openSongMenu(const std::string& path) {
+    if (g.playlistsDirty) refreshPlaylists();
+    g.songMenuPath = path;
+    g.songMenuItems.clear();
+    g.songMenuItems.push_back({i18n::tr("Favorites"), favoritesPath(), listHolds(favoritesPath(), path)});
+    for (const PlaylistInfo& pl : g.playlists) g.songMenuItems.push_back({pl.name, pl.path, listHolds(pl.path, path)});
+    g.songMenu = true;
+    g.songMenuScroll = 0;
+    g.songMenuX = g.px;
+    g.songMenuY = g.py;
+    g.songMenuOpened = Clock::now();
+    g.dirty = true;
+}
+void closeSongMenu() { g.songMenu = false; g.dirty = true; }
+void openPlaylistSongs(const PlaylistInfo& pl) {
+    g.openList = pl.path;
+    g.openName = pl.name;
+    g.openSongs = existingSongs(readM3u(pl.path));
+    g.listPos = 0;
+    g.dirty = true;
+}
+
 std::string g_chosen;      // the folder the dialog gave (set by its thread, taken by the window loop)
 std::mutex g_chosenMutex;
 int g_wakeFd = -1;         // written by that thread to wake the loop

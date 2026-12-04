@@ -231,6 +231,35 @@ struct Scanner {
         }
         wake.notify_all();
     }
+    // A song of the queue left, or moved: the slots follow it (the one being read right now is dropped: its index is not the same any more).
+    void append(const std::string& path) {
+        {
+            std::lock_guard<std::mutex> lock(mutex);
+            paths.push_back(path);
+            slots.push_back(TagSlot{});
+            generation++;
+        }
+        wake.notify_all();
+    }
+    void erase(int i) {
+        {
+            std::lock_guard<std::mutex> lock(mutex);
+            if (i < 0 || i >= static_cast<int>(paths.size())) return;
+            paths.erase(paths.begin() + i);
+            slots.erase(slots.begin() + i);
+            generation++;
+        }
+        wake.notify_all();
+    }
+    void move(int from, int to) {
+        {
+            std::lock_guard<std::mutex> lock(mutex);
+            queueedit::moveItem(paths, from, to);
+            queueedit::moveItem(slots, from, to);
+            generation++;
+        }
+        wake.notify_all();
+    }
     TagSlot get(int i) {
         std::lock_guard<std::mutex> lock(mutex);
         if (i < 0 || i >= static_cast<int>(slots.size())) return {};

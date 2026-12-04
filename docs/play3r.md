@@ -11,4 +11,7 @@ The music player, a program of its own (`end4pC-play3r`, or `end4pC play3r [song
 - **Already had the dots before Play3r?** Install the three libraries once (`sudo pacman -S ffmpeg taglib pipewire`), then `end4pC update`. To only add the menu entry, or if you build by hand: `ninja -C build && scripts/install-desktop-entries.sh`.
 - Play3r opens as a normal window (tiled, or floating if you float it); it has no window rule of its own.
 - The bar shows the song and controls it through MPRIS; if the bar is set to follow another player (the `preferredPlayer` setting), change it to `play3r` to see Play3r there.
+- **The queue is editable:** point at a song to get a heart, a remove button and a grip; drag the grip to move it (the list scrolls by itself at its edges; with a search the grip is hidden, because the rows are not in queue order). Removing the song that plays starts the next one in its place.
+- **Favorites:** the heart marks a song; the **Favorites** row at the top of the Playlists tab loads them all into the queue. They are kept in `~/.local/share/end4pC/play3r/favorites.m3u`. Ctrl+D hearts the song that plays.
+- **The mouse wheel changes the volume only over the volume bar** (and scrolls the lists over them), so brushing the card never changes it.
 - Keys: type to search the queue, Up/Down/Enter to pick, Esc to clear the search, Ctrl+Q or Ctrl+W to close.
