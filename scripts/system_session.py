@@ -244,6 +244,35 @@ def write_if_changed(path, text):
     return True
 
 
+FIREFOX_PREF = 'user_pref("widget.use-xdg-desktop-portal.file-picker", 1);'
+FIREFOX_ROOTS = [os.path.join(CONFIG, "mozilla", "firefox"), os.path.join(HOME, ".mozilla", "firefox")]
+
+
+def firefox_portal(enabled):
+    """Firefox draws its own dialog unless told to use the portal: the setting goes into the user.js of each profile (and out again). True when a file changed."""
+    changed = False
+    for root in FIREFOX_ROOTS:
+        for prefs in glob.glob(os.path.join(root, "*", "prefs.js")):
+            path = os.path.join(os.path.dirname(prefs), "user.js")
+            try:
+                with open(path) as f:
+                    lines = f.read().splitlines()
+            except OSError:
+                lines = []
+            kept = [l for l in lines if l.strip() != FIREFOX_PREF]
+            if enabled:
+                kept.append(FIREFOX_PREF)
+            if kept == lines:
+                continue
+            if kept:
+                with open(path, "w") as f:
+                    f.write("\n".join(kept) + "\n")
+            else:
+                os.remove(path)
+            changed = True
+    return changed
+
+
 def chooser_sync(enabled=None):
     """Installs or removes the chooser service: to match the default file manager, or as told (True / False). Idempotent; the portal is restarted only when something changed."""
     if enabled is None:
@@ -253,6 +282,7 @@ def chooser_sync(enabled=None):
     service = os.path.join(DATA, "dbus-1", "services", bus_name + ".service")
     portal = os.path.join(DATA, "xdg-desktop-portal", "portals", CHOOSER_NAME + ".portal")
     changed = portals_prefer(portals_conf(), enabled)
+    firefox_portal(enabled)  # (it is read when Firefox starts: it needs no portal restart)
     if enabled:
         changed |= write_if_changed(service, f"[D-BUS Service]\nName={bus_name}\nExec={CHOOSER_BIN}\n")
         changed |= write_if_changed(portal, f"[portal]\nDBusName={bus_name}\nInterfaces={CHOOSER_KEY}\n")

@@ -34,6 +34,8 @@ When you press Ctrl+O in Geany, save a download in Firefox or attach a file in a
 | Its portal definition | `~/.local/share/xdg-desktop-portal/portals/end4pc.portal` |
 | The portal preference | the `org.freedesktop.impl.portal.FileChooser` line of `~/.config/xdg-desktop-portal/<desktop>-portals.conf` (or `portals.conf`): `end4pc` goes first and what was there stays after it, so `off` puts the file back as it was |
 
+**Firefox** draws its own dialog unless told otherwise, so turning this on also adds `user_pref("widget.use-xdg-desktop-portal.file-picker", 1);` to the `user.js` of each Firefox profile (turning it off removes the line); restart Firefox once for it to take effect.
+
 While the script runs it restarts `xdg-desktop-portal` once; programs that are already open pick the new dialog the next time they ask. Programs that bypass the portal (some Wine and old GTK 2 programs) keep their own dialog.
 
 **What the dialog does:** the same window as Fil3s, without the file operations, with a button at the bottom (*Open*, *Select* for folders or *Save*). It shows only the files the program asked for (its filter), lets you choose several files when the program allows it, and when saving asks for the name, with the one the program suggested already typed in; if the file exists you are asked to press *Save* again to replace it. Esc, or closing the window, cancels. The window is a floating one: the size is a window rule (`end4pC-fil3s-picker` in `hyprland/end4pC.lua`, 60 % of the screen wide and 70 % tall, centred).
