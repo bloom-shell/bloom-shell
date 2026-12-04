@@ -122,6 +122,9 @@ test('media', executable('media-test', 'tests/media/test_media.cpp',
   dependencies: [wayland_client, pangocairo, pangoft2, fontconfig, gdkpixbuf, rsvg, xkb, sdbus, threads],
   install: false))
 
+# The separate programs of the shell are optional (meson_options.txt): `apps` says which ones are built.
+apps = get_option('apps')
+
 # Play3r: the music player. ffmpeg decodes, PipeWire plays, TagLib reads the tags (src/player/). It is built only when the three libraries are there:
 # a machine without them gets the rest of the shell (and no Play3r) instead of a failed build.
 pipewire = dependency('libpipewire-0.3', required: false)
@@ -130,7 +133,7 @@ avcodec = dependency('libavcodec', required: false)
 avutil = dependency('libavutil', required: false)
 swresample = dependency('libswresample', required: false)
 taglib = dependency('taglib', required: false)
-if pipewire.found() and avformat.found() and avcodec.found() and avutil.found() and swresample.found() and taglib.found()
+if 'play3r' in apps and pipewire.found() and avformat.found() and avcodec.found() and avutil.found() and swresample.found() and taglib.found()
   player_audio = [pipewire, avformat, avcodec, avutil, swresample, taglib, threads]
 
   executable('end4pC-play3r', 'src/player/player.cpp', 'src/player/engine.cpp', 'src/player/mpris.cpp', generated,
@@ -139,51 +142,60 @@ if pipewire.found() and avformat.found() and avcodec.found() and avutil.found() 
 
   # The audio engine of Play3r without a sound card: `meson test -C build` (it plays a file of ~/Music through a fake output and skips without one)
   test('player_engine', executable('player-engine-test', 'tests/player/test_engine.cpp', 'src/player/engine.cpp', dependencies: player_audio, install: false), timeout: 60)
-else
+  # The editing of the queue of Play3r (moving, removing, favorites): plain C++, no libraries.
+  test('player_queue', executable('player-queue-test', 'tests/player/test_queue.cpp', install: false))
+elif 'play3r' in apps
   message('Play3r (the music player) is not built: it needs libpipewire, ffmpeg (libavformat, libavcodec, libswresample) and taglib')
 endif
 
-# The editing of the queue of Play3r (moving, removing, favorites): plain C++, no libraries, so it always runs.
-test('player_queue', executable('player-queue-test', 'tests/player/test_queue.cpp', install: false))
+if 'fil3s' in apps
+  # Fil3s: the file manager (src/files/). Light on purpose: no libraries beyond the ones every window of the shell already uses.
+  executable('end4pC-fil3s', 'src/files/fil3s.cpp', generated,
+    dependencies: [wayland_client, pangocairo, pangoft2, fontconfig, gdkpixbuf, rsvg, xkb, threads, gio],
+    install: false)
+  test('files-git', executable('files-git-test', 'tests/files/test_git.cpp', cpp_args: ['-O1'], install: false), timeout: 30)
 
-# Fil3s: the file manager (src/files/). Light on purpose: no libraries beyond the ones every window of the shell already uses.
-executable('end4pC-fil3s', 'src/files/fil3s.cpp', generated,
-  dependencies: [wayland_client, pangocairo, pangoft2, fontconfig, gdkpixbuf, rsvg, xkb, threads, gio],
-  install: false)
-test('files-git', executable('files-git-test', 'tests/files/test_git.cpp', cpp_args: ['-O1'], install: false), timeout: 30)
+  # The file chooser of the system (src/portal_chooser.c): xdg-desktop-portal asks it for the dialogs of other programs and it opens Fil3s in --pick mode.
+  executable('end4pC-portal-filechooser', 'src/portal_chooser.c', dependencies: [sdbus], install: false)
+endif
 
-# The file chooser of the system (src/portal_chooser.c): xdg-desktop-portal asks it for the dialogs of other programs and it opens Fil3s in --pick mode.
-executable('end4pC-portal-filechooser', 'src/portal_chooser.c', dependencies: [sdbus], install: false)
+if 't3xt' in apps
+  # T3xt: the text editor (src/editor/). Its own libraries are only the ones every window of the shell uses; the highlighter and the document are tested alone.
+  executable('end4pC-t3xt', 'src/editor/editor.cpp', generated,
+    dependencies: [wayland_client, pangocairo, pangoft2, fontconfig, gdkpixbuf, rsvg, xkb, threads],
+    install: false)
+  test('editor', executable('editor-test', 'tests/editor/test_editor.cpp', cpp_args: ['-O1'], install: false), timeout: 30)
+endif
 
-# T3xt: the text editor (src/editor/). Its own libraries are only the ones every window of the shell uses; the highlighter and the document are tested alone.
-executable('end4pC-t3xt', 'src/editor/editor.cpp', generated,
-  dependencies: [wayland_client, pangocairo, pangoft2, fontconfig, gdkpixbuf, rsvg, xkb, threads],
-  install: false)
-test('editor', executable('editor-test', 'tests/editor/test_editor.cpp', cpp_args: ['-O1'], install: false), timeout: 30)
+if 'imag3s' in apps
+  # Imag3s: the image viewer with annotations (src/images/). The model of the edits (marks, undo, turn and mirror) is tested alone.
+  executable('end4pC-imag3s', 'src/images/images.cpp', generated,
+    dependencies: [wayland_client, pangocairo, pangoft2, fontconfig, gdkpixbuf, rsvg, xkb, threads, gio],
+    install: false)
+  test('images', executable('images-test', 'tests/images/test_images.cpp', cpp_args: ['-O1'], install: false), timeout: 30)
+endif
 
-# Imag3s: the image viewer with annotations (src/images/). The model of the edits (marks, undo, turn and mirror) is tested alone.
-executable('end4pC-imag3s', 'src/images/images.cpp', generated,
-  dependencies: [wayland_client, pangocairo, pangoft2, fontconfig, gdkpixbuf, rsvg, xkb, threads, gio],
-  install: false)
-test('images', executable('images-test', 'tests/images/test_images.cpp', cpp_args: ['-O1'], install: false), timeout: 30)
+if 'calculat3' in apps
+  # Calculat3: the calculator (src/calc/). The maths (parser, functions, bases, number format) is in engine.h and is tested alone.
+  executable('end4pC-calculat3', 'src/calc/calculat3.cpp', generated,
+    dependencies: [wayland_client, pangocairo, pangoft2, fontconfig, gdkpixbuf, rsvg, xkb, threads],
+    install: false)
+  test('calc', executable('calc-test', 'tests/calc/test_calc.cpp', cpp_args: ['-O1'], install: false), timeout: 30)
+endif
 
-# Calculat3: the calculator (src/calc/). The maths (parser, functions, bases, number format) is in engine.h and is tested alone.
-executable('end4pC-calculat3', 'src/calc/calculat3.cpp', generated,
-  dependencies: [wayland_client, pangocairo, pangoft2, fontconfig, gdkpixbuf, rsvg, xkb, threads],
-  install: false)
-test('calc', executable('calc-test', 'tests/calc/test_calc.cpp', cpp_args: ['-O1'], install: false), timeout: 30)
-
-# Disk Manag3r: the disk manager (src/disks/). `lsblk` is read in a thread of its own; the reading and the rules of what may be written to are tested alone.
-executable('end4pC-part3d', 'src/disks/part3d.cpp', generated,
-  dependencies: [wayland_client, pangocairo, pangoft2, fontconfig, gdkpixbuf, rsvg, xkb, threads],
-  install: false)
-# The program that runs as root to write an image to a drive (started with pkexec by Disk Manag3r); it checks the drive again by itself.
-executable('end4pC-part3d-write', 'src/disks/bootwrite.cpp', install: false)
-test('disks', executable('disks-test', 'tests/disks/test_disks.cpp', cpp_args: ['-O1'], install: false), timeout: 30)
+if 'part3d' in apps
+  # Disk Manag3r: the disk manager (src/disks/). `lsblk` is read in a thread of its own; the reading and the rules of what may be written to are tested alone.
+  executable('end4pC-part3d', 'src/disks/part3d.cpp', generated,
+    dependencies: [wayland_client, pangocairo, pangoft2, fontconfig, gdkpixbuf, rsvg, xkb, threads],
+    install: false)
+  # The program that runs as root to write an image to a drive (started with pkexec by Disk Manag3r); it checks the drive again by itself.
+  executable('end4pC-part3d-write', 'src/disks/bootwrite.cpp', install: false)
+  test('disks', executable('disks-test', 'tests/disks/test_disks.cpp', cpp_args: ['-O1'], install: false), timeout: 30)
+endif
 
 # View3r: the document viewer (src/pdf/). poppler reads and draws the pages in a thread of its own; where the pages go (zoom, turn, fit) is tested alone.
 poppler_glib = dependency('poppler-glib', required: false)
-if poppler_glib.found()
+if 'view3r' in apps and poppler_glib.found()
   executable('end4pC-view3r', 'src/pdf/view3r.cpp', generated,
     dependencies: [wayland_client, pangocairo, pangoft2, fontconfig, gdkpixbuf, rsvg, xkb, threads, poppler_glib],
     install: false)
@@ -192,21 +204,23 @@ endif
 
 # Vid3os: the video player (src/video/). libmpv decodes and renders in software into the shared-memory buffers; the controls are drawn over it.
 mpv_lib = dependency('mpv', required: false)
-if mpv_lib.found()
+if 'vid3os' in apps and mpv_lib.found()
   executable('end4pC-vid3os', 'src/video/vid3os.cpp', generated,
     dependencies: [wayland_client, pangocairo, pangoft2, fontconfig, gdkpixbuf, rsvg, xkb, threads, mpv_lib],
     install: false)
   test('video', executable('video-test', 'tests/video/test_video.cpp', cpp_args: ['-O1'], install: false), timeout: 30)
 endif
 
-# Softwar3: the software store (src/software/). It asks flatpak, pacman and (when switched on) the AUR helper; the parsers of what they print are tested alone.
-software_jxl = dependency('libjxl', required: false)
-software_args = []
-software_deps = [wayland_client, pangocairo, pangoft2, fontconfig, gdkpixbuf, rsvg, xkb, threads]
-if software_jxl.found()
-  software_args += ['-DSOFTWAR3_HAVE_JXL']
-  software_deps += [software_jxl]
+if 'softwar3' in apps
+  # Softwar3: the software store (src/software/). It asks flatpak, pacman and (when switched on) the AUR helper; the parsers of what they print are tested alone.
+  software_jxl = dependency('libjxl', required: false)
+  software_args = []
+  software_deps = [wayland_client, pangocairo, pangoft2, fontconfig, gdkpixbuf, rsvg, xkb, threads]
+  if software_jxl.found()
+    software_args += ['-DSOFTWAR3_HAVE_JXL']
+    software_deps += [software_jxl]
+  endif
+  executable('end4pC-softwar3', 'src/software/softwar3.cpp', generated,
+    cpp_args: software_args, dependencies: software_deps, install: false)
+  test('software', executable('software-test', 'tests/software/test_software.cpp', cpp_args: ['-O1'], install: false), timeout: 30)
 endif
-executable('end4pC-softwar3', 'src/software/softwar3.cpp', generated,
-  cpp_args: software_args, dependencies: software_deps, install: false)
-test('software', executable('software-test', 'tests/software/test_software.cpp', cpp_args: ['-O1'], install: false), timeout: 30)

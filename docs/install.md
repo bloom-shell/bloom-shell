@@ -17,6 +17,8 @@ ffmpeg taglib pipewire        # Play3r only
 
 `ffmpeg`, `taglib` and `pipewire` are only for Play3r: without them everything else builds and Play3r is skipped (the build says so).
 
+The separate programs (Play3r, Fil3s, T3xt, Imag3s, Calculat3, View3r, Vid3os, Softwar3, Disk Manag3r) are optional: the installer asks which ones you want (or `--apps play3r,fil3s`, `--apps none`). By hand it is the meson option `apps`: `meson setup build -Dapps=play3r,fil3s` (all of them when it is not given), and later `meson configure build -Dapps=...` and `ninja -C build`.
+
 The build looks for the protocol XML files in `/usr/share/wayland-protocols` and `/usr/share/wlr-protocols`. It needs `wayland-protocols` 1.37 or newer: the overview and the window switcher use `ext-image-copy-capture`.
 
 ### To run

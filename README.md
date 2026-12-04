@@ -62,6 +62,30 @@ git clone https://github.com/pctrade/end4pC.git ~/.config/end4pC
 ~/.config/end4pC/installer/install.sh              # asks before it does anything
 ```
 
+### Choosing which apps you get
+
+The shell comes with nine small apps of its own. The installer **asks which ones you want** and installs only those. You type the **numbers** of the list, separated by spaces:
+
+| Program | Number |
+|---|---|
+| Play3r (music player) | `1` |
+| Fil3s (file manager) | `2` |
+| T3xt (text editor) | `3` |
+| Imag3s (image viewer) | `4` |
+| Calculat3 (calculator) | `5` |
+| View3r (PDF viewer) | `6` |
+| Vid3os (video player) | `7` |
+| Softwar3 (software store) | `8` |
+| Disk Manag3r (disks and bootable USB) | `9` |
+
+| You type | You get |
+|---|---|
+| **just Enter** | **all nine** (this is the default) |
+| `1 3 5` (or `135`) | only Play3r, T3xt and Calculat3 |
+| `0` | **none of the apps**: only the shell with Settings, Tools and the lock screen |
+
+The shell itself, Settings, Tools and the lock screen are always installed; the numbers only decide the nine apps. To skip the question: `install.sh --apps play3r,fil3s` (names, separated by commas), `--apps none` or `--apps all`. Changed your mind? `meson configure build -Dapps=play3r,fil3s` and `ninja -C build` inside `~/.config/end4pC` (see [Requirements and install](docs/install.md)). `--dry-run` shows what you would get without changing anything.
+
 Other distributions, the packages it needs, updating (`end4pC update`) and launching it: [Requirements and install](docs/install.md). The shell has to live in `~/.config/end4pC`.
 
 ## Documentation

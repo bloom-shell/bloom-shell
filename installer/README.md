@@ -27,7 +27,12 @@ git clone https://github.com/pctrade/end4pC.git ~/.config/end4pC
    (`hypr` only when Hyprland was picked). A folder you already have is **moved** to
    `~/.local/share/end4pC-installer/backup-<date>/`, never deleted.
 3. **The shell.** It goes to `~/.config/end4pC` and is built there with meson and ninja. If `~/.config/end4pC` is already a git
-   checkout its source is left as it is and only the build runs.
+   checkout its source is left as it is and only the build runs. Before the build it asks **which of the shell's own programs you want**
+   (the list is `packages/shell-apps.txt`: Play3r, Fil3s, T3xt, Imag3s, Calculat3, View3r, Vid3os, Softwar3 and Disk Manag3r): numbers
+   separated by spaces (`1 3 5`), Enter for all, `0` for none; or `--apps play3r,fil3s` / `--apps none` / `--apps all` (`-y` builds all of them).
+   The shell itself, Settings, Tools and the lock screen are always installed. The choice is the meson option `apps`, kept in the build, so
+   `end4pC update` builds the same ones; to change it later: `meson configure build -Dapps=play3r,fil3s` and `ninja -C build`, then
+   `scripts/install-desktop-entries.sh` for the application-menu entries. `--dry-run` shows the choice and the `meson setup` line without doing anything.
 4. **Compositor setup** (niri and sway; Hyprland is the `hypr` folder of step 2). The configs are in `templates/`:
    - **niri**: `config.kdl` (inputs, layout, key binds), `hyprland-parity.kdl`, `end4pC-colors.kdl` and an empty `end4pC-user.kdl` (what
      Settings -> Niri writes) go to `~/.config/niri`. The shell's own files stay in `~/.config/end4pC/niri` and the config *includes* them:

@@ -8,6 +8,7 @@
 #   ./install.sh --no-dots       do not copy the dotfiles
 #   ./install.sh --no-build      copy the shell's source but do not build it
 #   ./install.sh --skip-aur      do not try the AUR packages
+#   ./install.sh --apps play3r,fil3s   which of the shell's own programs (Play3r, Fil3s, T3xt...) to build: a list, `all` (default) or `none`
 #   ./install.sh --dry-run       show what it would do, change nothing
 #
 # What it does, in order:
@@ -17,7 +18,8 @@
 #      (packages/local), and the ones of packages/aur.txt (and SwayFX, for sway) with yay or paru, also with --needed;
 #   2. moves the config folders it is going to replace (kitty, btop, fish, geany, gtk-3.0, gtk-4.0, hypr, matugen, kde-material-you-colors, Kvantum) to a backup
 #      folder, and copies the ones of this package to ~/.config;
-#   3. puts the shell in ~/.config/end4pC (an existing git checkout is left as it is) and builds it;
+#   3. puts the shell in ~/.config/end4pC (an existing git checkout is left as it is), asks which of its own programs you want (packages/shell-apps.txt:
+#      Play3r, Fil3s, T3xt... numbers, 0 for none of them, Enter = all) and builds it;
 #   4. sets up each compositor you picked: Hyprland with the hypr folder of step 2; niri and sway with the configs of templates/ in
 #      ~/.config/niri and ~/.config/sway (an existing config can be kept: then only the lines that start the shell are added);
 #   5. makes a first colour palette and writes the kitty colours (and the sway title-bar colours).
@@ -35,7 +37,7 @@ DOTS=(kitty btop fish geany gtk-3.0 gtk-4.0 hypr matugen kde-material-you-colors
 FILES=(starship.toml kdeglobals)  # single files of ~/.config
 
 ASSUME_YES=0 DO_PACKAGES=1 DO_DOTS=1 DO_BUILD=1 DO_AUR=1 DRY=0
-COMPS_ARG="" COMPS_GIVEN=0
+COMPS_ARG="" COMPS_GIVEN=0 APPS_ARG="" APPS_GIVEN=0
 args=("$@"); i=0
 while [ "$i" -lt "${#args[@]}" ]; do
     arg="${args[$i]}"; i=$((i + 1))
@@ -43,13 +45,16 @@ while [ "$i" -lt "${#args[@]}" ]; do
         --compositors) [ "$i" -lt "${#args[@]}" ] || { echo "--compositors needs a list: hyprland,niri,sway or all"; exit 2; }
                        COMPS_ARG="${args[$i]}"; COMPS_GIVEN=1; i=$((i + 1)) ;;
         --compositors=*) COMPS_ARG="${arg#--compositors=}"; COMPS_GIVEN=1 ;;
+        --apps) [ "$i" -lt "${#args[@]}" ] || { echo "--apps needs a list: play3r,fil3s,... or all or none"; exit 2; }
+                APPS_ARG="${args[$i]}"; APPS_GIVEN=1; i=$((i + 1)) ;;
+        --apps=*) APPS_ARG="${arg#--apps=}"; APPS_GIVEN=1 ;;
         -y|--yes) ASSUME_YES=1 ;;
         --no-packages) DO_PACKAGES=0 ;;
         --no-dots) DO_DOTS=0 ;;
         --no-build) DO_BUILD=0 ;;
         --skip-aur) DO_AUR=0 ;;
         --dry-run) DRY=1 ;;
-        -h|--help) sed -n '2,24p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        -h|--help) sed -n '2,26p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
         *) echo "unknown option: $arg (try --help)"; exit 2 ;;
     esac
 done
@@ -566,6 +571,66 @@ install_compositor_configs() {
     if { has_comp niri || has_comp sway; } && ! has_comp hyprland; then install_helper_scripts; fi
 }
 
+# ---------------------------------------------------------------------------------------------------------------- the shell's own programs
+# The programs that open in a window of their own are optional: packages/shell-apps.txt lists them (id | name | what it is). The choice goes to meson
+# (-Dapps=...) and stays in the build, so `end4pC update` builds the same ones. Sets SHELL_APPS (ids) and APP_NAMES (id -> name).
+declare -A APP_NAMES=()
+SHELL_APPS=()
+choose_shell_apps() {
+    local ids=() descs=() line id nm d i reply wanted picks=()
+    while IFS= read -r line; do
+        IFS='|' read -r id nm d <<<"$line"
+        id="${id//[[:space:]]/}"; nm="$(sed 's/^[[:space:]]*//; s/[[:space:]]*$//' <<<"$nm")"; d="$(sed 's/^[[:space:]]*//' <<<"$d")"
+        ids+=("$id"); descs+=("$d"); APP_NAMES[$id]="$nm"
+    done < <(read_list "$HERE/packages/shell-apps.txt")
+    if [ "$APPS_GIVEN" = 1 ]; then
+        case "$APPS_ARG" in
+            all) SHELL_APPS=("${ids[@]}") ;;
+            none|"") ;;
+            *) for wanted in ${APPS_ARG//,/ }; do
+                   [[ " ${ids[*]} " == *" $wanted "* ]] || die "--apps: unknown program '$wanted' (the ones there are: ${ids[*]}, or all, or none)"
+                   SHELL_APPS+=("$wanted")
+               done ;;
+        esac
+        return
+    fi
+    if [ "$ASSUME_YES" = 1 ]; then SHELL_APPS=("${ids[@]}"); return; fi
+    echo "    The programs of the shell that open in their own window. Which ones do you want?"
+    for i in "${!ids[@]}"; do printf '      %s%d%s  %-14s %s%s%s\n' "$B" $((i + 1)) "$N" "${APP_NAMES[${ids[$i]}]}" "$D" "${descs[$i]}" "$N"; done
+    info "(the shell itself, Settings, Tools and the lock screen are always installed)"
+    # Numbers of the list ("1 3 5"; "135" works too: a token that is not a number of the list is read digit by digit). Enter = all, 0 (or n) = none.
+    while :; do
+        read -r -p "  ${C}?${N} Numbers separated by spaces, ${B}Enter${N} = all, ${B}0${N} = none: " reply || reply=""
+        SHELL_APPS=()
+        case "$reply" in
+            "") SHELL_APPS=("${ids[@]}"); return ;;
+            0|n|N|none) return ;;
+        esac
+        local bad=0 token digit seen=" "
+        for token in $reply; do
+            if [[ "$token" =~ ^[0-9]+$ ]] && [ "$((10#$token))" -ge 1 ] && [ "$((10#$token))" -le "${#ids[@]}" ]; then picks=("$((10#$token))")
+            elif [[ "$token" =~ ^[0-9]+$ ]] && [ "${#ids[@]}" -le 9 ]; then picks=(); for ((i = 0; i < ${#token}; i++)); do picks+=("${token:$i:1}"); done
+            else picks=(x); fi
+            for digit in "${picks[@]}"; do
+                if [[ "$digit" =~ ^[1-9]$ ]] && [ "$digit" -le "${#ids[@]}" ]; then
+                    [[ "$seen" == *" $digit "* ]] || { seen+="$digit "; SHELL_APPS+=("${ids[$((digit - 1))]}"); }
+                else bad=1; fi
+            done
+        done
+        [ "$bad" = 0 ] && [ "${#SHELL_APPS[@]}" -gt 0 ] && return
+        echo "    not understood: type the numbers of the list (1 3 5), Enter for all, or 0 for none"
+    done
+}
+if [ "$DO_BUILD" = 1 ] && [ -f "$HERE/packages/shell-apps.txt" ]; then
+    section "The shell's own programs"
+    choose_shell_apps
+    if [ "${#SHELL_APPS[@]}" -gt 0 ]; then
+        picked=(); for id in "${SHELL_APPS[@]}"; do picked+=("${APP_NAMES[$id]}"); done
+        info "to build: ${picked[*]}"
+    else info "none of them (you can add them later: meson configure build -Dapps=play3r,fil3s,...  and  ninja -C build)"; fi
+fi
+MESON_APPS="$(IFS=,; echo "${SHELL_APPS[*]:-}")"
+
 # ---------------------------------------------------------------------------------------------------------------- the shell
 section "The shell (~/.config/end4pC)"
 if [ -d "$PROJECT/.git" ]; then
@@ -581,18 +646,23 @@ fi
 
 if [ "$DO_BUILD" = 1 ]; then
     section "Build (meson + ninja)"
-    if [ "$DRY" = 1 ]; then echo "    [dry-run] meson setup build && ninja -C build"
+    APPS_OPT=(); [ -f "$HERE/packages/shell-apps.txt" ] && APPS_OPT=("-Dapps=$MESON_APPS")  # (without the list the build keeps its default: every program)
+    if [ "$DRY" = 1 ]; then echo "    [dry-run] meson setup build ${APPS_OPT[*]:-} && ninja -C build"
     else
         cd "$PROJECT"
-        if [ -d build ]; then meson setup --reconfigure build >/dev/null; else meson setup build >/dev/null; fi
+        if [ -d build ]; then meson setup --reconfigure build "${APPS_OPT[@]}" >/dev/null; else meson setup build "${APPS_OPT[@]}" >/dev/null; fi
         ninja -C build
         [ -x build/end4pC ] || die "the build did not produce build/end4pC"
-        # Play3r (the music player) is built only when ffmpeg, taglib and the PipeWire headers are there: give it its application-menu entry
-        if [ -x build/end4pC-play3r ]; then
-            "$PROJECT/scripts/install-desktop-entries.sh" >/dev/null && echo "    Play3r, Fil3s, T3xt, Imag3s, Calculat3, View3r, Disk Manag3r, Vid3os and Softwar3 installed: find them in the launcher, or run  end4pC play3r / fil3s / t3xt / imag3s / calculat3 / view3r / part3d / vid3os / softwar3"
-        else
-            echo "    Play3r (the music player) was not built: install ffmpeg, taglib and pipewire, then run  ninja -C build"
+        # A program is built only when it was picked and its libraries are there (Play3r needs ffmpeg, taglib and the PipeWire headers; View3r poppler;
+        # Vid3os mpv): the application-menu entries are made for the ones that were built.
+        built=(); missing=()
+        for id in "${SHELL_APPS[@]}"; do
+            if [ -x "build/end4pC-$id" ]; then built+=("${APP_NAMES[$id]}"); else missing+=("${APP_NAMES[$id]}"); fi
+        done
+        if [ "${#built[@]}" -gt 0 ]; then
+            "$PROJECT/scripts/install-desktop-entries.sh" >/dev/null && echo "    installed: ${built[*]}: find them in the launcher, or run  end4pC <name>  (play3r, fil3s, t3xt, imag3s, calculat3, view3r, vid3os, softwar3, part3d)"
         fi
+        [ "${#missing[@]}" -eq 0 ] || warn "not built (a library is missing): ${missing[*]}  (install it, then run  ninja -C build)"
     fi
 fi
 

@@ -107,10 +107,13 @@ if ! { [ -d "$BUILD" ] || meson setup "$BUILD"; } || ! ninja -C "$BUILD"; then
     exit 1
 fi
 say "${G}updated to $(version)${N}"
-# Play3r, the music player, if the build made it: its entry in the application menu (the shell also does this by itself at its next start)
+# The programs of the shell that were built (the installer asks which ones you want: meson option `apps`): their entries in the application menu
+# (the shell also does this by itself at its next start)
+"$PROJECT/scripts/install-desktop-entries.sh" >/dev/null 2>&1 || true
+chosen="$(meson introspect "$BUILD" --buildoptions 2>/dev/null | python3 -c 'import json, sys; print(" ".join(next((o["value"] for o in json.load(sys.stdin) if o["name"] == "apps"), [])))' 2>/dev/null || true)"
 if [ -x "$BUILD/end4pC-play3r" ]; then
-    "$PROJECT/scripts/install-desktop-entries.sh" >/dev/null 2>&1 && echo "Play3r, Fil3s, T3xt, Imag3s, Calculat3, View3r, Disk Manag3r, Vid3os and Softwar3 are in your application menu: look for them in the launcher, or run  end4pC play3r / fil3s / t3xt / imag3s / calculat3 / view3r / part3d / vid3os / softwar3" || true
-else
+    echo "The programs you chose (Play3r, Fil3s, T3xt...) are in your application menu: look for them in the launcher, or run  end4pC play3r / fil3s / t3xt / imag3s / calculat3 / view3r / part3d / vid3os / softwar3"
+elif [[ "$chosen" == *play3r* ]]; then
     echo "Play3r (the music player) was not built: it needs ffmpeg, taglib and the PipeWire headers (Arch: pacman -S ffmpeg taglib pipewire; Fedora: dnf install ffmpeg-free-devel taglib-devel pipewire-devel), then  end4pC update  or  ninja -C $BUILD"
 fi
 if [ "$STASHED" = 1 ]; then
