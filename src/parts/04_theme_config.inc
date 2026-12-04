@@ -249,7 +249,7 @@ Config sanitized(Config c) {
     if (!validBarPopupPosition(c.mediaPopupPosition)) c.mediaPopupPosition = "center";
     if (!validBarPopupPosition(c.mediaClickPopupPosition)) c.mediaClickPopupPosition = "widget";
     if (!validBarPopupPosition(c.notificationPanelPosition)) c.notificationPanelPosition = "widget";
-    if (c.controlCenterShortcutPosition != "start" && c.controlCenterShortcutPosition != "widget") c.controlCenterShortcutPosition = "end";
+    if (!validBarPopupPosition(c.controlCenterShortcutPosition)) c.controlCenterShortcutPosition = "end";
     if (c.mediaHorizontalStyle != "compact") c.mediaHorizontalStyle = "classic";
     c.privacyAlways = std::clamp(c.privacyAlways, 0, 1);
     c.privacyMic = std::clamp(c.privacyMic, 0, 1);
@@ -1271,7 +1271,7 @@ std::string setConfig(App& app, const std::string& key, const std::string& value
         if (!validBarPopupPosition(value)) return "value must be widget, start, center or end";
         (key == "mediaPopupPosition" ? next.mediaPopupPosition : key == "mediaClickPopupPosition" ? next.mediaClickPopupPosition : next.notificationPanelPosition) = value;
     } else if (key == "controlCenterShortcutPosition") {
-        if (value != "end" && value != "start" && value != "widget") return "value must be end, start or widget";
+        if (!validBarPopupPosition(value)) return "value must be widget, start, center or end";
         next.controlCenterShortcutPosition = value;
     } else if (key == "mediaHorizontalStyle") {
         if (value != "classic" && value != "compact") return "value must be classic or compact";

@@ -583,14 +583,14 @@ void drawControlCenter(App& app) {
 
     const double rev = std::max(0.0, C.anim.reveal);
     double gox = 0, goy = 0;
-    popGrowOrigin(app, kCcRoom, kCcRoom, kCcW, kCcH, C.along, gox, goy);
+    popGrowOrigin(app, C.cardX, C.cardY, kCcW, kCcH, C.along, gox, goy);
     // Draw directly to the shared frame. Only the opening/closing effect needs a second image.
     if (wmKind() != Wm::Sway) {
         if (!C.shadow) C.shadow = makeShadowMask(kCcW, kCcH, 32);
         setSource(cr, app.color("shadow"), 0.3);
-        cairo_mask_surface(cr, C.shadow, kCcRoom - kLaunShadow, kCcRoom - kLaunShadow + 2);
+        cairo_mask_surface(cr, C.shadow, C.cardX - kLaunShadow, C.cardY - kLaunShadow + 2);
     }
-    cairo_translate(cr, kCcRoom, kCcRoom);
+    cairo_translate(cr, C.cardX, C.cardY);
     cairo_save(cr);
     roundedRect(cr, 0, 0, kCcW, kCcH, 32);
     cairo_set_operator(cr, CAIRO_OPERATOR_CLEAR);
@@ -642,7 +642,7 @@ void drawControlCenter(App& app) {
     updateBlurRegion(app, C.surface, C.blur, W, H, [&](cairo_t* m) {
         if (rev <= 0.001) return;
         popPaintGrown(m, rev, gox, goy, 1.0, [&] {
-            cairo_translate(m, kCcRoom, kCcRoom);
+            cairo_translate(m, C.cardX, C.cardY);
             roundedRect(m, 0, 0, kCcW, kCcH, 32);
             cairo_fill(m);
         });
@@ -715,65 +715,45 @@ void openControlCenter(App& app, bool fromAvatar = false, int forceSide = 0, con
     popStart(C.anim);
     C.surface = wl_compositor_create_surface(app.compositor);
     attachScale(app, C.scale, C.surface, [&app] { drawControlCenter(app); });
-    wl_output* selectedOutput = nullptr;
-    if (app.cfg.perMonitorWallpapers) {
-        const std::string target = fromAvatar && app.hoverBar ? app.hoverBar->connector :
-            !connector.empty() ? connector : focusedOutputName();
-        if (wallpaperTargetAvailable(app, target))
-            for (const auto& output : app.outputs)
-                if (output->connector == target) {
-                    C.wallpaperOutput = target;
-                    selectedOutput = output->output;
-                    break;
-                }
-    }
+    Bar* clicked = fromAvatar ? app.hoverBar : nullptr;
+    if (!connector.empty())
+        for (const auto& candidate : app.bars)
+            if (candidate->connector == connector) { clicked = candidate.get(); break; }
+    const std::string preference = fromAvatar ? "widget" : forceSide == 1 ? "start" :
+                                   forceSide == 2 ? "end" : app.cfg.controlCenterShortcutPosition;
+    const auto placement = barPopupAnchor(app, clicked, preference, [&](const Bar& bar, bool vertical) {
+        if (vertical) {
+            for (const auto& item : sideItems(bar))
+                if (item.id == HitAvatar) return item.r.y + item.r.h / 2;
+        } else if (hasSlot(bar, "avatar")) return slotX(bar, "avatar") + kBarAvatar / 2.0;
+        return -1.0;
+    });
+    const std::string output = !connector.empty() ? connector : placement.bar ? placement.bar->connector : focusedOutputName();
+    if (app.cfg.perMonitorWallpapers && wallpaperTargetAvailable(app, output)) C.wallpaperOutput = output;
+    wl_output* selectedOutput = placement.bar ? placement.bar->output : nullptr;
+    for (const auto& candidate : app.outputs)
+        if (candidate->connector == output) { selectedOutput = candidate->output; break; }
     C.layer = zwlr_layer_shell_v1_get_layer_surface(app.layerShell, C.surface, selectedOutput, ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY, "end4pC-control");
-    const bool vert = sideBar(app), atBottom = app.cfg.barPosition == "bottom";
+    const bool vertical = sideBar(app), bottom = app.cfg.barPosition == "bottom", right = app.cfg.barPosition == "right";
     constexpr uint32_t kB = ZWLR_LAYER_SURFACE_V1_ANCHOR_BOTTOM, kT = ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP, kL = ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT, kR = ZWLR_LAYER_SURFACE_V1_ANCHOR_RIGHT;
-    // From a key bind (not a click, not a hot corner) the setting says where it opens: the right, the left, or under the avatar of the bar of the focused screen.
-    Bar* avatarBar = fromAvatar ? app.hoverBar : nullptr;
-    if (!fromAvatar && forceSide == 0 && !vert) {
-        if (app.cfg.controlCenterShortcutPosition == "start") forceSide = 1;
-        else if (app.cfg.controlCenterShortcutPosition == "widget") {
-            const std::string focused = C.wallpaperOutput.empty() ? focusedOutputName() : C.wallpaperOutput;
-            for (const auto& candidate : app.bars)
-                if (!focused.empty() && candidate->connector == focused && hasSlot(*candidate, "avatar")) { avatarBar = candidate.get(); break; }
-            if (!avatarBar) for (const auto& candidate : app.bars) if (hasSlot(*candidate, "avatar") && candidate->configured) { avatarBar = candidate.get(); break; }
-        }
-    }
-    const auto& ll = app.cfg.layoutLeft;
-    const bool leftSide = !vert && (forceSide == 1 || (forceSide == 0 && fromAvatar && std::find(ll.begin(), ll.end(), "avatar") != ll.end()));
-    const bool underAvatar = !vert && avatarBar && hasSlot(*avatarBar, "avatar");  // (opens under the avatar wherever it sits in the bar)
-    const bool avatarLow = vert && sideModuleAtBottom(app, "avatar", false);
-    zwlr_layer_surface_v1_set_anchor(C.layer, vert ? ((avatarLow ? kB : kT) | (app.cfg.barPosition == "right" ? kR : kL)) : ((atBottom ? kB : kT) | (leftSide || underAvatar ? kL : kR)));
-    if (vert) {
-        const int side = std::max(0, sideCardEdge(app) - static_cast<int>(kCcRoom)), top = app.cfg.frame + 12 - static_cast<int>(kCcRoom);
-        zwlr_layer_surface_v1_set_margin(C.layer, avatarLow ? 0 : top, app.cfg.barPosition == "right" ? side : 0, avatarLow ? top : 0, app.cfg.barPosition == "left" ? side : 0);
-        if (fromAvatar && app.hoverBar) {
-            const double sideMargin = app.cfg.frame + (app.cfg.barStyle == "float" || app.cfg.barStyle == "island" ? kBarGap : 0);
-            const double screenLen = app.hoverBar->width + 2.0 * sideMargin;
-            C.along = app.pointerY + sideMargin - (avatarLow ? screenLen - kCcSurfH - top : top);
-        }
+    const int room = static_cast<int>(kCcRoom);
+    const double inset = app.cfg.frame + 12;
+    C.cardX = C.cardY = room;
+    if (vertical) {
+        const auto side = barPopupSide(placement, inset, room, kCcSurfH);
+        C.cardY = barPopupSideCardY(side, kCcH);
+        if (placement.followsWidget) C.along = placement.position - side.surfaceTop;
+        const int edge = std::max(0, sideCardEdge(app) - room);
+        zwlr_layer_surface_v1_set_anchor(C.layer, kT | (right ? kR : kL));
+        zwlr_layer_surface_v1_set_margin(C.layer, side.surfaceTop, right ? edge : 0, 0, right ? 0 : edge);
     } else {
-        int edge = app.cfg.frame + kBarHeight + 12;
-        if (app.cfg.barStyle == "float" || app.cfg.barStyle == "island") edge += kBarGap;
-        const int margin = std::max(0, edge - static_cast<int>(kCcRoom));
-        const int sideM = std::max(0, app.cfg.frame + 12 - static_cast<int>(kCcRoom));
-        if (underAvatar) {
-            const double sideMargin = app.cfg.frame + (app.cfg.barStyle == "float" || app.cfg.barStyle == "island" ? kBarGap : 0);
-            const double screenLen = avatarBar->width + 2.0 * sideMargin;
-            const double center = slotX(*avatarBar, "avatar") + moduleWidth(app, *avatarBar, "avatar") / 2.0 + app.cfg.frame;
-            const double surfLeft = std::clamp(center + sideMargin - kCcSurfW / 2.0, static_cast<double>(sideM), std::max<double>(sideM, screenLen - kCcSurfW - sideM));
-            zwlr_layer_surface_v1_set_margin(C.layer, atBottom ? 0 : margin, 0, atBottom ? margin : 0, static_cast<int>(surfLeft));
-            C.along = center + sideMargin - surfLeft;
-        } else {
-            zwlr_layer_surface_v1_set_margin(C.layer, atBottom ? 0 : margin, leftSide ? 0 : sideM, atBottom ? margin : 0, leftSide ? sideM : 0);
-            if (fromAvatar && app.hoverBar) {
-                const double sideMargin = app.cfg.frame + (app.cfg.barStyle == "float" || app.cfg.barStyle == "island" ? kBarGap : 0);
-                const double screenLen = app.hoverBar->width + 2.0 * sideMargin;
-                C.along = app.pointerX + sideMargin - (leftSide ? sideM : screenLen - kCcSurfW - sideM);
-            }
-        }
+        const int left = static_cast<int>(barPopupNearEdge(placement.position, placement.length, kCcW, kCcW, inset));
+        const int surfaceLeft = std::max(0, left - room);
+        C.cardX = left - surfaceLeft;
+        if (placement.followsWidget) C.along = placement.position - surfaceLeft;
+        const int edge = std::max(0.0, app.cfg.frame + kBarHeight + 12 + placement.gap - room);
+        zwlr_layer_surface_v1_set_anchor(C.layer, (bottom ? kB : kT) | kL);
+        zwlr_layer_surface_v1_set_margin(C.layer, bottom ? 0 : edge, 0, bottom ? edge : 0, surfaceLeft);
     }
     zwlr_layer_surface_v1_set_size(C.layer, kCcSurfW, kCcSurfH);
     zwlr_layer_surface_v1_set_exclusive_zone(C.layer, -1);
@@ -817,11 +797,10 @@ std::chrono::steady_clock::time_point controlWake(const App& app) {
     return popWake(app.cc.anim.phase, app.cc.anim.settleAt, std::chrono::steady_clock::now());
 }
 
-Rect ccCard() { return {kCcRoom, kCcRoom, kCcW, kCcH}; }
 void ccMotion(App& app) {
     ControlCenter& C = app.cc;
     if (popIsOut(C.anim)) return;
-    const double x = app.pointerX - kCcRoom, y = app.pointerY - kCcRoom;
+    const double x = app.pointerX - C.cardX, y = app.pointerY - C.cardY;
     if (C.drag != 0) {
         const Rect r = [&] { for (const auto& it : ccItems()) if (it.id == C.drag) return it.r; return Rect{}; }();
         const double f = std::clamp(1.0 - (y - r.y) / r.h, 0.0, 1.0);
@@ -853,7 +832,7 @@ void ccMotion(App& app) {
 bool ccWheel(App& app, int dir) {
     ControlCenter& C = app.cc;
     if (popIsOut(C.anim) || C.page != CcPageNone) return false;
-    const int id = ccAt(app.pointerX - kCcRoom, app.pointerY - kCcRoom);
+    const int id = ccAt(app.pointerX - C.cardX, app.pointerY - C.cardY);
     if (id == CcBright) {
         changeBrightness(app, dir > 0 ? -3 : 3, -1);
     } else if (id == CcVol) {
@@ -878,7 +857,7 @@ void ccRelease(App& app) {
 }
 void ccClick(App& app) {
     ControlCenter& C = app.cc;
-    const double x = app.pointerX - kCcRoom, y = app.pointerY - kCcRoom;
+    const double x = app.pointerX - C.cardX, y = app.pointerY - C.cardY;
     if (popIsOut(C.anim)) return;
     if (!Rect{0, 0, kCcW, kCcH}.contains(x, y)) { retractControlCenter(app); return; }
     if (C.page != CcPageNone) { ccRadioClick(app); return; }

@@ -756,7 +756,7 @@ struct ControlCenter {
     bool scanWifiOnOpen = false;
     std::chrono::steady_clock::time_point nextScanFrame{};
     PopAnim anim;
-    double along = -1;
+    double cardX = 0, cardY = 0, along = -1;
     bool open() const { return surface != nullptr; }
 };
 
