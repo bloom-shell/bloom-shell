@@ -521,6 +521,7 @@ struct Config {
     int dockHug = 0;
     int dockSpacing = 6;
     int dockRounding = 40;
+    int dockBackground = 1;
     int dockBorder = 0;
     std::string dockPosition = "bottom";
     std::string dockScreen;

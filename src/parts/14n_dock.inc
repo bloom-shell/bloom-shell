@@ -90,9 +90,18 @@ void dockUpright(cairo_t* cr, const DockState& D, double cx, double cy, Paint pa
 
 // Auto-hide has three modes: 0 off, 1 always hides, 2 smart: the dock shows while the workspace in view has no windows and hides when one is open.
 // (In modes 1 and 2 the dock never takes room from the windows: it is on top, and it is only ever visible over an empty workspace or under the pointer.)
+// A special workspace (scratchpad) open on the dock's own screen covers it, so it counts like a window.
+bool dockScreenHasSpecial(const App& app) {
+    std::string connector = app.cfg.dockScreen;
+    if (connector.empty()) {
+        for (const auto& b : app.bars) if (b.get() == mainBar(const_cast<App&>(app))) connector = b->connector;
+    }
+    return !connector.empty() && app.monitorWorkspaces.special.contains(connector);
+}
+
 bool dockWantsHidden(const App& app) {
     if (app.cfg.dockAutoHide == 1) return true;
-    return app.cfg.dockAutoHide == 2 && app.occupied.count(app.workspace) > 0;
+    return app.cfg.dockAutoHide == 2 && (app.occupied.count(app.workspace) > 0 || dockScreenHasSpecial(app));
 }
 
 int dockPeakPx(const App& app) {
@@ -421,7 +430,7 @@ bool dockSpring(double& x, double& v, double target, double dt) {
 
 // The slide of the autohide: critically damped (no bounce) and never past either end.
 // Small steps: one big step from rest (dt = 1/30 with this stiffness) went straight past the target, which was the pop and the bounce.
-constexpr double kDockSlideStiffness = 520;
+constexpr double kDockSlideStiffness = 1000;
 bool dockSlideSpring(double& x, double& v, double target, double dt) {
     const int n = std::max(1, static_cast<int>(std::ceil(dt / 0.004)));
     const double h = dt / n, c = 2 * std::sqrt(kDockSlideStiffness);

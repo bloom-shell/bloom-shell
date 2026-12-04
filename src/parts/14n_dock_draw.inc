@@ -42,6 +42,7 @@ void dockPaintShadow(cairo_t* cr, const App& app, const Rect& p) {
 }
 
 void dockPaintPill(cairo_t* cr, const App& app) {
+    if (!app.cfg.dockBackground) return;
     const Rect p = app.dock.pill;
     dockPaintShadow(cr, app, p);
     dockPillPath(cr, app, p);
@@ -184,6 +185,12 @@ void dockPaintItems(cairo_t* cr, App& app) {
         const double cx = it.separator ? it.slot.x + (it.slot.w - app.cfg.dockSpacing) / 2 : it.slot.x + px * it.scale * D.squeeze / 2;
         if (it.separator) {
             cairo_set_line_width(cr, 1.5);
+            if (wmKind() != Wm::Sway) {  // a faint shadow under the line (under the blur rule's ignore_alpha)
+                cairo_move_to(cr, cx + 1, floor - px * 0.85 + 1);
+                cairo_line_to(cr, cx + 1, floor - px * 0.15 + 1);
+                setSource(cr, app.color("shadow"), 0.22);
+                cairo_stroke(cr);
+            }
             cairo_move_to(cr, cx, floor - px * 0.85);
             cairo_line_to(cr, cx, floor - px * 0.15);
             setSource(cr, app.color("outline_variant"));
@@ -350,8 +357,10 @@ void dockRedraw(App& app) {
         const cairo_matrix_t frame = dockFrame(D);
         cairo_transform(m, &frame);
         cairo_translate(m, 0, D.slide * dockSlideDist(D));
-        dockPillPath(m, app, D.pill);
-        cairo_fill(m);
+        if (app.cfg.dockBackground) {
+            dockPillPath(m, app, D.pill);
+            cairo_fill(m);
+        }
         cairo_restore(m);
         const DockPt slid = dockSlideOffset(D);
         cairo_translate(m, slid.x, slid.y);

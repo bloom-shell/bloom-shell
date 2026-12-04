@@ -501,6 +501,7 @@ std::vector<Page> makePages() {
         {Choice, "dockScreen", "Dock on screen", "The screen where the dock is shown.", {}},
         {Toggle, "dockLauncher", "Apps button", "A button at the right end of the dock. A click pops a grid of every app over it.", {}},
         {Toggle, "dockHug", "Hug the screen", "The dock sits on the screen edge with flared corners, as the bar does in the hug style, instead of floating.", {}},
+        {Toggle, "dockBackground", "Background", "Draw the dock card behind the icons. Off leaves only the icons, with no card, shadow or border.", {}},
         {Slider, "dockRounding", "Rounding", "How round the corners of the dock are. The highest values make a full pill.", {}, 8, 40, 1, "px"},
         {Slider, "dockSpacing", "App spacing", "The space between the icons of the dock.", {}, 0, 24, 1, "px"},
         {Slider, "dockBorder", "Border", "The width of a line around the dock and its apps grid. 0 for none.", {}, 0, 6, 1, "px"},
@@ -931,6 +932,7 @@ void loadConfig() {
     g.val.insert({"dockMedia", "0"});
     g.val.insert({"dockLauncher", "0"});
     g.val.insert({"dockHug", "0"});
+    g.val.insert({"dockBackground", "1"});
     g.val.insert({"dockPosition", "bottom"});
     g.val.insert({"dockScreen", ""});
     g.val.insert({"perMonitorWallpapers", "0"});
@@ -2870,8 +2872,8 @@ bool rowAvailable(const Row& r) {
     if (r.key == "animStyle" || r.key == "animSpeed") return g.val["animEnabled"] == "1";
     if (r.key == "lockAnimationPace") return g.val["animEnabled"] == "1" && g.val["lockAnimation"] != "none";
     if (r.key == "wallpaperAutoMin" || r.key == "wallpaperAutoFavs") return g.val["wallpaperAuto"] == "1";
-    if (r.key == "dockPosition" || r.key == "dockHug" || r.key == "dockRounding" || r.key == "dockSpacing" || r.key == "dockBorder") return g.val["dock"] == "1";
-    if (r.key == "dockBorderColor") return g.val["dock"] == "1" && g.val["dockBorder"] != "0";
+    if (r.key == "dockPosition" || r.key == "dockHug" || r.key == "dockBackground" || r.key == "dockRounding" || r.key == "dockSpacing" || r.key == "dockBorder") return g.val["dock"] == "1";
+    if (r.key == "dockBorderColor") return g.val["dock"] == "1" && g.val["dockBorder"] != "0" && g.val["dockBackground"] != "0";
     if (r.key == "dockMagnification") return g.val["dock"] == "1" && g.val["dockMagnify"] == "1";
     if (r.key == "dockScreen") return g.val["dock"] == "1" && g_screens.size() > 1;
     if (r.key == "wallpaperPrimaryMonitor") return g_screens.size() > 1 && g.val["perMonitorWallpapers"] == "1";
