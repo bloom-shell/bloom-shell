@@ -155,7 +155,7 @@ void collectWallpaperJobs(App& app) {
         bar.animKind = job->kind;
         bar.animMs = job->ms;
 #ifdef END4PC_HAVE_WALLPAPER_EGL
-        if (app.cfg.wallpaperGpuTransitions && !app.cwpA.active && std::cmp_equal(bar.wpW, job->w) &&
+        if (app.cfg.renderOptimizations && !app.cwpA.active && std::cmp_equal(bar.wpW, job->w) &&
             std::cmp_equal(bar.wpH, job->h) && bar.wpScale.factor() == job->scale) {
             if (!app.wallpaperEgl) app.wallpaperEgl = std::make_unique<wallpaper::EglRenderer>(app.display);
             bar.wpTransition = app.wallpaperEgl->begin(bar.wpSurface, bar.animFrom, bar.animTo, bar.animKind, job->w, job->h);
@@ -806,12 +806,19 @@ bool cwpStep(App& app, std::chrono::steady_clock::time_point now) {
 
 void placeNotifSurface(App& app);
 void applyConfig(App& app) {
+    if (app.renderingOptimized != static_cast<bool>(app.cfg.renderOptimizations)) {
+        app.renderingOptimized = app.cfg.renderOptimizations;
+        if (app.launcher.open()) app.launcher.contentDirty = app.launcher.redrawPending = true;
+        if (app.cc.open()) app.cc.contentDirty = app.cc.redrawPending = true;
 #ifdef END4PC_HAVE_WALLPAPER_EGL
-    if (!app.cfg.wallpaperGpuTransitions && app.wallpaperEgl) {
-        for (auto& bar : app.bars) bar->wpTransition.reset();
-        app.wallpaperEgl.reset();
-    }
+        app.cc.gpuFailed = false;
+        if (!app.renderingOptimized) {
+            app.cc.gpu.reset();
+            for (auto& bar : app.bars) bar->wpTransition.reset();
+            app.wallpaperEgl.reset();
+        }
 #endif
+    }
     videoPauseSync(app, true);  // (the pause settings may have changed)
     applyCorners(app);
     app.dtp.dirty = true;

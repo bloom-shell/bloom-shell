@@ -1,17 +1,12 @@
 // The "drives" bar module: removable drives (USB sticks, external disks, cards). The bar button shows only while one is plugged in; its popup lists
 // them to mount, open and eject (udisksctl). lsblk is read by a detached shell into a cache file, like the Bluetooth module does.
 constexpr double kDrRowH = 64, kDrHeadH = 68, kDrHeadBox = 56, kDrBtnGap = 6, kDrMarqueeSpeed = 42, kDrMarqueePause = 0.8, kDrBtn = 36, kDrRowRadius = 20;
-constexpr int kDrPollS = 5, kDrMenuPollS = 2;
+constexpr int kDrPollS = 5, kDrMenuPollS = 2, kDrResyncS = 300;
 
 std::string drivesFile() { return ccCacheDir() + "/drives.txt"; }
 
-bool drivesModuleShown(const App& app) {
-    for (const auto* l : {&app.cfg.layoutLeft, &app.cfg.layoutCenter, &app.cfg.layoutRight, &app.cfg.sideLeft, &app.cfg.sideCenter, &app.cfg.sideRight})
-        if (std::find(l->begin(), l->end(), "drives") != l->end()) return true;
-    return false;
-}
 bool drivesVisible(const App& app) { return !app.drives.list.empty(); }
-bool drivesShown(const App& app) { return drivesModuleShown(app); }
+bool drivesShown(const App& app) { return inBarLayout(app, "drives") || app.drivesMenu.open(); }
 
 std::string drivesUnescape(const std::string& s) {  // lsblk -P writes \xNN for spaces and quotes
     std::string out;
@@ -150,10 +145,68 @@ void drivesRead(App& app) {
     drivesApply(app, drivesParse(ccFileRead(path)));
 }
 
+// udev reports block hotplug, while mountinfo reports mount and unmount even
+// when the operation bypasses UDisks. Keep the old poll as a fallback.
+struct DriveEvents {
+    bool active = false;
+    int mounts = -1;
+#ifdef END4PC_HAVE_UDEV
+    udev* context = nullptr;
+    udev_monitor* monitor = nullptr;
+#endif
+
+    void stop() {
+        if (mounts >= 0) close(mounts);
+        mounts = -1;
+#ifdef END4PC_HAVE_UDEV
+        monitor = udev_monitor_unref(monitor);
+        context = udev_unref(context);
+#endif
+    }
+    ~DriveEvents() { stop(); }
+
+    void sync(App& app, pollfd& blocks, pollfd& mountTable) {
+        const bool want = drivesShown(app);
+        if (want == active) return;
+        active = want;
+        blocks.fd = mountTable.fd = -1;
+        app.drives.watching = false;
+        if (!want) { stop(); return; }
+#ifdef END4PC_HAVE_UDEV
+        context = udev_new();
+        if (context) monitor = udev_monitor_new_from_netlink(context, "udev");
+        if (monitor && udev_monitor_filter_add_match_subsystem_devtype(monitor, "block", nullptr) >= 0 &&
+            udev_monitor_enable_receiving(monitor) >= 0) {
+            blocks.fd = udev_monitor_get_fd(monitor);
+            mounts = open("/proc/self/mountinfo", O_RDONLY | O_CLOEXEC);
+            mountTable.fd = mounts;
+            app.drives.watching = blocks.fd >= 0 && mounts >= 0;
+        }
+#endif
+        app.drives.nextPoll = {};
+    }
+
+    void read(App& app, pollfd& blockFd, pollfd& mountFd, std::chrono::steady_clock::time_point now) {
+        const short blocks = blockFd.revents, mountTable = mountFd.revents;
+#ifdef END4PC_HAVE_UDEV
+        if (blocks & POLLIN)
+            while (udev_device* device = udev_monitor_receive_device(monitor)) udev_device_unref(device);
+#else
+        (void)blocks;
+#endif
+        if ((blocks & (POLLERR | POLLHUP | POLLNVAL)) || (mountTable & (POLLHUP | POLLNVAL))) {
+            app.drives.watching = false;
+            blockFd.fd = mountFd.fd = -1;
+            stop();
+        }
+        app.drives.nextPoll = std::min(app.drives.nextPoll, now + std::chrono::milliseconds(250));
+    }
+};
+
 void drivesTick(App& app, std::chrono::steady_clock::time_point now) {
     DrivesBar& D = app.drives;
     if (!drivesShown(app)) return;
-    if (now >= D.nextPoll) { drivesAsk(app); D.nextPoll = now + std::chrono::seconds(app.drivesMenu.open() ? kDrMenuPollS : kDrPollS); }
+    if (now >= D.nextPoll) { drivesAsk(app); D.nextPoll = now + std::chrono::seconds(D.watching ? kDrResyncS : app.drivesMenu.open() ? kDrMenuPollS : kDrPollS); }
     if (D.nextRead != std::chrono::steady_clock::time_point{} && now >= D.nextRead) { D.nextRead = {}; drivesRead(app); }
 }
 

@@ -1,15 +1,11 @@
 // The "privacy" bar module: shows which apps are using the microphone, a camera or the screen (a screen share or a recording). It is invisible while
-// nothing does, so it takes no room in the bar. scripts/privacy_scan.sh reads PipeWire's graph into a cache file, like the drives module does with lsblk.
-constexpr int kPrivPollS = 3;
+// nothing does, so it takes no room in the bar. A PipeWire monitor reports capture changes over a pipe.
 constexpr double kPrivStep = 20, kPrivIcon = 16;
 
-std::string privacyFile() { return ccCacheDir() + "/privacy.txt"; }
-
 bool privacyShown(const App& app) {
-    for (const auto* l : {&app.cfg.layoutLeft, &app.cfg.layoutCenter, &app.cfg.layoutRight, &app.cfg.sideLeft, &app.cfg.sideCenter, &app.cfg.sideRight})
-        if (std::find(l->begin(), l->end(), "privacy") != l->end()) return true;
-    return false;
+    return inBarLayout(app, "privacy") && (app.cfg.privacyMic || app.cfg.privacyCam || app.cfg.privacyScreen);
 }
+
 // The kinds in use now, in a fixed order: "mic", "cam", "screen".
 // Always, when "always show" is on: then the kinds that are on in the settings, in use or not (the one in use is lit).
 std::vector<std::string> privacyKinds(const App& app) {
@@ -27,42 +23,76 @@ double privacyExtent(const App& app) { return privacyVisible(app) ? kQuickBox + 
 double privacyBarW(const App& app) { return privacyVisible(app) ? privacyExtent(app) + softExtra(app, "privacy") : 0; }
 double privacySideH(const App& app) { return privacyVisible(app) ? std::max(40.0, privacyExtent(app) + 14) : 0; }
 
-void privacyAsk(App& app) {
-    std::filesystem::create_directories(ccCacheDir());
-    const std::string script = assetsDir() + "/../scripts/privacy_scan.sh", out = privacyFile();
-    runDetached({"bash", script.c_str(), out.c_str()});
-    app.privacy.nextRead = std::chrono::steady_clock::now() + std::chrono::milliseconds(500);
+void privacyApply(App& app) {
+    PrivacyBar& P = app.privacy;
+    if (P.test || (P.mic == P.observed[0] && P.cam == P.observed[1] && P.screen == P.observed[2])) return;
+    P.mic = P.observed[0];
+    P.cam = P.observed[1];
+    P.screen = P.observed[2];
+    drawAll(app);
+}
+
+void privacyStop(PrivacyBar& P) {
+    if (P.fd >= 0) close(P.fd);
+    if (P.pid > 0) kill(P.pid, SIGTERM);
+    P.fd = -1;
+    P.pid = -1;
+    P.pending.clear();
+    P.observed = {};
+}
+
+void privacyStart(PrivacyBar& P) {
+    int pipe[2];
+    if (pipe2(pipe, O_CLOEXEC) < 0) return;
+    if (fcntl(pipe[0], F_SETFL, O_NONBLOCK) < 0) { close(pipe[0]); close(pipe[1]); return; }
+    const std::string script = assetsDir() + "/../scripts/privacy_watch.py";
+    const pid_t parent = getpid();
+    P.pid = fork();
+    if (P.pid == 0) {
+        childSignalReset();
+        if (prctl(PR_SET_PDEATHSIG, SIGTERM) < 0 || getppid() != parent) _exit(1);
+        dup2(pipe[1], STDOUT_FILENO);
+        execlp("python3", "python3", script.c_str(), nullptr);
+        _exit(127);
+    }
+    close(pipe[1]);
+    if (P.pid > 0) P.fd = pipe[0];
+    else close(pipe[0]);
 }
 
 void privacyRead(App& app) {
     PrivacyBar& P = app.privacy;
-    if (P.test) return;  // (a preview is on: the real state waits)
-    std::string mic, cam, screen;
-    std::istringstream in(ccFileRead(privacyFile()));
-    for (std::string line; std::getline(in, line);) {
-        const size_t sp = line.find(' ');
-        if (sp == std::string::npos) continue;
-        const std::string kind = line.substr(0, sp), apps = line.substr(sp + 1);
-        if (kind == "mic") mic = apps;
-        else if (kind == "cam") cam = apps;
-        else if (kind == "screen") screen = apps;
+    char buf[4096];
+    ssize_t len;
+    while ((len = read(P.fd, buf, sizeof buf)) > 0) P.pending.append(buf, len);
+    if (len == 0 || (len < 0 && errno != EAGAIN && errno != EINTR)) {
+        // The child may already have exited and its PID may have been recycled.
+        P.pid = -1;
+        privacyStop(P);
+        P.retry = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+    } else if (const auto end = P.pending.rfind('\n'); end != std::string::npos) {
+        const auto previous = end == 0 ? std::string::npos : P.pending.rfind('\n', end - 1);
+        const size_t start = previous == std::string::npos ? 0 : previous + 1;
+        std::istringstream row(P.pending.substr(start, end - start));
+        P.observed = {};
+        for (auto& value : P.observed) std::getline(row, value, '\t');
+        P.pending.erase(0, end + 1);
     }
-    if (mic == P.mic && cam == P.cam && screen == P.screen) return;
-    P.mic = mic; P.cam = cam; P.screen = screen;
-    drawAll(app);
+    privacyApply(app);
 }
 
 void privacyTick(App& app, std::chrono::steady_clock::time_point now) {
     PrivacyBar& P = app.privacy;
-    if (!privacyShown(app)) return;
-    if (now >= P.nextPoll) { privacyAsk(app); P.nextPoll = now + std::chrono::seconds(kPrivPollS); }
-    if (P.nextRead != std::chrono::steady_clock::time_point{} && now >= P.nextRead) { P.nextRead = {}; privacyRead(app); }
+    if (!privacyShown(app)) {
+        if (P.fd >= 0) { privacyStop(P); privacyApply(app); }
+    } else if (P.fd < 0 && now >= P.retry) {
+        privacyStart(P);
+        P.retry = now + std::chrono::seconds(10);
+    }
 }
+
 std::chrono::steady_clock::time_point privacyWake(const App& app) {
-    auto when = std::chrono::steady_clock::time_point::max();
-    if (privacyShown(app)) when = std::min(when, app.privacy.nextPoll);
-    if (app.privacy.nextRead != std::chrono::steady_clock::time_point{}) when = std::min(when, app.privacy.nextRead);
-    return when;
+    return privacyShown(app) && app.privacy.fd < 0 ? app.privacy.retry : std::chrono::steady_clock::time_point::max();
 }
 
 // One frame, whatever the style, with the icons of the kinds in use and a dot of the kind's color on each.

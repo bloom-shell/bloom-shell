@@ -32,7 +32,7 @@ private:
     EGLConfig config_ = nullptr;
     EGLContext context_ = EGL_NO_CONTEXT;
     GLuint program_ = 0;
-    GLint progress_ = -1, mode_ = -1, logicalSize_ = -1;
+    GLint progress_ = -1, mode_ = -1, logicalSize_ = -1, panelTransform_ = -1;
     bool initialized_ = false;
     bool programTried_ = false;
 };
@@ -44,6 +44,8 @@ public:
     EglTransition& operator=(const EglTransition&) = delete;
 
     bool paint(float progress);
+    bool uploadPanel(_cairo_surface* content);
+    bool paintPanel(float scaleX, float scaleY, float offsetX, float offsetY, float opacity);
 
 private:
     friend class EglRenderer;

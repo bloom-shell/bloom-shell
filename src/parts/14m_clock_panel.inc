@@ -706,6 +706,25 @@ std::string clkCodexExpiry(const App& app, long long timestamp) {
     return date;
 }
 
+std::string clkCodexResetLabel(const Config& cfg, const App::BarAi& usage, bool weekly, std::time_t now) {
+    if (!usage.seen || usage.resetsAt <= now) return {};
+    if (cfg.aiCodexResetFormat != "local")
+        return std::string(i18n::tr("resets in")) + " " + clkDuration(usage.resetsAt - now);
+
+    const auto time = static_cast<std::time_t>(usage.resetsAt);
+    std::tm local{};
+    if (!localtime_r(&time, &local)) return {};
+    std::string clock = clkFormat(cfg.clock24 ? "%H:%M" : "%I:%M %p", local);
+    if (clock.empty()) return {};
+    if (!cfg.clock24 && clock.front() == '0') clock.erase(0, 1);
+    std::string label = std::string(i18n::tr("resets at")) + " " + clock;
+    if (weekly) {
+        const std::string date = clkFormat("%b %e", local);
+        if (!date.empty()) label += " " + std::string(i18n::tr("on")) + " " + date;
+    }
+    return label;
+}
+
 void clkCodexSummary(ClkCtx& X, double x, double y) {
     cairo_t* cr = X.cr;
     const auto& primary = X.app.barAi[1];
@@ -727,7 +746,8 @@ void clkCodexSummary(ClkCtx& X, double x, double y) {
     drawIcon(cr, "refresh", bx + 7, by + 7, 20, pending ? mixColor(ink, X.app.color("primary_container"), 0.55) : ink, false);
 
     const char* mode = X.app.cfg.aiCodexPercent == "available" ? "left" : "used";
-    auto window = [&](const App::BarAi& usage, const char* label, double left) {
+    const auto now = std::time(nullptr);
+    auto window = [&](const App::BarAi& usage, const char* label, double left, bool withDate) {
         const double fraction = codexFraction(X.app.cfg, usage);
         std::string text = std::string(i18n::tr(label)) + " ";
         text += usage.seen ? aiPercentText(fraction) + " " + i18n::tr(mode) : "—";
@@ -748,12 +768,15 @@ void clkCodexSummary(ClkCtx& X, double x, double y) {
             cairo_set_line_width(cr, 1.5);
             cairo_stroke(cr);
         }
-        const long long reset = usage.resetsAt - static_cast<long long>(std::time(nullptr));
-        if (usage.seen && reset > 0)
-            X.literal(std::string(i18n::tr("resets in")) + " " + clkDuration(reset), 12, false, left, y + 122, ink);
+        const std::string reset = clkCodexResetLabel(X.app.cfg, usage, withDate, now);
+        if (!reset.empty()) {
+            const int width = X.textRaw(reset, 12, false);
+            const double fontSize = width > track ? 12 * track / width : 12;
+            X.literal(reset, fontSize, false, left, y + 122, ink);
+        }
     };
-    window(primary, "5h", x + 20);
-    window(weekly, "Weekly", x + 32 + track);
+    window(primary, "5h", x + 20, false);
+    window(weekly, "Weekly", x + 32 + track, true);
     if (const int count = X.app.codexAvailableResets; count >= 0) {
         const double footer = y + kCodexFooterTop;
         const char* label = i18n::tr(count == 1 ? "reset available" : "resets available");
@@ -1594,6 +1617,7 @@ void clkPaintCard(ClkCtx& X) {
 void drawClockPanel(App& app) {
     ClockPanel& P = app.clockP;
     if (!P.open() || !P.configured) return;
+    if (P.rendering.defer([&app] { drawClockPanel(app); })) return;
     const double oldHeight = clkCardH(P);
     P.cardH = clkWantedH(app, P);
     if (P.kind == 2 && sideBar(app)) {
@@ -1605,14 +1629,9 @@ void drawClockPanel(App& app) {
         if (P.kind == 2) P.growY += clkCardH(P) - oldHeight;
     }
     const int W = kClkSurfW, H = kClkSurfH;
-    hidpi::Frame hf;
-    if (!hidpi::begin(hf, W, H, P.scale.factor(), "end4pC-clock")) return;
-    cairo_surface_t* surface = hf.surface;
-    cairo_t* cr = mkcr(surface);
-    cairo_set_operator(cr, CAIRO_OPERATOR_SOURCE);
-    cairo_set_source_rgba(cr, 0, 0, 0, 0);
-    cairo_paint(cr);
-    cairo_set_operator(cr, CAIRO_OPERATOR_OVER);
+    hidpi::PopupBuffer frame;
+    if (!frame.begin(&P.rendering, app.cfg.renderOptimizations, app.shm, W, H, P.scale.factor(), "end4pC-clock")) return;
+    cairo_t* cr = mkcr(frame.pixels().surface);
 
     const double rev = std::max(0.0, P.reveal);
     const double ox = P.cardX + P.growX, oy = P.cardY + P.growY;
@@ -1635,9 +1654,8 @@ void drawClockPanel(App& app) {
     }
 
     cairo_destroy(cr);
-    wl_buffer* buffer = hidpi::buffer(hf, app.shm);
+    wl_buffer* buffer = frame.finish(app.shm, &kBufferListener);
     if (!buffer) return;
-    wl_buffer_add_listener(buffer, &kBufferListener, nullptr);
     updateBlurRegion(app, P.surface, P.blur, W, H, [&](cairo_t* m) {
         if (rev <= 0.001) return;
         popPaintGrown(m, rev, ox, oy, 1.0, [&] {
@@ -1646,7 +1664,7 @@ void drawClockPanel(App& app) {
             cairo_fill(m);
         });
     });
-    hidpi::present(P.surface, buffer, hf, P.scale);
+    frame.present(&P.rendering, P.surface, buffer, P.scale);
 }
 
 void closeClockPanel(App& app) {
@@ -1655,6 +1673,7 @@ void closeClockPanel(App& app) {
     if (P.layer) zwlr_layer_surface_v1_destroy(P.layer);
     releaseBlurSurface(P.blur);
     hidpi::detach(P.scale);
+    P.rendering.clear();
     wl_surface_destroy(P.surface);
     if (P.shadow) cairo_surface_destroy(P.shadow);
     const bool hadWeather = P.kind == 1;
@@ -1934,6 +1953,7 @@ void clockPanelClick(App& app) {
     else if (id == ClkCodexRefresh && app.codexRefresh != App::CodexRefresh::Pending) {
         app.codexRefresh = App::CodexRefresh::Pending;
         g_codexRefreshRequested = true;
+        g_aiWake.signal();
     }
     else if (id == ClkCodexResets) { P.codexResetsExpanded = !P.codexResetsExpanded; P.codexResetScroll = 0; }
     else if (id >= ClkRemove && id < ClkRemove + kClkMaxZones) {

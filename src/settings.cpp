@@ -471,12 +471,14 @@ std::vector<Page> makePages() {
         {Toggle, "aiCodex", "Codex", "The usage limit Codex reports. It shows only while Codex has left data on this machine.", {}},
         {Toggle, "aiCodexResets", "Codex resets", "Show the usage resets available on your account, as a number on the icon and a list in the popup. To know them it asks Codex over the network with your own login, every 5 minutes (read only). Off unless you switch it on.", {}},
         {Choice, "aiCodexPercent", "Codex percentage", "Show the percentage left or used for Codex.", {{"available", "Remaining"}, {"used", "Used"}}},
+        {Choice, "aiCodexResetFormat", "Codex reset time format", "Show how long until each limit resets, or show the local reset time with a date for the weekly limit.", {{"countdown", "Countdown"}, {"local", "Local time"}}},
         {Choice, "aiCodexWindow", "Codex bar limit", "Choose which Codex limit the bar displays.", {{"5h", "5h"}, {"weekly", "Weekly"}}},
     }});
     p.push_back({"Interface", "layers-minimalistic", {
         {Toggle, "animEnabled", "Animations", "Popups, menus, the launcher and the wallpaper picker grow and settle with a motion. Off: they appear and go at once.", {}},
         {Choice, "animStyle", "Animation style", "Boing grows out of its widget with a bounce; Fade only fades; Slide comes in from the bar's side; Zoom grows from its own middle.", {{"boing", "Boing"}, {"fade", "Fade"}, {"slide", "Slide"}, {"zoom", "Zoom"}}},
         {Slider, "animSpeed", "Animation speed", "How fast the animations run. 100 % is the default.", {}, 50, 200, 10, "%"},
+        {Toggle, "wallpaperGpuTransitions", "Rendering optimizations", "Reuse buffers in Launcher, menus and panels, and cache Launcher and Control Center during animations. Use the GPU for Control Center and wallpaper transitions when supported."},
         {Toggle, "hotCorners", "Hot corners", "Act when the pointer is in a screen corner. Scrolling always works: brightness in the top-left, volume in the top-right. A click opens what you choose below.", {}},
         {Choice, "hotCornerScreen", "Edit corner actions for", "Set default actions or override them for a monitor.", {}},
         {Toggle, "hotCornerHover", "Open on hover", "Open what a corner holds as soon as the pointer enters it, with no click. Off by default.", {}},
@@ -612,9 +614,6 @@ std::vector<Page> makePages() {
         {Choice, "wallpaperTransition", "Wallpaper transition", "How a new wallpaper replaces the old one.",
          {{"none", "None"}, {"fade", "Fade"}, {"wipe", "Wipe"}, {"circle", "Circle"}, {"slide", "Slide"}, {"blinds", "Blinds"}, {"diamond", "Diamond"}, {"split", "Split"}, {"random", "Random"}}},
         {Slider, "wallpaperTransitionMs", "Transition length", "How long the transition lasts.", {}, 100, 1500, 50, "ms"},
-#ifdef END4PC_HAVE_WALLPAPER_EGL
-        {Toggle, "wallpaperGpuTransitions", "GPU-accelerated wallpaper transitions", "Render wallpaper animations on the GPU when supported."},
-#endif
         {Text, "wallpaperDir", "Wallpaper folder", "Where the wallpaper selector looks for images."},
         {Text, "videoDir", "Video wallpaper folder", "Where the wallpaper selector looks for video wallpapers. They play with mpvpaper."},
         {Toggle, "videoPauseFullscreen", "Pause the video under fullscreen windows", "The video wallpaper stops while a window covers the screen, so it does not use the GPU for nothing."},
@@ -690,7 +689,7 @@ std::vector<Page> makePages() {
         else if (pg.name == "Niri") sections(pg, {{"niri:gaps", "Layout"}, {"niri:radius", "Windows"}, {"niri:follow", "Behavior"}, {"niri:repeatDelay", "Input"}, {"niriReset", "Reset"}});
         else if (pg.name == "Desktop") sections(pg, {{"wallpaperTransition", "Wallpaper"}, {"centeredWallpaper", "Centered wallpaper"}, {"collage", "Multiple wallpapers"}, {"wcards", "Widgets"}, {"cookieSides", "Cookie clock"}, {"visualizerFps", "Visualizer"}, {"customTextFont", "Text"}});
         else if (pg.name == "System") sections(pg, {{"sys:cursor", "Cursor"}, {"sys:icons", "Icons"}, {"sys:font", "Fonts"}, {"sys:app:browser", "Default Apps"}, {"screenshotDir", "Capture"}, {"doNotDisturb", "Notifications"}, {"periphSummary", "Devices"}});
-        else if (pg.name == "Interface") sections(pg, {{"animEnabled", "Animations"}, {"hotCorners", "Hot Corners"}, {"controlCenterShortcutPosition", "Control center"}, {"lockOnStart", "Lock screen"}, {"dock", "Dock"}, {"osdPosition", "OSD"}, {"overviewLive", "Overview"}, {"switcherStyle", "Window switcher"}, {"magnifier", "Accessibility"}});
+        else if (pg.name == "Interface") sections(pg, {{"animEnabled", "Animations"}, {"wallpaperGpuTransitions", "Rendering"}, {"hotCorners", "Hot Corners"}, {"controlCenterShortcutPosition", "Control center"}, {"lockOnStart", "Lock screen"}, {"dock", "Dock"}, {"osdPosition", "OSD"}, {"overviewLive", "Overview"}, {"switcherStyle", "Window switcher"}, {"magnifier", "Accessibility"}});
         else if (pg.name == "Services") sections(pg, {{"weatherUnit", "Weather"}, {"updatesEnable", "Updates"}, {"lyricsProvider", "Lyrics"}, {"webappAdd", "Webapps"}, {"searchEngine", "Search"}, {"scoreOdds", "Score"}});
         // Every dropdown of System and the font of the shell has the same width: it must not depend on the options, which arrive later (the list of installed
         // fonts is read when the page opens), or the button grows when they do.
@@ -882,6 +881,7 @@ void loadConfig() {
     g.val.insert({"aiCodexPercent", "used"});
     g.val.insert({"aiCodexResets", "0"});
     g.val.insert({"aiCodexWindow", "5h"});
+    g.val.insert({"aiCodexResetFormat", "countdown"});
     g.val.insert({"lyricsProvider", "auto"});
     g.val.insert({"updatesEnable", "1"});
     for (const auto& d : std::vector<std::pair<const char*, const char*>>{{"hotCornerWidth", "6"}, {"hotCornerHeight", "6"}, {"hotCornerVisible", "0"}, {"hotCornerHover", "0"}}) g.val.insert(d);
@@ -2920,7 +2920,7 @@ bool rowAvailable(const Row& r) {
     }
     for (const char* k : {"resCpu", "resRam", "resTemp", "resDisk", "resSwap", "resValue", "resInterval", "resWarnCpu", "resWarnMem", "resWarnSwap"})
         if (r.key == k) return moduleUsed("resources");
-    if (r.key == "aiCodexWindow" || r.key == "aiCodexPercent" || r.key == "aiCodexResets") return moduleUsed("aiusage") && g.val["aiCodex"] == "1";
+    if (r.key == "aiCodexWindow" || r.key == "aiCodexResetFormat" || r.key == "aiCodexPercent" || r.key == "aiCodexResets") return moduleUsed("aiusage") && g.val["aiCodex"] == "1";
     if (r.key == "aiClaude" || r.key == "aiCodex" || r.key == "aiTokenLimit") return moduleUsed("aiusage");
     return true;
 }

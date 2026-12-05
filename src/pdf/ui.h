@@ -28,26 +28,45 @@ void chip(cairo_t* cr, const Rect& r, const std::string& label, bool on, int id,
 
 // ---- the view ----------------------------------------------------------------------------------------------------------------------------
 bool haveDoc() { return g.doc && !g.sizes.empty(); }
-double scrollMax() { return std::max(0.0, g.layout.total + 2 * kEdge - g.area.h); }
+bool paged() { return !g.continuous && g.view != pv::View::Overview; }
+double scrollMin() { return paged() && !g.layout.top.empty() ? g.layout.top[g.pagedPage] : 0; }
+double scrollMax() {
+    if (!paged() || g.layout.top.empty()) return std::max(0.0, g.layout.total + 2 * kEdge - g.area.h);
+    double height = 0;
+    for (int i = g.layout.rowFirst[g.pagedPage]; i <= g.layout.rowLast[g.pagedPage]; ++i)
+        height = std::max(height, g.layout.h[i]);
+    return scrollMin() + std::max(0.0, height + 2 * kEdge - g.area.h);
+}
 double columnWidth() { return std::max(g.area.w, g.layout.widest + 2 * kEdge); }
 double panMax() { return std::max(0.0, columnWidth() - g.area.w); }
 int currentPage() {
-    if (!haveDoc()) return 0;
-    return std::clamp(pv::pageAt(g.layout, g.scrollY + g.area.h / 3 - kEdge), 0, static_cast<int>(g.sizes.size()) - 1);
+    if (!haveDoc() || g.layout.top.empty()) return 0;
+    if (paged()) return g.pagedPage;
+    return pv::pageAt(g.layout, g.scrollY + g.area.h / 3 - kEdge);
 }
-double pageLeft(int i) { return g.area.x + (columnWidth() - g.layout.w[static_cast<size_t>(i)]) / 2 - g.panX; }
-double pageTop(int i) { return g.area.y + kEdge + g.layout.top[static_cast<size_t>(i)] - g.scrollY; }
+double pageLeft(int i) { return g.area.x + columnWidth() / 2 + g.layout.left[i] - g.panX; }
+double pageTop(int i) { return g.area.y + kEdge + g.layout.top[i] - g.scrollY; }
 
 double wantedZoom() {
-    if (g.fit == Fit::Custom) return pv::clampZoom(g.zoom);
-    if (g.fit == Fit::Width) return pv::clampZoom(pv::fitWidth(g.sizes, g.rot, g.area.w, kPageMargin));
-    return pv::clampZoom(pv::fitPage(g.sizes[static_cast<size_t>(currentPage())], g.rot, g.area.w, g.area.h, kPageMargin));
+    if (g.fit == Fit::Custom && g.view != pv::View::Overview) return pv::clampZoom(g.zoom);
+    const auto points = pv::layoutPages(g.sizes, 1, g.rot, 0, g.view);
+    const double gaps = (pv::columns(g.view) - 1) * kPageGap;
+    const double widthZoom = (g.area.w - 2 * kPageMargin - gaps) / std::max(1.0, points.widest);
+    if (g.fit == Fit::Width || g.view == pv::View::Overview) return std::max(0.025, std::min(8.0, widthZoom));
+    const int page = currentPage();
+    const int first = paged() ? points.rowFirst[page] : 0;
+    const int end = paged() ? points.rowLast[page] + 1 : static_cast<int>(points.h.size());
+    const double height = *std::max_element(points.h.begin() + first, points.h.begin() + end);
+    return std::clamp(std::min(widthZoom, (g.area.h - 2 * kPageMargin) / std::max(1.0, height)), 0.025, 8.0);
 }
 // The layout for the zoom now. A change of zoom or turn keeps the page and the place in it that were at the top.
 void updateLayout() {
     if (!haveDoc()) return;
+    const int fitPage = g.fit == Fit::Page && paged() ? currentPage() : 0;
+    if (g.layoutZoom > 0 && g.layoutFit == g.fit && g.layoutRot == g.rot && g.layoutView == g.view &&
+        g.layoutW == g.area.w && g.layoutH == g.area.h && g.layoutFitPage == fitPage && g.zoom == g.layoutZoom) return;
     const double z = wantedZoom();
-    if (z == g.layoutZoom && g.rot == g.layoutRot && g.sizes.size() == g.layoutPages) return;
+
     int page = 0;
     double frac = 0, targetFrac = 0;
     int targetPage = 0;
@@ -58,10 +77,14 @@ void updateLayout() {
         targetFrac = (g.scrollTarget - g.layout.top[static_cast<size_t>(targetPage)]) / std::max(1.0, g.layout.h[static_cast<size_t>(targetPage)]);
     }
     const bool first = g.layoutZoom < 0;
-    g.layout = pv::layoutPages(g.sizes, z, g.rot, kPageGap);
+    g.layout = pv::layoutPages(g.sizes, z, g.rot, kPageGap, g.view);
     g.layoutZoom = z;
     g.layoutRot = g.rot;
-    g.layoutPages = g.sizes.size();
+    g.layoutFit = g.fit;
+    g.layoutView = g.view;
+    g.layoutW = g.area.w;
+    g.layoutH = g.area.h;
+    g.layoutFitPage = fitPage;
     g.zoom = z;
     if (!first) {
         g.scrollY = g.layout.top[static_cast<size_t>(page)] + frac * g.layout.h[static_cast<size_t>(page)];
@@ -70,12 +93,12 @@ void updateLayout() {
     g.selDirty = true;
 }
 void clampScroll() {
-    g.scrollY = std::clamp(g.scrollY, 0.0, scrollMax());
-    g.scrollTarget = std::clamp(g.scrollTarget, 0.0, scrollMax());
+    g.scrollY = std::clamp(g.scrollY, scrollMin(), scrollMax());
+    g.scrollTarget = std::clamp(g.scrollTarget, scrollMin(), scrollMax());
     g.panX = std::clamp(g.panX, 0.0, panMax());
 }
 void scrollTo(double y, bool smooth = true) {
-    g.scrollTarget = std::clamp(y, 0.0, scrollMax());
+    g.scrollTarget = std::clamp(y, scrollMin(), scrollMax());
     if (!smooth) g.scrollY = g.scrollTarget;
     g.scrollAt = Clock::now();
     g.dirty = true;
@@ -84,7 +107,11 @@ void goPage(int page, bool smooth = true) {
     if (!haveDoc()) return;
     updateLayout();
     page = std::clamp(page, 0, static_cast<int>(g.sizes.size()) - 1);
-    scrollTo(g.layout.top[static_cast<size_t>(page)], smooth);
+    if (paged()) {
+        g.pagedPage = page;
+        updateLayout();
+    }
+    scrollTo(g.layout.top[page], smooth && !paged());
 }
 
 // Where on the screen a point of a page is.
@@ -92,11 +119,25 @@ pv::Pt screenOf(int page, pv::Pt p) {
     const pv::Pt v = pv::toView(p, g.sizes[static_cast<size_t>(page)], g.rot, g.zoom);
     return {pageLeft(page) + v.x, pageTop(page) + v.y};
 }
+int pageUnder(double x, double y, bool clampToPage = false) {
+    if (!haveDoc() || g.layout.top.empty()) return -1;
+    const int first = paged() ? g.layout.rowFirst[g.pagedPage] : pv::pageAt(g.layout, y - g.area.y - kEdge + g.scrollY);
+    int nearest = -1;
+    double distance = HUGE_VAL;
+    for (int page = first; page <= g.layout.rowLast[first]; ++page) {
+        const Rect box{pageLeft(page), pageTop(page), g.layout.w[page], g.layout.h[page]};
+        if (box.contains(x, y)) return page;
+        if (!clampToPage) continue;
+        const double d = std::abs(x - std::clamp(x, box.x, box.x + box.w));
+        if (d < distance) { nearest = page; distance = d; }
+    }
+    return nearest;
+}
 // The page under a point of the window and the place in it (clamped to the page: a drag that leaves the page still reaches its edge).
 Spot spotAt(double x, double y) {
     Spot s;
     if (!haveDoc() || g.layout.top.empty()) return s;
-    const int page = pv::pageAt(g.layout, y - g.area.y - kEdge + g.scrollY);
+    const int page = pageUnder(x, y, true);
     if (page < 0) return s;
     const pv::Pt v{x - pageLeft(page), y - pageTop(page)};
     pv::Pt p = pv::fromView(v, g.sizes[static_cast<size_t>(page)], g.rot, g.zoom);
@@ -109,7 +150,7 @@ Spot spotAt(double x, double y) {
 }
 const LinkArea* linkAt(double x, double y) {
     if (!haveDoc()) return nullptr;
-    const int page = pv::pageAt(g.layout, y - g.area.y - kEdge + g.scrollY);
+    const int page = pageUnder(x, y);
     if (page < 0) return nullptr;
     const double top = pageTop(page), left = pageLeft(page);
     if (y < top || y > top + g.layout.h[static_cast<size_t>(page)] || x < left || x > left + g.layout.w[static_cast<size_t>(page)]) return nullptr;
@@ -186,8 +227,10 @@ void placeholder(cairo_t* cr, const Rect& r, const char* ic, const std::string& 
     text(cr, msg, r.x, top + size + 22, 18, false, color("on_surface_variant"), 1, r.w, 1);
 }
 
-void dropFarImages(int centre) {
-    while (g.images.size() > kKeepImages) {
+void dropFarImages(int first, int last) {
+    const int centre = (first + last) / 2;
+    const size_t limit = std::max(kKeepImages, static_cast<size_t>(last - first + 3));
+    while (g.images.size() > limit) {
         auto far = g.images.begin();
         for (auto it = g.images.begin(); it != g.images.end(); ++it) if (std::abs(it->first - centre) > std::abs(far->first - centre)) far = it;
         far->second.clear();
@@ -196,12 +239,12 @@ void dropFarImages(int centre) {
 }
 
 void drawPage(cairo_t* cr, int i, double x, double y, double w, double h, int curMatchPage, const pv::Box& curMatch, bool hasCur) {
-    const Color paper = g.invert ? Color{0.09, 0.09, 0.09} : Color{1, 1, 1};
+    const Color paper = g.pageColor != PageColor::Light ? Color{0, 0, 0} : Color{1, 1, 1};
     cairo_set_source_rgb(cr, paper.r, paper.g, paper.b);
     cairo_rectangle(cr, x, y, w, h);
     cairo_fill(cr);
     const auto it = g.images.find(i);
-    if (it != g.images.end() && it->second.s && it->second.rot == g.rot && it->second.invert == g.invert) {
+    if (it != g.images.end() && it->second.s && it->second.rot == g.rot && it->second.pageColor == g.pageColor) {
         cairo_save(cr);
         cairo_translate(cr, x, y);
         cairo_scale(cr, w / cairo_image_surface_get_width(it->second.s), h / cairo_image_surface_get_height(it->second.s));
@@ -246,13 +289,14 @@ void drawPages(cairo_t* cr, const Rect& r) {
         return;
     }
     updateLayout();
-    if (g.restorePage >= 0) { scrollTo(g.layout.top[static_cast<size_t>(std::min<int>(g.restorePage, static_cast<int>(g.sizes.size()) - 1))], false); g.restorePage = -1; }
+    if (g.restorePage >= 0) { const int page = g.restorePage; g.restorePage = -1; goPage(page, false); }
     clampScroll();
     cairo_save(cr);
     if (!g.fullscreen) rrect(cr, r.x, r.y, r.w, r.h, kRadius); else cairo_rectangle(cr, r.x, r.y, r.w, r.h);
     cairo_clip(cr);
     const int n = static_cast<int>(g.sizes.size());
-    const int first = std::max(0, pv::pageAt(g.layout, g.scrollY - kEdge)), last = std::min(n - 1, pv::pageAt(g.layout, g.scrollY + r.h));
+    const int first = paged() ? g.layout.rowFirst[g.pagedPage] : pv::pageAt(g.layout, g.scrollY - kEdge);
+    const int last = g.layout.rowLast[paged() ? g.pagedPage : pv::pageAt(g.layout, g.scrollY + r.h)];
     int curMatchPage = -1;
     pv::Box curMatch;
     const bool hasCur = g.overlay == Overlay::Find && g.matchCur >= 0 && matchAt(g.matchCur, curMatchPage, curMatch);
@@ -261,8 +305,8 @@ void drawPages(cairo_t* cr, const Rect& r) {
     auto want = [&](int page) {
         const double scale = std::round(g.zoom * dev * 100) / 100;
         const auto it = g.images.find(page);
-        const bool fresh = it != g.images.end() && it->second.s && it->second.rot == g.rot && it->second.invert == g.invert && std::fabs(it->second.scale - scale) < 0.005;
-        if (!fresh) desired.push_back({g.docSerial.load(), page, scale, g.rot, g.invert, false});
+        const bool fresh = it != g.images.end() && it->second.s && it->second.rot == g.rot && it->second.pageColor == g.pageColor && std::fabs(it->second.scale - scale) < 0.005;
+        if (!fresh) desired.push_back({g.docSerial.load(), page, scale, g.rot, g.pageColor, false});
     };
     for (int i = first; i <= last; i++) {
         drawPage(cr, i, pageLeft(i), pageTop(i), g.layout.w[static_cast<size_t>(i)], g.layout.h[static_cast<size_t>(i)], curMatchPage, curMatch, hasCur);
@@ -273,7 +317,7 @@ void drawPages(cairo_t* cr, const Rect& r) {
     cairo_restore(cr);
     desired.insert(desired.end(), g.wantThumbs.begin(), g.wantThumbs.end());  // (the side panel was drawn first)
     requestPages(desired);
-    dropFarImages((first + last) / 2);
+    dropFarImages(first, last);
     while (g.thumbs.size() > 80) {  // the thumbnails far from the page in view go first
         auto far = g.thumbs.begin();
         for (auto it = g.thumbs.begin(); it != g.thumbs.end(); ++it) if (std::abs(it->first - currentPage()) > std::abs(far->first - currentPage())) far = it;
@@ -293,10 +337,11 @@ void drawPages(cairo_t* cr, const Rect& r) {
     }
     // the scroll mark: it shows while the wheel moves (or the pointer is on it), then fades; it can be dragged
     g.scrollTrack = {};
-    if (scrollMax() > 0) {
+    const double extent = scrollMax() - scrollMin();
+    if (extent > 0) {
         const double h = r.h - 2 * 18;
-        g.thumbH = std::max(40.0, h * r.h / (r.h + scrollMax()));
-        g.thumbTop = r.y + 18 + (h - g.thumbH) * (g.scrollY / scrollMax());
+        g.thumbH = std::max(40.0, h * r.h / (r.h + extent));
+        g.thumbTop = r.y + 18 + (h - g.thumbH) * ((g.scrollY - scrollMin()) / extent);
         g.scrollTrack = {r.x + r.w - 18, r.y + 18, 18, h};
         const bool over = hot({g.scrollTrack.x, g.thumbTop, g.scrollTrack.w, g.thumbH}, ScrollTrack);
         const double alpha = (over || g.dragScroll) ? 1.0 : scrollAlpha();
@@ -350,11 +395,12 @@ void drawSide(cairo_t* cr, const Rect& r) {
             const bool on = i == cur, hov = hot(item, Thumb, i);
             if (on || hov) { src(cr, color(on ? "secondary_container" : "on_surface"), on ? 1.0 : 0.06); rrect(cr, item.x - 8, item.y, item.w + 16, item.h, 16); cairo_fill(cr); }
             const double px = item.x + (item.w - tw) / 2, py = item.y + 8;
-            cairo_set_source_rgb(cr, g.invert ? 0.09 : 1, g.invert ? 0.09 : 1, g.invert ? 0.09 : 1);
+            const double paper = g.pageColor == PageColor::Light ? 1 : 0;
+            cairo_set_source_rgb(cr, paper, paper, paper);
             cairo_rectangle(cr, px, py, tw, th);
             cairo_fill(cr);
             const auto it = g.thumbs.find(i);
-            if (it != g.thumbs.end() && it->second.s && it->second.rot == g.rot && it->second.invert == g.invert) {
+            if (it != g.thumbs.end() && it->second.s && it->second.rot == g.rot && it->second.pageColor == g.pageColor) {
                 cairo_save(cr);
                 cairo_translate(cr, px, py);
                 cairo_scale(cr, tw / cairo_image_surface_get_width(it->second.s), th / cairo_image_surface_get_height(it->second.s));
@@ -366,8 +412,8 @@ void drawSide(cairo_t* cr, const Rect& r) {
             const std::string label = std::to_string(i + 1);
             text(cr, label, item.x, py + th + 6, 13, on, color(on ? "on_secondary_container" : "on_surface_variant"), 1, item.w, 1);
             const double thumbScale = std::round(scale * dev * 100) / 100;
-            const bool fresh = it != g.thumbs.end() && it->second.s && it->second.rot == g.rot && it->second.invert == g.invert && std::fabs(it->second.scale - thumbScale) < 0.005;
-            if (!fresh) g.wantThumbs.push_back({g.docSerial.load(), i, thumbScale, g.rot, g.invert, true});
+            const bool fresh = it != g.thumbs.end() && it->second.s && it->second.rot == g.rot && it->second.pageColor == g.pageColor && std::fabs(it->second.scale - thumbScale) < 0.005;
+            if (!fresh) g.wantThumbs.push_back({g.docSerial.load(), i, thumbScale, g.rot, g.pageColor, true});
         }
     } else {
         const double rowH = 38;
@@ -416,15 +462,13 @@ void drawHeader(cairo_t* cr, int W) {
     icon(cr, "document-text", x + (h - 24) / 2, y + (h - 24) / 2, 24, color("on_primary_container"));
     x += h + 10;
     const double nameW = textWidth("View3r", 20, true);
-    text(cr, "View3r", x, y + (h - textHeight("View3r", 20, true)) / 2, 20, true, color("on_surface"));
-    x += nameW + 18;
     const bool doc = haveDoc();
     double rx = W - kPad - h;
     discButton(cr, {rx, y, h, h}, BtnClose, "close-circle", false, true);
     rx -= h + 6;
     discButton(cr, {rx, y, h, h}, FullBtn, "full-screen", false, false, 0, doc);
     rx -= h + 6;
-    discButton(cr, {rx, y, h, h}, BtnInvert, "moon", g.invert, false, 0, doc);
+    discButton(cr, {rx, y, h, h}, BtnInvert, "moon", g.pageColor != PageColor::Light, false, 0, doc);
     rx -= h + 6;
     discButton(cr, {rx, y, h, h}, BtnRotate, "restart", false, false, 0, doc);
     rx -= h + 6;
@@ -440,10 +484,16 @@ void drawHeader(cairo_t* cr, int W) {
     rx -= h + 6;
     discButton(cr, {rx, y, h, h}, BtnZoomOut, "magnifer-zoom-out", false, false, 0, doc);
     rx -= h + 6;
-    discButton(cr, {rx, y, h, h}, BtnOpen, "folder-open");
+    discButton(cr, {rx, y, h, h}, BtnFile, "folder-open");
     rx -= h + 6;
     discButton(cr, {rx, y, h, h}, BtnSide, "sidebar-minimalistic", g.sideOpen, false, 0, doc);
+    rx -= h + 6;
+    discButton(cr, {rx, y, h, h}, BtnModes, "book", false, false, 0, doc);
     rx -= 14;
+    if (rx - x >= nameW) {
+        text(cr, "View3r", x, y + (h - textHeight("View3r", 20, true)) / 2, 20, true, color("on_surface"));
+        x += nameW + 18;
+    }
     const double room = rx - x;
     const std::string name = shownName();
     if (room > 80 && !name.empty()) {
@@ -532,6 +582,79 @@ void drawToast(cairo_t* cr, int W, int H) {
     text(cr, g.toast, x + 24, y + 14, 15, false, color("inverse_on_surface"), 1, w - 48);
 }
 
+int recentRows() { return std::max(1, std::min(10, (g.height - 152) / 34)); }
+
+void drawMenu(cairo_t* cr, int W, int H) {
+    if (g.menu == Menu::None) return;
+    g.hits.clear();
+    hot({0, 0, double(W), double(H)}, Scrim);
+    struct Item { std::string name; int action; bool checked = false; bool enabled = true; };
+    std::vector<Item> rows;
+    switch (g.menu) {
+        case Menu::File:
+            rows = {{i18n::tr("Open document…"), 0}, {i18n::tr("Recent documents"), 1}};
+            break;
+        case Menu::Modes:
+            rows = {{i18n::tr("View mode"), 0}, {i18n::tr("Selection mode"), 1}};
+            break;
+        case Menu::Recent:
+            for (int i = g.recentOffset; i < static_cast<int>(g.recent.size()) && i < g.recentOffset + recentRows(); ++i)
+                rows.push_back({fs::path(g.recent[i]).filename().string(), i});
+            if (rows.empty()) rows.push_back({i18n::tr("No recent documents"), 0, false, false});
+            break;
+        case Menu::View:
+            rows = {{i18n::tr("Single page"), 0, g.view == pv::View::Single},
+                    {i18n::tr("Facing pages"), 1, g.view == pv::View::Facing},
+                    {i18n::tr("Facing pages (center first page)"), 2, g.view == pv::View::FacingCover},
+                    {i18n::tr("Overview"), 3, g.view == pv::View::Overview},
+                    {i18n::tr("Continuous"), 4, g.continuous, g.view != pv::View::Overview}};
+            break;
+        case Menu::Select:
+            rows = {{i18n::tr("Browse"), 0, g.selection == Selection::Browse},
+                    {i18n::tr("Text selection"), 1, g.selection == Selection::Text},
+                    {i18n::tr("Area selection"), 2, g.selection == Selection::Area}};
+            break;
+        case Menu::Color:
+            rows = {{i18n::tr("Light"), 0, g.pageColor == PageColor::Light},
+                    {i18n::tr("Dark (invert colors)"), 1, g.pageColor == PageColor::Invert},
+                    {i18n::tr("Dark (invert luma)"), 2, g.pageColor == PageColor::InvertLuma},
+                    {i18n::tr("Dark (inverted grayscale)"), 3, g.pageColor == PageColor::Grayscale}};
+            break;
+        case Menu::None: return;
+    }
+    const double w = g.menu == Menu::Recent ? 420 : 290;
+    const double x = std::clamp(g.menuAnchor, kPad, W - kPad - w), y = kPad + kHead + 6;
+    const int maxOffset = std::max(0, static_cast<int>(g.recent.size()) - recentRows());
+    const bool scrollable = g.menu == Menu::Recent && maxOffset > 0;
+    const bool back = g.menu == Menu::Recent || g.menu == Menu::View || g.menu == Menu::Select;
+    const double h = 16 + 34 * (rows.size() + back + scrollable);
+    src(cr, color("surface_container_high"));
+    rrect(cr, x, y, w, h, 16);
+    cairo_fill(cr);
+    hot({x, y, w, h}, Scrim, 1);
+    double rowY = y + 8;
+    auto drawRow = [&](const Item& item) {
+        const Rect rect{x + 8, rowY, w - 16, 34};
+        const bool hovered = item.enabled && hot(rect, MenuItem, item.action);
+        if (hovered || item.checked) {
+            src(cr, color(hovered ? "surface_container_highest" : "secondary_container"));
+            rrect(cr, rect.x, rect.y, rect.w, rect.h, 9);
+            cairo_fill(cr);
+        }
+        const Color fg = color(item.checked && !hovered ? "on_secondary_container" : "on_surface");
+        if (item.checked) text(cr, "✓", rect.x + 9, rect.y + 8, 14, true, fg);
+        text(cr, item.name, rect.x + 30, rect.y + 8, 14, false, fg, item.enabled ? 1 : 0.55, rect.w - 42);
+        rowY += 34;
+    };
+    if (back) drawRow({g.menu == Menu::Recent ? i18n::tr("‹  File") : i18n::tr("‹  Reading modes"), -1});
+    for (const Item& item : rows) drawRow(item);
+    if (scrollable) {
+        const double half = (w - 16) / 2;
+        chip(cr, {x + 8, rowY + 3, half - 3, 28}, "↑", false, MenuItem, -2);
+        chip(cr, {x + 8 + half + 3, rowY + 3, half - 3, 28}, "↓", false, MenuItem, -3);
+    }
+}
+
 void drawWindow(cairo_t* cr, int W, int H) {
     g.hits.clear();
     g.wantThumbs.clear();
@@ -553,4 +676,5 @@ void drawWindow(cairo_t* cr, int W, int H) {
     if (g.overlay == Overlay::Find) drawFindBar(cr, pages);
     drawToast(cr, W, H);
     drawDialog(cr, W, H);
+    drawMenu(cr, W, H);
 }

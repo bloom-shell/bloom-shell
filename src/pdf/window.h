@@ -12,7 +12,9 @@ void saveSettings() {
     std::error_code ec;
     fs::create_directories(dataDir(), ec);
     std::ofstream f(settingsPath(), std::ios::trunc);
-    f << "side=" << g.sideOpen << "\ntab=" << static_cast<int>(g.tab) << "\ninvert=" << g.invert << "\n";
+    f << "side=" << g.sideOpen << "\ntab=" << static_cast<int>(g.tab) << "\ninvert=" << (g.pageColor != PageColor::Light)
+      << "\ndarkColor=" << static_cast<int>(g.darkColor) << "\nview=" << static_cast<int>(g.view)
+      << "\nreadingView=" << static_cast<int>(g.readingView) << "\ncontinuous=" << g.continuous << "\nselection=" << static_cast<int>(g.selection) << '\n';
 }
 void loadSettings() {
     std::ifstream f(settingsPath());
@@ -24,7 +26,16 @@ void loadSettings() {
         const int v = std::atoi(line.c_str() + eq + 1);
         if (k == "side") g.sideOpen = v != 0;
         else if (k == "tab" && v >= 0 && v <= 1) g.tab = static_cast<SideTab>(v);
-        else if (k == "invert") g.invert = v != 0;
+        else if (k == "invert") g.pageColor = v ? g.darkColor : PageColor::Light;
+        else if (k == "darkColor" && v >= 1 && v <= 3) {
+            g.darkColor = static_cast<PageColor>(v);
+            if (g.pageColor != PageColor::Light) g.pageColor = g.darkColor;
+        } else if (k == "view" && v >= 0 && v <= 3) {
+            g.view = static_cast<pv::View>(v);
+            if (g.view != pv::View::Overview) g.readingView = g.view;
+        } else if (k == "readingView" && v >= 0 && v <= 2) g.readingView = static_cast<pv::View>(v);
+        else if (k == "continuous") g.continuous = v != 0;
+        else if (k == "selection" && v >= 0 && v <= 2) g.selection = static_cast<Selection>(v);
     }
 }
 
@@ -48,7 +59,7 @@ void savePlace() {
     if (!haveDoc() || g.path.empty()) return;
     std::vector<Place> places = loadPlaces();
     places.erase(std::remove_if(places.begin(), places.end(), [](const Place& p) { return p.path == g.path; }), places.end());
-    places.insert(places.begin(), {g.path, currentPage(), static_cast<int>(g.fit), g.rot, g.zoom});
+    places.insert(places.begin(), {g.path, g.restorePage >= 0 ? g.restorePage : currentPage(), static_cast<int>(g.fit), g.rot, g.zoom});
     if (places.size() > 100) places.resize(100);
     std::error_code ec;
     fs::create_directories(dataDir(), ec);
@@ -80,12 +91,13 @@ void clearDocumentState() {
     g.layout = {};
     g.layoutZoom = -1;
     g.layoutRot = -1;
-    g.layoutPages = 0;
+    g.pagedPage = 0;
     g.scrollY = g.scrollTarget = g.panX = 0;
     g.sideScroll = 0;
 }
 
 void openField(Overlay o, const std::string& initial = "") {
+    g.menu = Menu::None;
     g.overlay = o;
     g.field = {initial, initial.size(), 0};
     g.error.clear();
@@ -134,7 +146,7 @@ void applyLoaded() {
             g.fit = static_cast<Fit>(std::clamp(p.fit, 0, 2));
             g.zoom = pv::clampZoom(p.zoom);
             g.rot = p.rot & 3;
-            g.restorePage = std::clamp(p.page, 0, static_cast<int>(g.sizes.size()) - 1);
+            g.restorePage = std::clamp(p.page, 0, std::max(0, static_cast<int>(g.sizes.size()) - 1));
             break;
         }
         if (g.toplevel) xdg_toplevel_set_title(g.toplevel, (shownName() + " — View3r").c_str());
@@ -151,13 +163,13 @@ void applyDone() {
     for (Done& d : done) {
         g.pending.erase(std::remove_if(g.pending.begin(), g.pending.end(), [&](const Want& p) { return sameWant(p, d.w); }), g.pending.end());
         if (!d.s) continue;
-        if (d.w.doc != g.docSerial.load() || d.w.rot != g.rot || d.w.invert != g.invert) { cairo_surface_destroy(d.s); continue; }  // (for a document or a turn that is gone)
+        if (d.w.doc != g.docSerial.load() || d.w.rot != g.rot || d.w.pageColor != g.pageColor) { cairo_surface_destroy(d.s); continue; }  // (for a document or a turn that is gone)
         auto& slot = d.w.thumb ? g.thumbs[d.w.page] : g.images[d.w.page];
         slot.clear();
         slot.s = d.s;
         slot.scale = d.w.scale;
         slot.rot = d.w.rot;
-        slot.invert = d.w.invert;
+        slot.pageColor = d.w.pageColor;
         g.dirty = true;
     }
 }
@@ -189,7 +201,7 @@ void chooseFile() {
 
 // ---- the view ----------------------------------------------------------------------------------------------------------------------------
 void zoomAround(double factor, double cx, double cy) {
-    if (!haveDoc()) return;
+    if (!haveDoc() || g.view == pv::View::Overview) return;
     updateLayout();
     const Spot at = spotAt(cx, cy);
     const double target = pv::clampZoom(g.zoom * factor);
@@ -208,7 +220,41 @@ void zoomAround(double factor, double cx, double cy) {
 void zoomCentre(double factor) { zoomAround(factor, g.area.x + g.area.w / 2, g.area.y + g.area.h / 2); }
 void setFit(Fit f) { g.fit = f; g.panX = 0; g.dirty = true; }
 void rotate(int quarters) { if (!haveDoc()) return; g.rot = (g.rot + quarters) & 3; g.selDirty = true; g.lastSidePage = -1; g.dirty = true; }
-void toggleInvert() { g.invert = !g.invert; saveSettings(); g.dirty = true; }
+void setPageColor(PageColor mode) {
+    g.pageColor = mode;
+    if (mode != PageColor::Light) g.darkColor = mode;
+    saveSettings();
+    g.dirty = true;
+}
+void toggleInvert() { setPageColor(g.pageColor == PageColor::Light ? g.darkColor : PageColor::Light); }
+void setView(pv::View view, bool continuous, int page) {
+    g.view = view;
+    if (view != pv::View::Overview) g.readingView = view;
+    g.continuous = continuous;
+    g.panX = 0;
+    goPage(page, false);
+    saveSettings();
+    g.dirty = true;
+}
+// Scroll inside an oversized spread before switching to its neighbour.
+int adjacentPage(int direction) {
+    const int page = currentPage();
+    if (!paged() || g.layout.top.empty()) return page + direction;
+    return direction > 0 ? g.layout.rowLast[page] + 1 : g.layout.rowFirst[page] - 1;
+}
+void scrollBy(double delta) {
+    if (g.layout.top.empty()) return;
+    if (paged() && ((delta > 0 && g.scrollTarget >= scrollMax()) ||
+                    (delta < 0 && g.scrollTarget <= scrollMin()))) {
+        const int next = adjacentPage(delta > 0 ? 1 : -1);
+        if (next >= 0 && next < static_cast<int>(g.sizes.size())) {
+            goPage(next, false);
+            if (delta < 0) scrollTo(scrollMax(), false);
+        }
+        return;
+    }
+    scrollTo(g.scrollTarget + delta);
+}
 void toggleFullscreen() {
     g.fullscreen = !g.fullscreen;
     if (g.fullscreen) xdg_toplevel_set_fullscreen(g.toplevel, nullptr);
@@ -223,6 +269,7 @@ void jumpToMatch() {
     pv::Box box;
     if (!matchAt(g.matchCur, page, box)) return;
     updateLayout();
+    if (paged()) goPage(page, false);
     const pv::Box v = pv::boxToView(box, g.sizes[static_cast<size_t>(page)], g.rot, g.zoom);
     scrollTo(g.layout.top[static_cast<size_t>(page)] + v.y - g.area.h / 3);
 }
@@ -368,6 +415,10 @@ bool handleKey(uint32_t key) {
     const xkb_keysym_t sym = xkb_state_key_get_one_sym(g.xkbState, key + 8);
     const bool ctrl = modActive(XKB_MOD_NAME_CTRL), shift = modActive(XKB_MOD_NAME_SHIFT);
     g.dirty = true;
+    if (g.menu != Menu::None) {
+        if (sym == XKB_KEY_Escape) g.menu = Menu::None;
+        return false;
+    }
     if (g.overlay != Overlay::None) return fieldKey(key, sym, ctrl, shift);
     const double step = 70, page = std::max(100.0, g.area.h - 60);
     if (ctrl) {
@@ -395,15 +446,15 @@ bool handleKey(uint32_t key) {
             if (g.fullscreen) toggleFullscreen();
             else if (g.haveSelection) clearSelection();
             return false;
-        case XKB_KEY_Down: case XKB_KEY_j: scrollTo(g.scrollTarget + step); return true;
-        case XKB_KEY_Up: case XKB_KEY_k: scrollTo(g.scrollTarget - step); return true;
-        case XKB_KEY_Left: case XKB_KEY_h: if (panMax() > 0) { g.panX = std::clamp(g.panX - step, 0.0, panMax()); return true; } goPage(currentPage() - 1); return false;
-        case XKB_KEY_Right: case XKB_KEY_l: if (panMax() > 0) { g.panX = std::clamp(g.panX + step, 0.0, panMax()); return true; } goPage(currentPage() + 1); return false;
-        case XKB_KEY_Page_Down: scrollTo(g.scrollTarget + page); return true;
-        case XKB_KEY_Page_Up: scrollTo(g.scrollTarget - page); return true;
-        case XKB_KEY_space: scrollTo(g.scrollTarget + (shift ? -page : page)); return true;
+        case XKB_KEY_Down: case XKB_KEY_j: scrollBy(step); return true;
+        case XKB_KEY_Up: case XKB_KEY_k: scrollBy(-step); return true;
+        case XKB_KEY_Left: case XKB_KEY_h: if (panMax() > 0) { g.panX = std::clamp(g.panX - step, 0.0, panMax()); return true; } goPage(adjacentPage(-1)); return false;
+        case XKB_KEY_Right: case XKB_KEY_l: if (panMax() > 0) { g.panX = std::clamp(g.panX + step, 0.0, panMax()); return true; } goPage(adjacentPage(1)); return false;
+        case XKB_KEY_Page_Down: scrollBy(page); return true;
+        case XKB_KEY_Page_Up: scrollBy(-page); return true;
+        case XKB_KEY_space: scrollBy(shift ? -page : page); return true;
         case XKB_KEY_Home: goPage(0); return false;
-        case XKB_KEY_End: scrollTo(scrollMax()); return false;
+        case XKB_KEY_End: if (paged()) goPage(static_cast<int>(g.sizes.size()) - 1); else scrollTo(scrollMax()); return false;
         case XKB_KEY_plus: case XKB_KEY_equal: case XKB_KEY_KP_Add: zoomCentre(1.2); return true;
         case XKB_KEY_minus: case XKB_KEY_KP_Subtract: zoomCentre(1 / 1.2); return true;
         case XKB_KEY_F11: case XKB_KEY_f: case XKB_KEY_F: toggleFullscreen(); return false;
@@ -429,7 +480,12 @@ void updateCursor() {
     if (!g.cursorDev) g.cursorDev = wp_cursor_shape_manager_v1_get_pointer(g.cursorMgr, g.pointer);
     int shape = WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_DEFAULT;
     if (g.panning) shape = WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_GRABBING;
-    else if (g.hoverId == Pages && haveDoc()) shape = linkAt(g.px, g.py) ? WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_POINTER : WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_TEXT;
+    else if (g.hoverId == Pages && haveDoc()) {
+        if (g.view == pv::View::Overview || linkAt(g.px, g.py)) shape = WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_POINTER;
+        else if (g.selection == Selection::Browse) shape = WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_GRAB;
+        else if (g.selection == Selection::Area) shape = WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_CROSSHAIR;
+        else shape = WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_TEXT;
+    }
     else if (g.hoverId == FieldBox) shape = WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_TEXT;
     else if (g.hoverId != None && g.hoverId != Scrim) shape = WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_POINTER;
     if (shape == g.cursorShape) return;
@@ -438,7 +494,13 @@ void updateCursor() {
 }
 
 void updateSelection() {
-    const Spot s = spotAt(g.px, g.py);
+    Spot s = spotAt(g.px, g.py);
+    if (g.selection == Selection::Area) {
+        const int page = g.selA.page;
+        const auto size = g.sizes[page];
+        auto p = pv::fromView({g.px - pageLeft(page), g.py - pageTop(page)}, size, g.rot, g.zoom);
+        s = {page, {std::clamp(p.x, 0.0, size.w), std::clamp(p.y, 0.0, size.h)}};
+    }
     if (s.page < 0) return;
     g.selB = s;
     g.haveSelection = true;
@@ -449,13 +511,13 @@ void updateSelection() {
 void onMotion() {
     if (g.panning) {
         g.panX = std::clamp(g.panStartX - (g.px - g.panFromX), 0.0, panMax());
-        g.scrollY = g.scrollTarget = std::clamp(g.panStartY - (g.py - g.panFromY), 0.0, scrollMax());
+        g.scrollY = g.scrollTarget = std::clamp(g.panStartY - (g.py - g.panFromY), scrollMin(), scrollMax());
         g.dirty = true;
         return;
     }
     if (g.dragScroll && g.scrollTrack.h > g.thumbH) {
         const double frac = std::clamp((g.py - g.dragOffset - g.scrollTrack.y) / (g.scrollTrack.h - g.thumbH), 0.0, 1.0);
-        g.scrollY = g.scrollTarget = frac * scrollMax();
+        g.scrollY = g.scrollTarget = scrollMin() + frac * (scrollMax() - scrollMin());
         g.scrollAt = Clock::now();
         g.dirty = true;
         return;
@@ -491,12 +553,79 @@ void onRelease(uint32_t button) {
             g.dirty = true;
         }
     }
-    if (g.panning) { g.panning = false; setHover(); }
+    if (g.panning) {
+        g.panning = false;
+        if (button == 0x110 && g.selection == Selection::Browse && std::hypot(g.px - g.panFromX, g.py - g.panFromY) <= 3)
+            if (const LinkArea* link = linkAt(g.px, g.py)) followLink(*link);
+        setHover();
+    }
+}
+
+void scrollRecent(int delta) {
+    g.recentOffset = std::clamp(g.recentOffset + delta, 0, std::max(0, static_cast<int>(g.recent.size()) - recentRows()));
+    g.dirty = true;
+}
+
+void openMenu(Menu menu) {
+    const int button = menu == Menu::Color ? BtnInvert : menu == Menu::Modes ? BtnModes : BtnFile;
+    for (const Hit& hit : g.hits) {
+        if (hit.id != button) continue;
+        g.menuAnchor = hit.r.x;
+        break;
+    }
+    g.menu = menu;
+    g.dirty = true;
+}
+
+void chooseMenuItem(int arg) {
+    const Menu menu = g.menu;
+    g.menu = Menu::None;
+    if (arg == -1) { g.menu = menu == Menu::Recent ? Menu::File : Menu::Modes; return; }
+    switch (menu) {
+        case Menu::File:
+            if (arg == 0) chooseFile();
+            else if (arg == 1) {
+                g.recent.clear();
+                g.recentOffset = 0;
+                if (haveDoc()) g.recent.push_back(g.path);
+                for (const Place& place : loadPlaces()) {
+                    std::error_code ec;
+                    if (!fs::is_regular_file(place.path, ec) || std::find(g.recent.begin(), g.recent.end(), place.path) != g.recent.end()) continue;
+                    g.recent.push_back(place.path);
+                }
+                g.menu = Menu::Recent;
+            }
+            break;
+        case Menu::Modes:
+            g.menu = arg == 0 ? Menu::View : Menu::Select;
+            break;
+        case Menu::Recent:
+            if (arg == -2 || arg == -3) { g.menu = Menu::Recent; scrollRecent(arg == -2 ? -1 : 1); }
+            else if (arg >= 0 && arg < static_cast<int>(g.recent.size()) && g.recent[arg] != g.path) openPath(g.recent[arg]);
+            break;
+        case Menu::View:
+            setView(arg == 4 ? g.view : static_cast<pv::View>(arg), arg == 4 ? !g.continuous : g.continuous, currentPage());
+            break;
+        case Menu::Select:
+            clearSelection();
+            g.selection = static_cast<Selection>(arg);
+            saveSettings();
+            break;
+        case Menu::Color: setPageColor(static_cast<PageColor>(arg)); break;
+        case Menu::None: break;
+    }
 }
 
 void onClick(uint32_t button) {
     setHoverImpl();  // (what is under the pointer now, not at the last motion)
     const int id = g.hoverId, arg = g.hoverArg;
+    if (g.menu != Menu::None) {
+        if (button != 0x110) return;
+        if (id == MenuItem) chooseMenuItem(arg);
+        else if (id != Scrim || arg == 0) g.menu = Menu::None;
+        g.dirty = true;
+        return;
+    }
     if (g.overlay == Overlay::Password || g.overlay == Overlay::Goto) {
         if (button != 0x110) return;
         if (id == DlgOk) submitOverlay();
@@ -507,8 +636,12 @@ void onClick(uint32_t button) {
     if (id == Pages && haveDoc()) {
         if (button == 0x111 || button == 0x112) { beginPan(); return; }  // right or middle button: drag the page
         if (button != 0x110) return;
+        const int page = pageUnder(g.px, g.py);
+        if (page < 0) return;
+        if (g.view == pv::View::Overview) { setView(g.readingView, g.continuous, page); return; }
+        if (g.selection == Selection::Browse) { clearSelection(); beginPan(); return; }
         const auto now = Clock::now();
-        g.clickCount = std::chrono::duration<double>(now - g.lastClick).count() < 0.4 ? g.clickCount + 1 : 1;
+        g.clickCount = g.selection == Selection::Text && std::chrono::duration<double>(now - g.lastClick).count() < 0.4 ? g.clickCount + 1 : 1;
         g.lastClick = now;
         g.pressX = g.px; g.pressY = g.py;
         g.moved = false;
@@ -526,7 +659,7 @@ void onClick(uint32_t button) {
         if (g.py >= g.thumbTop && g.py <= g.thumbTop + g.thumbH) { g.dragScroll = true; g.dragOffset = g.py - g.thumbTop; }
         else if (g.scrollTrack.h > g.thumbH) {  // a click on the track: the page goes there
             const double frac = std::clamp((g.py - g.thumbH / 2 - g.scrollTrack.y) / (g.scrollTrack.h - g.thumbH), 0.0, 1.0);
-            scrollTo(frac * scrollMax());
+            scrollTo(scrollMin() + frac * (scrollMax() - scrollMin()));
         }
         g.dirty = true;
         return;
@@ -534,11 +667,12 @@ void onClick(uint32_t button) {
     if (button != 0x110) return;
     switch (id) {
         case BtnClose: requestQuit(); break;
-        case BtnOpen: chooseFile(); break;
+        case BtnFile: openMenu(Menu::File); break;
+        case BtnModes: openMenu(Menu::Modes); break;
         case BtnSide: g.sideOpen = !g.sideOpen; saveSettings(); break;
         case BtnFind: if (g.overlay == Overlay::Find) closeOverlay(); else openFind(); break;
         case BtnRotate: rotate(1); break;
-        case BtnInvert: toggleInvert(); break;
+        case BtnInvert: openMenu(Menu::Color); break;
         case FullBtn: toggleFullscreen(); break;
         case BtnZoomIn: zoomCentre(1.2); break;
         case BtnZoomOut: zoomCentre(1 / 1.2); break;
@@ -558,11 +692,15 @@ void onClick(uint32_t button) {
 }
 
 void onWheel(uint32_t axis, double v) {
+    if (g.menu != Menu::None) {
+        if (g.menu == Menu::Recent && axis == WL_POINTER_AXIS_VERTICAL_SCROLL && v != 0) scrollRecent(v < 0 ? -1 : 1);
+        return;
+    }
     if (!haveDoc()) return;
     if (g.sideRect.contains(g.px, g.py) && g.sideOpen) { g.sideScroll = std::clamp(g.sideScroll + v * 4, 0.0, std::max(0.0, g.sideMax)); g.scrollAt = Clock::now(); g.dirty = true; return; }
     if (modActive(XKB_MOD_NAME_CTRL)) { zoomAround(std::pow(1.1, -v / 10.0), g.px, g.py); return; }
     if (axis == WL_POINTER_AXIS_HORIZONTAL_SCROLL || modActive(XKB_MOD_NAME_SHIFT)) { g.panX = std::clamp(g.panX + v * 4, 0.0, panMax()); g.dirty = true; return; }
-    scrollTo(g.scrollTarget + v * 5);
+    scrollBy(v * 5);
 }
 
 // ---- Wayland ---------------------------------------------------------------------------------------------------------------------------

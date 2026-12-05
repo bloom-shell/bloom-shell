@@ -1224,32 +1224,16 @@ void drawLauncherPreview(App& app, cairo_t* cr, PangoLayout* layout, const LaunL
     cairo_paint_with_alpha(cr, r);
 }
 
-void drawLauncher(App& app) {
-    Launcher& L = app.launcher;
-    if (!L.open() || !L.configured) return;
-    const int W = kLaunW, H = kLaunH;
-    hidpi::Frame hf;
-    if (!hidpi::begin(hf, W, H, L.scale.factor(), "end4pC-launcher")) return;
-    cairo_surface_t* surface = hf.surface;
-    cairo_t* cr = mkcr(surface);
-    cairo_set_operator(cr, CAIRO_OPERATOR_SOURCE);
-    cairo_set_source_rgba(cr, 0, 0, 0, 0);
+void launcherClearFrame(cairo_t* cr) {
+    cairo_set_operator(cr, CAIRO_OPERATOR_CLEAR);
     cairo_paint(cr);
     cairo_set_operator(cr, CAIRO_OPERATOR_OVER);
-    popGroupBegin(cr);
+}
 
-    {
-        const LaunLayout want = launcherLayoutTarget(app);
-        const auto now = std::chrono::steady_clock::now();
-        if (!L.animInit) { L.animInit = true; L.hFrom = L.hTo = want.ph; L.wFrom = L.wTo = want.pw; }
-        else {
-            const LaunLayout cur = launcherLayout(app);
-            if (want.ph != L.hTo) { L.hFrom = cur.ph; L.hTo = want.ph; L.hStart = now; }
-            if (want.pw != L.wTo) { L.wFrom = cur.pw; L.wTo = want.pw; L.wStart = now; }
-        }
-        L.sliding = std::chrono::duration<double, std::milli>(now - L.hStart).count() < kLaunHMs || std::chrono::duration<double, std::milli>(now - L.wStart).count() < kLaunWMs;
-    }
-    const LaunLayout g = launcherLayout(app);
+void paintLauncher(App& app, cairo_surface_t* surface, const LaunLayout& g) {
+    Launcher& L = app.launcher;
+    cairo_t* cr = mkcr(surface);
+    launcherClearFrame(cr);
     const double slide = 1;
 
     // Drop shadow around the pill instead of a border. It is kept out of
@@ -1536,14 +1520,62 @@ void drawLauncher(App& app) {
     }
 
     g_object_unref(layout);
-    const double rev = std::max(0.0, L.anim.reveal), ox = W / 2.0, oy = kLaunPadTop + 24.0;
-    cairo_identity_matrix(cr);
-    if (rev > 0.001) popGroupEnd(cr, rev, ox, oy, L.anim.phase == kPopOut ? 1.0 : std::min(1.0, rev * 8));
-    else cairo_pattern_destroy(cairo_pop_group(cr));
     cairo_destroy(cr);
-    wl_buffer* buffer = hidpi::buffer(hf, app.shm);
-    if (!buffer) return;
-    wl_buffer_add_listener(buffer, &kBufferListener, nullptr);
+}
+
+void launcherFrameDone(void* data, wl_callback* callback, uint32_t) {
+    wl_callback_destroy(callback);
+    static_cast<Launcher*>(data)->frameCallback = nullptr;
+}
+const wl_callback_listener kLauncherFrameListener = {launcherFrameDone};
+
+void presentLauncher(App& app) {
+    Launcher& L = app.launcher;
+    if (!L.configured || !L.redrawPending || L.frameCallback) return;
+    const int W = kLaunW, H = kLaunH;
+    const double scale = L.scale.factor();
+    hidpi::Frame temporary;
+    const bool reuse = app.cfg.renderOptimizations;
+    auto* slot = reuse ? hidpi::acquire(L.frames, app.shm, W, H, scale, "end4pC-launcher") : nullptr;
+    if (reuse ? !slot : !hidpi::begin(temporary, W, H, scale, "end4pC-launcher")) return;
+    auto& frame = slot ? slot->frame : temporary;
+    {
+        const LaunLayout want = launcherLayoutTarget(app);
+        const auto now = std::chrono::steady_clock::now();
+        if (!L.animInit) { L.animInit = true; L.hFrom = L.hTo = want.ph; L.wFrom = L.wTo = want.pw; }
+        else {
+            const LaunLayout cur = launcherLayout(app);
+            if (want.ph != L.hTo) { L.hFrom = cur.ph; L.hTo = want.ph; L.hStart = now; }
+            if (want.pw != L.wTo) { L.wFrom = cur.pw; L.wTo = want.pw; L.wStart = now; }
+        }
+        L.sliding = std::chrono::duration<double, std::milli>(now - L.hStart).count() < kLaunHMs || std::chrono::duration<double, std::milli>(now - L.wStart).count() < kLaunWMs;
+    }
+    const LaunLayout g = launcherLayout(app);
+    const double rev = std::max(0.0, L.anim.reveal), ox = W / 2.0, oy = kLaunPadTop + 24.0;
+    if (rev == 1) {
+        paintLauncher(app, frame.surface, g);
+        if (L.animatedContent) {
+            cairo_surface_destroy(L.animatedContent);
+            L.animatedContent = nullptr;
+        }
+    } else {
+        if (!L.animatedContent || L.animatedScale != scale) {
+            if (L.animatedContent) cairo_surface_destroy(L.animatedContent);
+            L.animatedContent = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, frame.pw, frame.ph);
+            L.animatedScale = scale;
+            cairo_surface_set_device_scale(L.animatedContent, scale, scale);
+            L.contentDirty = true;
+        }
+        if (!reuse || L.contentDirty || L.sliding) paintLauncher(app, L.animatedContent, g);
+        cairo_t* cr = mkcr(frame.surface);
+        launcherClearFrame(cr);
+        if (rev > 0.001) {
+            cairo_set_source_surface(cr, L.animatedContent, 0, 0);
+            popPaintSource(cr, rev, ox, oy, L.anim.phase == kPopOut ? 1.0 : std::min(1.0, rev * 8));
+        }
+        cairo_destroy(cr);
+    }
+    L.contentDirty = L.redrawPending = false;
     updateBlurRegion(app, L.surface, L.blur, W, H, [&](cairo_t* m) {
         if (rev <= 0.001) return;
         popPaintGrown(m, rev, ox, oy, 1.0, [&] {
@@ -1552,7 +1584,21 @@ void drawLauncher(App& app) {
             cairo_fill(m);
         });
     });
-    hidpi::present(L.surface, buffer, hf, L.scale);
+    cairo_surface_flush(frame.surface);
+    wl_buffer* buffer = slot ? slot->output : hidpi::buffer(temporary, app.shm);
+    if (!buffer) return;
+    if (slot) slot->busy = true;
+    else wl_buffer_add_listener(buffer, &kBufferListener, nullptr);
+    L.frameCallback = wl_surface_frame(L.surface);
+    if (L.frameCallback) wl_callback_add_listener(L.frameCallback, &kLauncherFrameListener, &L);
+    hidpi::present(L.surface, buffer, frame, L.scale);
+}
+
+void drawLauncher(App& app) {
+    Launcher& L = app.launcher;
+    if (!L.open() || !L.configured) return;
+    L.contentDirty = L.redrawPending = true;
+    presentLauncher(app);
 }
 
 void closeLauncher(App& app) {
@@ -1562,6 +1608,9 @@ void closeLauncher(App& app) {
     if (L.mathFd >= 0) close(L.mathFd);
     if (L.filePid > 0) kill(L.filePid, SIGKILL);
     if (L.fileFd >= 0) close(L.fileFd);
+    if (L.frameCallback) wl_callback_destroy(L.frameCallback);
+    for (auto& slot : L.frames) slot.clear();
+    if (L.animatedContent) cairo_surface_destroy(L.animatedContent);
     if (L.layer) zwlr_layer_surface_v1_destroy(L.layer);
     releaseBlurSurface(L.blur);
     hidpi::detach(L.scale);
@@ -1650,11 +1699,14 @@ void tickLauncher(App& app, std::chrono::steady_clock::time_point now) {
     bool moving = false, prevMoving = false;
     if (popTick(L.anim, now, moving)) { closeLauncher(app); return; }
     if (popTick(L.prev, now, prevMoving)) { L.prev.phase = kPopOpen; L.prev.reveal = 0; prevMoving = true; }  // (the preview faded out: idle)
-    if (L.prevBand.step() || moving || prevMoving) drawLauncher(app);
+    if (L.prevBand.step() || prevMoving || L.sliding) L.contentDirty = L.redrawPending = true;
+    if (moving) L.redrawPending = true;
+    presentLauncher(app);
 }
 std::chrono::steady_clock::time_point launcherWake(const App& app) {
     if (!app.launcher.open() || !app.launcher.configured) return std::chrono::steady_clock::time_point::max();
     const auto now = std::chrono::steady_clock::now();
+    if (app.launcher.redrawPending && !app.launcher.frameCallback) return now;
     auto wake = std::min(popWake(app.launcher.anim.phase, app.launcher.anim.settleAt, now), popWake(app.launcher.prev.phase, app.launcher.prev.settleAt, now));
     if (launcherWaitsForRates(app.launcher)) wake = std::min(wake, app.launcher.convPoll);
     if (app.launcher.previewOpen && app.launcher.prevBand.busy()) wake = std::min(wake, now + std::chrono::milliseconds(16));

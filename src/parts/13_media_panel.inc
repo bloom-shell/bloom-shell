@@ -638,6 +638,7 @@ void mediaDrawEq(App& app, cairo_t* cr, PangoLayout* layout, const MediaColors& 
 void drawMediaPanel(App& app) {
     MediaPanel& M = app.media;
     if (!M.open() || !M.configured) return;
+    if (M.rendering.defer([&app] { drawMediaPanel(app); })) return;
     refreshMediaCoverIfNeeded(app);
     const auto now = std::chrono::steady_clock::now();
     mediaStepLyricSpring(M, now);
@@ -646,14 +647,9 @@ void drawMediaPanel(App& app) {
     const double t = std::clamp(M.lyricT, -0.08, 1.35), eqT = std::clamp(M.eqT, -0.08, 1.35), eqA = std::clamp(M.eqT, 0.0, 1.0);
     const auto lerp = [&](double a, double b) { return a + (b - a) * t; };
     const int W = kMediaSurfW, H = kMediaSurfH;
-    hidpi::Frame hf;
-    if (!hidpi::begin(hf, W, H, M.scale.factor(), "end4pC-media")) return;
-    cairo_surface_t* surface = hf.surface;
-    cairo_t* cr = mkcr(surface);
-    cairo_set_operator(cr, CAIRO_OPERATOR_SOURCE);
-    cairo_set_source_rgba(cr, 0, 0, 0, 0);
-    cairo_paint(cr);
-    cairo_set_operator(cr, CAIRO_OPERATOR_OVER);
+    hidpi::PopupBuffer frame;
+    if (!frame.begin(&M.rendering, app.cfg.renderOptimizations, app.shm, W, H, M.scale.factor(), "end4pC-media")) return;
+    cairo_t* cr = mkcr(frame.pixels().surface);
     popGroupBegin(cr);
 
     const bool havePlayer = !app.musicStatus.empty();
@@ -904,10 +900,9 @@ void drawMediaPanel(App& app) {
         cairo_pattern_destroy(cairo_pop_group(cr));
     }
     cairo_destroy(cr);
-    wl_buffer* buffer = hidpi::buffer(hf, app.shm);
+    wl_buffer* buffer = frame.finish(app.shm, &kBufferListener);
     if (!buffer) return;
-    wl_buffer_add_listener(buffer, &kBufferListener, nullptr);
-    hidpi::present(M.surface, buffer, hf, M.scale);
+    frame.present(&M.rendering, M.surface, buffer, M.scale);
 }
 
 void resetMediaPanel(MediaPanel& M) {
@@ -935,6 +930,7 @@ void closeMediaPanel(App& app) {
     stopCava(app);
     if (M.layer) zwlr_layer_surface_v1_destroy(M.layer);
     hidpi::detach(M.scale);
+    M.rendering.clear();
     wl_surface_destroy(M.surface);
     if (M.cover) cairo_surface_destroy(M.cover);
     if (M.blur) cairo_surface_destroy(M.blur);

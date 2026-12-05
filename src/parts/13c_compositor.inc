@@ -285,6 +285,7 @@ std::string wmFocusedOutputInfo() {
 struct WmEvents {
     bool occupied = false;
     bool window = false;
+    std::optional<std::pair<std::string, std::string>> activeTitle;
     bool title = false;     // the title changed without changing the dock window list
     bool focus = false;
     bool keyboard = false;
@@ -327,7 +328,21 @@ void wmClassifyEvent(const std::string& line, WmEvents& e, std::string& hyprActi
         e.occupied = true;
     if (starts("closewindow>>") || starts("openwindow>>") || starts("workspace>>"))
         e.window = true;
-    if (starts("windowtitle>>")) e.title = true;
+    if (starts("windowtitle>>") && (hyprActiveWindow.empty() || std::string_view(line).substr(sizeof("windowtitle>>") - 1) == hyprActiveWindow))
+        e.title = true;
+    constexpr std::string_view titleEvent = "windowtitlev2>>";
+    if (line.starts_with(titleEvent)) {
+        const std::string_view data = std::string_view(line).substr(titleEvent.size());
+        if (hyprActiveWindow.empty() || data.substr(0, data.find(',')) == hyprActiveWindow) e.title = true;
+    }
+    constexpr std::string_view activeEvent = "activewindow>>";
+    if (line.starts_with(activeEvent)) {
+        const size_t comma = line.find(',', activeEvent.size());
+        if (comma != std::string::npos) {
+            e.activeTitle = {line.substr(activeEvent.size(), comma - activeEvent.size()), line.substr(comma + 1)};
+            e.title = true;
+        }
+    }
     // Hyprland can re-emit activewindow events when the focused window's title changes.
     // Use the address to distinguish those updates from an actual focus change.
     constexpr std::string_view activeWindowEvent = "activewindowv2>>";

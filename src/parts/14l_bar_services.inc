@@ -1,4 +1,5 @@
 
+ServiceWake& g_aiWake = *new ServiceWake;
 std::mutex g_aiMx;
 std::string g_aiJson;
 int g_codexRefreshResult = 0;  // guarded by g_aiMx
@@ -20,15 +21,19 @@ std::string aiRun(bool readResets, bool refreshCodex) {
 void aiLoop() {
     using Clock = std::chrono::steady_clock;
     auto nextResetRead = Clock::time_point{};
+    auto nextRead = Clock::time_point{};
     for (;;) {
+        const auto seen = g_aiWake.snapshot();
+        const bool refresh = g_aiRefresh.exchange(false);
         const bool refreshCodex = g_codexRefreshRequested.exchange(false);
-        if (g_aiWanted.load() || refreshCodex) {
+        if (refreshCodex || (g_aiWanted.load() && (refresh || Clock::now() >= nextRead))) {
             const bool wantResets = g_aiResetsWanted.load();
             const auto now = Clock::now();
             if (!wantResets) nextResetRead = {};
             const bool readResets = wantResets && (refreshCodex || now >= nextResetRead);
             if (readResets) nextResetRead = now + std::chrono::minutes(5);
             const std::string out = aiRun(readResets, refreshCodex);
+            nextRead = Clock::now() + std::chrono::minutes(1);
             if (!out.empty() || refreshCodex) {
                 {
                     std::lock_guard<std::mutex> lk(g_aiMx);
@@ -41,23 +46,22 @@ void aiLoop() {
                 if (g_weatherWrite >= 0) { const char b = 'a'; (void)!write(g_weatherWrite, &b, 1); }
             }
         }
-        for (int i = 0; i < 60; i++) {
-            std::this_thread::sleep_for(std::chrono::seconds(1));
-            if (g_aiRefresh.exchange(false) || g_codexRefreshRequested.load()) break;
-        }
+        g_aiWake.wait(seen, g_aiWanted.load() ? nextRead : Clock::time_point::max());
     }
 }
 
 void aiSvcWant(const App& app, bool want) {
     const bool wantResets = want && app.cfg.aiCodex && app.cfg.aiCodexResets;
-    if (g_aiResetsWanted.exchange(wantResets) != wantResets) g_aiRefresh = true;
+    const bool changed = g_aiResetsWanted.exchange(wantResets) != wantResets;
+    const bool visibilityChanged = g_aiWanted.exchange(want) != want;
+    if (changed || visibilityChanged) {
+        g_aiRefresh = true;
+        g_aiWake.signal();
+    }
     if (want && !g_aiStarted.exchange(true)) {
         g_aiScript = assetsDir() + "/../scripts/ai-usage.py";
-        g_aiWanted = true;
         std::thread(aiLoop).detach();
     }
-    if (want && !g_aiWanted.exchange(true)) g_aiRefresh = true;
-    if (!want) g_aiWanted = false;
 }
 
 bool barModulesRead(App& app) {

@@ -807,15 +807,11 @@ void refreshWallpaperTargets(App& app) {
 void drawSelector(App& app) {
     Selector& sel = app.sel;
     if (!sel.open() || !sel.configured) return;
+    if (sel.rendering.defer([&app] { drawSelector(app); })) return;
     const int W = kSelW, H = kSelH;
-    hidpi::Frame hf;
-    if (!hidpi::begin(hf, W, H, sel.scale.factor(), "end4pC-selector")) return;
-    cairo_surface_t* surface = hf.surface;
-    cairo_t* cr = mkcr(surface);
-    cairo_set_operator(cr, CAIRO_OPERATOR_SOURCE);
-    cairo_set_source_rgba(cr, 0, 0, 0, 0);
-    cairo_paint(cr);
-    cairo_set_operator(cr, CAIRO_OPERATOR_OVER);
+    hidpi::PopupBuffer frame;
+    if (!frame.begin(&sel.rendering, app.cfg.renderOptimizations, app.shm, W, H, sel.scale.factor(), "end4pC-selector")) return;
+    cairo_t* cr = mkcr(frame.pixels().surface);
 
     const bool grown = sel.anim.phase != kPopOpen;
     const double rev = std::max(0.0, sel.anim.reveal);
@@ -1436,16 +1432,15 @@ void drawSelector(App& app) {
         else cairo_pattern_destroy(cairo_pop_group(cr));
     }
     cairo_destroy(cr);
-    wl_buffer* buffer = hidpi::buffer(hf, app.shm);
+    wl_buffer* buffer = frame.finish(app.shm, &kBufferListener);
     if (!buffer) return;
-    wl_buffer_add_listener(buffer, &kBufferListener, nullptr);
     updateBlurRegion(app, sel.surface, sel.blur, W, H, [&](cairo_t* m) {
         if (grown && rev <= 0.001) return;
         const auto panel = [&] { roundedRect(m, 0, 0, W, H, kSelRadius); cairo_fill(m); };
         if (grown) popPaintGrown(m, rev, W / 2.0, H / 2.0, 1.0, panel);
         else panel();
     });
-    hidpi::present(sel.surface, buffer, hf, sel.scale);
+    frame.present(&sel.rendering, sel.surface, buffer, sel.scale);
 }
 
 void closeSelector(App& app) {
@@ -1454,6 +1449,7 @@ void closeSelector(App& app) {
     if (sel.layer) zwlr_layer_surface_v1_destroy(sel.layer);
     releaseBlurSurface(sel.blur);
     hidpi::detach(sel.scale);
+    sel.rendering.clear();
     wl_surface_destroy(sel.surface);
     for (auto& [path, surf] : sel.thumbs)
         if (surf) cairo_surface_destroy(surf);

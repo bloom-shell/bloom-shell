@@ -407,7 +407,7 @@ struct Config {
     std::string wallpaperTransition = "fade";
     std::string selectorFolders = "sidebar";  // where the wallpaper selector shows the folders: sidebar, or tiles of the grid (first / last)
     int wallpaperTransitionMs = 700;
-    int wallpaperGpuTransitions = 0;
+    int renderOptimizations = 0;
     int perMonitorWallpapers = 0;
     std::string wallpaperPrimaryMonitor;
     int wallpaperAuto = 0;
@@ -450,6 +450,7 @@ struct Config {
     int aiCodexResets = 0;  // 1: ask Codex (over the network, with your own login) for the usage resets available on the account; off unless you switch it on
     std::string aiCodexPercent = "used";
     std::string aiCodexWindow = "5h";
+    std::string aiCodexResetFormat = "countdown";
     int aiTokenLimit = 1000;
     std::string resStyle = "filled";
     int weatherTheme = 0;
@@ -567,6 +568,11 @@ struct Launcher {
     BlurSurface blur;
     zwlr_layer_surface_v1* layer = nullptr;
     bool configured = false;
+    wl_callback* frameCallback = nullptr;
+    hidpi::FrameSlot frames[3];
+    cairo_surface_t* animatedContent = nullptr;
+    double animatedScale = 0;
+    bool redrawPending = false, contentDirty = true;
     std::string text;           // what the user typed (UTF-8)
     size_t cursor = 0;
     size_t anchor = 0;
@@ -619,6 +625,7 @@ struct Launcher {
 struct PowerMenu {
     wl_surface* surface = nullptr;
     hidpi::SurfaceScale scale;
+    hidpi::PopupRender rendering;
     BlurSurface blur;
     zwlr_layer_surface_v1* layer = nullptr;
     bool configured = false;
@@ -667,6 +674,7 @@ struct SwitcherWin {
 struct Switcher {
     wl_surface* surface = nullptr;
     hidpi::SurfaceScale scale;
+    hidpi::PopupRender rendering;
     BlurSurface blur;
     zwlr_layer_surface_v1* layer = nullptr;
     bool configured = false;
@@ -739,6 +747,15 @@ struct ControlCenter {
     BlurSurface blur;
     zwlr_layer_surface_v1* layer = nullptr;
     bool configured = false;
+    wl_callback* frameCallback = nullptr;
+    hidpi::FrameSlot frames[3];
+    cairo_surface_t* animatedContent = nullptr;
+    double animatedScale = 0;
+#ifdef END4PC_HAVE_WALLPAPER_EGL
+    std::unique_ptr<wallpaper::EglTransition> gpu;
+    bool gpuFailed = false;
+#endif
+    bool redrawPending = false, contentDirty = true;
     int hover = 0;
     int drag = 0;
     std::string wifi = "absent", wifiName, bt = "absent", btName, night = "absent";
@@ -811,6 +828,7 @@ struct NotifPanel {
     };
     wl_surface* surface = nullptr;
     hidpi::SurfaceScale scale;
+    hidpi::PopupRender rendering;
     BlurSurface blur;
     zwlr_layer_surface_v1* layer = nullptr;
     bool configured = false;
@@ -851,6 +869,7 @@ struct OnlineItem { std::string id, thumb, full, dl, author, title; int w = 0, h
 struct Selector {
     wl_surface* surface = nullptr;
     hidpi::SurfaceScale scale;
+    hidpi::PopupRender rendering;
     PopAnim anim;
     cairo_surface_t* animPicture = nullptr;
     BlurSurface blur;
@@ -1001,6 +1020,7 @@ struct EqState {  // the equalizer of the media panel (see 13d_eq_backend.inc); 
 struct MediaPanel {
     wl_surface* surface = nullptr;
     hidpi::SurfaceScale scale;
+    hidpi::PopupRender rendering;
     zwlr_layer_surface_v1* layer = nullptr;
     bool configured = false;
     int cardX = 0;
@@ -1115,12 +1135,17 @@ struct DriveInfo {
 struct PrivacyBar {
     std::string mic, cam, screen;  // the apps using each (empty: none)
     bool test = false;             // a preview made by hand (end4pC privacy test)
-    std::chrono::steady_clock::time_point nextPoll{}, nextRead{};
+    std::array<std::string, 3> observed;
+    std::string pending;
+    int fd = -1;
+    pid_t pid = -1;
+    std::chrono::steady_clock::time_point retry{};
 };
 struct DrivesBar {
     std::vector<DriveInfo> list;
     std::set<std::string> ejecting;
     bool primed = false;
+    bool watching = false;
     long long stamp = 0;
     std::chrono::steady_clock::time_point nextPoll{}, nextRead{};
 };
@@ -1199,6 +1224,7 @@ struct AudioMenu {
     };
     wl_surface* surface = nullptr;
     hidpi::SurfaceScale scale;
+    hidpi::PopupRender rendering;
     BlurSurface blur;
     zwlr_layer_surface_v1* layer = nullptr;
     bool configured = false;
@@ -1242,6 +1268,7 @@ struct DesktopMenu {
     std::string connector;
     wl_surface* surface = nullptr;
     hidpi::SurfaceScale scale;
+    hidpi::PopupRender rendering;
     BlurSurface blur;
     zwlr_layer_surface_v1* layer = nullptr;
     bool configured = false;
@@ -1442,6 +1469,7 @@ struct ClockTimer {
 struct ClockPanel {
     wl_surface* surface = nullptr;
     hidpi::SurfaceScale scale;
+    hidpi::PopupRender rendering;
     BlurSurface blur;
     zwlr_layer_surface_v1* layer = nullptr;
     bool configured = false;
@@ -1848,7 +1876,10 @@ struct App {
     double aiPillSplit = 0;
     // The bar's "keyboard" module and its popup: the layouts of the main keyboard (Hyprland's input:kb_layout) and the one in use.
     struct KbdLayout { std::string code, name; };
-    struct { std::string cls, title; cairo_surface_t* icon = nullptr; std::string iconFor; int barW = 0, titleW = 0, clsW = 0, m3W = 0; } awin;
+    struct { std::string cls, title; cairo_surface_t* icon = nullptr; std::string iconFor; int barW = 0, titleW = 0, clsW = 0, m3W = 0;
+        std::chrono::steady_clock::time_point titleDue{};
+        std::optional<std::pair<std::string, std::string>> pendingTitle;
+    } awin;
     struct { std::vector<KbdLayout> list; std::vector<std::string> variants; int active = 0; std::string device; int barW = 0, codeW = 0, m3W = 0; } kbd;
     int cavaFps = 0;
     std::vector<double> vizShown;
@@ -1917,6 +1948,7 @@ struct App {
     std::string batFake;
     std::chrono::steady_clock::time_point statusLast{};
     Config cfg;
+    bool renderingOptimized = false;
     Selector sel;
     Capture cap;
     Switcher sw;

@@ -35,15 +35,12 @@ std::chrono::steady_clock::time_point popWake(int phase, std::chrono::steady_clo
 
 void popGroupBegin(cairo_t* cr) { cairo_push_group(cr); }
 constexpr double kPopSlidePx = 36, kPopZoomFrom = 0.88;
-void popPaintSource(cairo_t* cr, double rev, double ox, double oy, double alpha) {
+cairo_matrix_t popSourceMatrix(double rev, double ox, double oy, double cx, double cy) {
     cairo_matrix_t m;
     if (g_animStyle == "boing") {
         cairo_matrix_init(&m, 1 / rev, 0, 0, 1 / rev, ox * (1 - 1 / rev), oy * (1 - 1 / rev));
     } else {
         const double r = std::clamp(rev, 0.0, 1.0);
-        double x1, y1, x2, y2;
-        cairo_clip_extents(cr, &x1, &y1, &x2, &y2);
-        const double cx = (x1 + x2) / 2, cy = (y1 + y2) / 2;
         cairo_matrix_init_identity(&m);
         if (g_animStyle == "slide") {
             double dx = ox - cx, dy = oy - cy;
@@ -55,8 +52,14 @@ void popPaintSource(cairo_t* cr, double rev, double ox, double oy, double alpha)
             const double s = kPopZoomFrom + (1 - kPopZoomFrom) * r;
             cairo_matrix_init(&m, 1 / s, 0, 0, 1 / s, cx * (1 - 1 / s), cy * (1 - 1 / s));
         }
-        alpha *= r;
     }
+    return m;
+}
+void popPaintSource(cairo_t* cr, double rev, double ox, double oy, double alpha) {
+    double x1, y1, x2, y2;
+    cairo_clip_extents(cr, &x1, &y1, &x2, &y2);
+    const auto m = popSourceMatrix(rev, ox, oy, (x1 + x2) / 2, (y1 + y2) / 2);
+    if (g_animStyle != "boing") alpha *= std::clamp(rev, 0.0, 1.0);
     cairo_pattern_set_matrix(cairo_get_source(cr), &m);
     cairo_paint_with_alpha(cr, alpha);
 }

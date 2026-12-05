@@ -12,32 +12,50 @@ struct Size { double w = 0, h = 0; };  // in points (1/72 inch), as the document
 // The size of a page once it is turned (0..3 quarter turns clockwise).
 inline Size turned(Size s, int rot) { return (rot & 1) ? Size{s.h, s.w} : s; }
 
+enum class View { Single, Facing, FacingCover, Overview };
+
 struct Layout {
-    std::vector<double> top, w, h;  // of each page, in pixels at this zoom (top: from the top of the column)
-    double total = 0;               // the height of the column
-    double widest = 0;              // the width of the widest page
+    std::vector<double> top, left, w, h;
+    std::vector<int> rowFirst, rowLast;
+    double total = 0, widest = 0;
 };
 
-inline Layout layoutPages(const std::vector<Size>& pages, double zoom, int rot, double gap) {
+inline int columns(View view) {
+    return view == View::Overview ? 3 : view == View::Single ? 1 : 2;
+}
+
+inline Layout layoutPages(const std::vector<Size>& pages, double zoom, int rot, double gap, View view = View::Single) {
     Layout l;
+    const int count = static_cast<int>(pages.size());
     double y = 0;
-    for (const Size& p : pages) {
-        const Size t = turned(p, rot);
-        l.top.push_back(y);
-        l.w.push_back(t.w * zoom);
-        l.h.push_back(t.h * zoom);
-        l.widest = std::max(l.widest, t.w * zoom);
-        y += t.h * zoom + gap;
+    for (int first = 0; first < count;) {
+        const int end = std::min(count, first + (first == 0 && view == View::FacingCover ? 1 : columns(view)));
+        double x = 0, rowHeight = 0;
+        for (int i = first; i < end; ++i) {
+            const Size p = turned(pages[i], rot);
+            l.top.push_back(y);
+            l.left.push_back(x);
+            l.w.push_back(p.w * zoom);
+            l.h.push_back(p.h * zoom);
+            l.rowFirst.push_back(first);
+            l.rowLast.push_back(end - 1);
+            rowHeight = std::max(rowHeight, p.h * zoom);
+            x += p.w * zoom + gap;
+        }
+        l.widest = std::max(l.widest, x - gap);
+        for (int i = first; i < end; ++i) l.left[i] -= (x - gap) / 2;
+        y += rowHeight + gap;
+        first = end;
     }
     l.total = pages.empty() ? 0 : y - gap;
     return l;
 }
 
-// The page that is at `y` in the column (the one before the gap, when y is in a gap).
 inline int pageAt(const Layout& l, double y) {
     if (l.top.empty()) return -1;
     const auto it = std::upper_bound(l.top.begin(), l.top.end(), y);
-    return it == l.top.begin() ? 0 : static_cast<int>(it - l.top.begin()) - 1;
+    const int page = it == l.top.begin() ? 0 : static_cast<int>(it - l.top.begin()) - 1;
+    return l.rowFirst[page];
 }
 
 // The zoom that puts the widest page across `viewW` (with a margin on each side).

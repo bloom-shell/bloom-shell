@@ -29,9 +29,16 @@ uniform sampler2D newPicture;
 uniform float progress;
 uniform int mode;
 uniform vec2 logicalSize;
+uniform vec4 panelTransform;
 out vec4 pixel;
 void main() {
     // Cairo ARGB32 is premultiplied BGRA in memory on little-endian hosts.
+    if (mode == 7) {
+        vec2 at = uv * panelTransform.xy + panelTransform.zw;
+        pixel = any(lessThan(at, vec2(0.0))) || any(greaterThan(at, vec2(1.0)))
+            ? vec4(0.0) : texture(oldPicture, at).bgra * progress;
+        return;
+    }
     vec2 oldUV = uv;
     vec2 newUV = uv;
     float coverage = progress;
@@ -156,18 +163,20 @@ bool EglRenderer::initializeProgram() {
     progress_ = glGetUniformLocation(program_, "progress");
     mode_ = glGetUniformLocation(program_, "mode");
     logicalSize_ = glGetUniformLocation(program_, "logicalSize");
-    std::fprintf(stderr, "end4pC: EGL wallpaper renderer: %s\n", renderer);
+    panelTransform_ = glGetUniformLocation(program_, "panelTransform");
+    std::fprintf(stderr, "end4pC: EGL renderer: %s\n", renderer);
     return true;
 }
 
 std::unique_ptr<EglTransition> EglRenderer::begin(wl_surface* surface, cairo_surface_t* from, cairo_surface_t* to, std::string_view kind, int logicalWidth, int logicalHeight) {
     if (context_ == EGL_NO_CONTEXT || (programTried_ && !program_) || std::endian::native != std::endian::little)
         return nullptr;
-    constexpr std::string_view modes[]{"fade", "wipe", "circle", "slide", "blinds", "diamond", "split"};
+    constexpr std::string_view modes[]{"fade", "wipe", "circle", "slide", "blinds", "diamond", "split", "panel"};
     const auto mode = std::find(std::begin(modes), std::end(modes), kind);
     if (mode == std::end(modes)) return nullptr;
+    const bool panel = kind == "panel";
     const int w = cairo_image_surface_get_width(from), h = cairo_image_surface_get_height(from);
-    if (w <= 0 || h <= 0 || !compatibleImage(from, w, h) || !compatibleImage(to, w, h)) return nullptr;
+    if (w <= 0 || h <= 0 || !compatibleImage(from, w, h) || (!panel && (!to || !compatibleImage(to, w, h)))) return nullptr;
     auto fade = std::unique_ptr<EglTransition>(new EglTransition(*this));
     fade->mode_ = static_cast<int>(mode - std::begin(modes));
     fade->logicalWidth_ = logicalWidth;
@@ -182,8 +191,9 @@ std::unique_ptr<EglTransition> EglRenderer::begin(wl_surface* surface, cairo_sur
     // The shell's animation timer sets the cadence.
     eglSwapInterval(display_, 0);
     cairo_surface_t* sources[]{from, to};
-    glGenTextures(2, fade->textures_);
-    for (int i = 0; i < 2; ++i) {
+    const int count = panel ? 1 : 2;
+    glGenTextures(count, fade->textures_);
+    for (int i = 0; i < count; ++i) {
         cairo_surface_flush(sources[i]);
         glActiveTexture(GL_TEXTURE0 + i);
         glBindTexture(GL_TEXTURE_2D, fade->textures_[i]);
@@ -210,6 +220,25 @@ EglTransition::~EglTransition() {
         eglDestroySurface(renderer_.display_, surface_);
     }
     if (window_) wl_egl_window_destroy(window_);
+}
+
+bool EglTransition::uploadPanel(cairo_surface_t* content) {
+    if (mode_ != 7 || !compatibleImage(content, width_, height_) ||
+        !eglMakeCurrent(renderer_.display_, surface_, surface_, renderer_.context_)) return false;
+    cairo_surface_flush(content);
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, textures_[0]);
+    glPixelStorei(GL_UNPACK_ROW_LENGTH, cairo_image_surface_get_stride(content) / 4);
+    glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, width_, height_, GL_RGBA, GL_UNSIGNED_BYTE, cairo_image_surface_get_data(content));
+    glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
+    return glGetError() == GL_NO_ERROR;
+}
+
+bool EglTransition::paintPanel(float scaleX, float scaleY, float offsetX, float offsetY, float opacity) {
+    if (mode_ != 7 || !eglMakeCurrent(renderer_.display_, surface_, surface_, renderer_.context_)) return false;
+    glUseProgram(renderer_.program_);
+    glUniform4f(renderer_.panelTransform_, scaleX, scaleY, offsetX, offsetY);
+    return paint(opacity);
 }
 
 bool EglTransition::paint(float progress) {

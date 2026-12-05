@@ -31,15 +31,11 @@ int powerLit(const PowerMenu& P) { return P.hover >= 0 ? P.hover : P.selected; }
 void drawPowerMenu(App& app) {
     PowerMenu& P = app.power;
     if (!P.open() || !P.configured || P.w <= 0 || P.h <= 0) return;
+    if (P.rendering.defer([&app] { drawPowerMenu(app); })) return;
     const int W = P.w, H = P.h;
-    hidpi::Frame hf;
-    if (!hidpi::begin(hf, W, H, P.scale.factor(), "end4pC-power")) return;
-    cairo_surface_t* surface = hf.surface;
-    cairo_t* cr = mkcr(surface);
-    cairo_set_operator(cr, CAIRO_OPERATOR_SOURCE);
-    cairo_set_source_rgba(cr, 0, 0, 0, 0);
-    cairo_paint(cr);
-    cairo_set_operator(cr, CAIRO_OPERATOR_OVER);
+    hidpi::PopupBuffer frame;
+    if (!frame.begin(&P.rendering, app.cfg.renderOptimizations, app.shm, W, H, P.scale.factor(), "end4pC-power")) return;
+    cairo_t* cr = mkcr(frame.pixels().surface);
 
     // A scrim over everything (the compositor blurs what is behind it, see the layer rule), then the row.
     const double rev = std::clamp(P.anim.reveal, 0.0, 1.0);
@@ -80,13 +76,12 @@ void drawPowerMenu(App& app) {
     if (rev > 0.001) popFadeEnd(cr, rev, W / 2.0, H / 2.0, 0.97);
     else cairo_pattern_destroy(cairo_pop_group(cr));
     cairo_destroy(cr);
-    wl_buffer* buffer = hidpi::buffer(hf, app.shm);
+    wl_buffer* buffer = frame.finish(app.shm, &kBufferListener);
     if (!buffer) return;
-    wl_buffer_add_listener(buffer, &kBufferListener, nullptr);
     updateBlurRegion(app, P.surface, P.blur, W, H, [&](cairo_t* m) {  // the whole screen: the scrim is what is blurred
         if (rev > 0.001) cairo_paint(m);
     });
-    hidpi::present(P.surface, buffer, hf, P.scale);
+    frame.present(&P.rendering, P.surface, buffer, P.scale);
 }
 
 void closePowerMenu(App& app) {
@@ -95,6 +90,7 @@ void closePowerMenu(App& app) {
     if (P.layer) zwlr_layer_surface_v1_destroy(P.layer);
     releaseBlurSurface(P.blur);
     hidpi::detach(P.scale);
+    P.rendering.clear();
     wl_surface_destroy(P.surface);
     P = PowerMenu{};
     app.onPower = false;
@@ -565,26 +561,17 @@ void ccDrawDashboard(App& app, cairo_t* cr, PangoLayout* layout) {
     }
 }
 
-void drawControlCenter(App& app) {
-    ControlCenter& C = app.cc;
-    if (!C.open() || !C.configured) return;
-    C.signature = ccSignature(app);
-    if (!app.avatarTried) loadAvatar(app);
-    const int W = kCcSurfW, H = kCcSurfH;
-    hidpi::Frame hf;
-    if (!hidpi::begin(hf, W, H, C.scale.factor(), "end4pC-control")) return;
-    cairo_surface_t* surface = hf.surface;
-    cairo_t* cr = mkcr(surface);
-    cairo_set_user_data(cr, &kPanelIcons, &C.icons, nullptr);
-    cairo_set_operator(cr, CAIRO_OPERATOR_SOURCE);
-    cairo_set_source_rgba(cr, 0, 0, 0, 0);
+void ccClearFrame(cairo_t* cr) {
+    cairo_set_operator(cr, CAIRO_OPERATOR_CLEAR);
     cairo_paint(cr);
     cairo_set_operator(cr, CAIRO_OPERATOR_OVER);
+}
 
-    const double rev = std::max(0.0, C.anim.reveal);
-    double gox = 0, goy = 0;
-    popGrowOrigin(app, C.cardX, C.cardY, kCcW, kCcH, C.along, gox, goy);
-    // Draw directly to the shared frame. Only the opening/closing effect needs a second image.
+void ccPaintContent(App& app, cairo_surface_t* surface) {
+    ControlCenter& C = app.cc;
+    cairo_t* cr = mkcr(surface);
+    cairo_set_user_data(cr, &kPanelIcons, &C.icons, nullptr);
+    ccClearFrame(cr);
     if (wmKind() != Wm::Sway) {
         if (!C.shadow) C.shadow = makeShadowMask(kCcW, kCcH, 32);
         setSource(cr, app.color("shadow"), 0.3);
@@ -621,24 +608,17 @@ void drawControlCenter(App& app) {
 
     g_object_unref(layout);
     cairo_destroy(cr);
-    if (rev != 1) {
-        hidpi::Frame animated;
-        if (!hidpi::begin(animated, W, H, C.scale.factor(), "end4pC-control-motion")) {
-            hidpi::abandon(hf);
-            return;
-        }
-        if (rev > 0.001) {
-            cairo_t* motion = mkcr(animated.surface);
-            cairo_set_source_surface(motion, hf.surface, 0, 0);
-            popPaintSource(motion, rev, gox, goy, C.anim.phase == kPopOut ? 1.0 : std::min(1.0, rev * 8));
-            cairo_destroy(motion);
-        }
-        hidpi::abandon(hf);
-        hf = animated;
-    }
-    wl_buffer* buffer = hidpi::buffer(hf, app.shm);
-    if (!buffer) return;
-    wl_buffer_add_listener(buffer, &kBufferListener, nullptr);
+}
+
+void ccFrameDone(void* data, wl_callback* callback, uint32_t) {
+    wl_callback_destroy(callback);
+    static_cast<ControlCenter*>(data)->frameCallback = nullptr;
+}
+const wl_callback_listener kCcFrameListener = {ccFrameDone};
+
+void ccUpdateBlur(App& app, double rev, double gox, double goy) {
+    ControlCenter& C = app.cc;
+    const int W = kCcSurfW, H = kCcSurfH;
     updateBlurRegion(app, C.surface, C.blur, W, H, [&](cairo_t* m) {
         if (rev <= 0.001) return;
         popPaintGrown(m, rev, gox, goy, 1.0, [&] {
@@ -647,12 +627,124 @@ void drawControlCenter(App& app) {
             cairo_fill(m);
         });
     });
-    hidpi::present(C.surface, buffer, hf, C.scale);
+}
+
+#ifdef END4PC_HAVE_WALLPAPER_EGL
+bool ccPresentGpu(App& app, double scale, double rev, double gox, double goy) {
+    ControlCenter& C = app.cc;
+    const int W = kCcSurfW, H = kCcSurfH;
+    if (!C.animatedContent || C.animatedScale != scale) {
+        C.gpu.reset();
+        if (C.animatedContent) cairo_surface_destroy(C.animatedContent);
+        C.animatedContent = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, hidpi::bufferExtent(W, scale), hidpi::bufferExtent(H, scale));
+        cairo_surface_set_device_scale(C.animatedContent, scale, scale);
+        C.animatedScale = scale;
+        C.contentDirty = true;
+    }
+    if (C.contentDirty) ccPaintContent(app, C.animatedContent);
+    if (!C.gpu) {
+        if (!app.wallpaperEgl) app.wallpaperEgl = std::make_unique<wallpaper::EglRenderer>(app.display);
+        C.gpu = app.wallpaperEgl->begin(C.surface, C.animatedContent, nullptr, "panel", W, H);
+        if (!C.gpu) return false;
+    } else if (C.contentDirty && !C.gpu->uploadPanel(C.animatedContent)) return false;
+
+    const auto matrix = popSourceMatrix(std::max(0.001, rev), gox, goy, W / 2.0, H / 2.0);
+    double opacity = C.anim.phase == kPopOut ? 1.0 : std::min(1.0, rev * 8);
+    if (g_animStyle != "boing") opacity *= std::min(1.0, rev);
+    if (rev <= 0.001) opacity = 0;
+    ccUpdateBlur(app, rev, gox, goy);
+    if (C.scale.viewport) wp_viewport_set_destination(C.scale.viewport, W, H);
+    C.frameCallback = wl_surface_frame(C.surface);
+    if (C.frameCallback) wl_callback_add_listener(C.frameCallback, &kCcFrameListener, &C);
+    if (!C.gpu->paintPanel(matrix.xx, matrix.yy, matrix.x0 / W, matrix.y0 / H, opacity)) {
+        if (C.frameCallback) wl_callback_destroy(C.frameCallback);
+        C.frameCallback = nullptr;
+        return false;
+    }
+    C.contentDirty = C.redrawPending = false;
+    return true;
+}
+#endif
+
+void ccPresent(App& app) {
+    ControlCenter& C = app.cc;
+    if (!C.configured || !C.redrawPending || C.frameCallback) return;
+    const int W = kCcSurfW, H = kCcSurfH;
+    const double scale = C.scale.factor();
+    if (!app.avatarTried) loadAvatar(app);
+    const double rev = std::max(0.0, C.anim.reveal);
+    double gox = 0, goy = 0;
+    popGrowOrigin(app, C.cardX, C.cardY, kCcW, kCcH, C.along, gox, goy);
+#ifdef END4PC_HAVE_WALLPAPER_EGL
+    if (app.cfg.renderOptimizations && !C.gpuFailed) {
+        if (ccPresentGpu(app, scale, rev, gox, goy)) return;
+        C.gpu.reset();
+        C.gpuFailed = true;
+        std::fprintf(stderr, "end4pC: Control Center EGL composition unavailable, using shared memory\n");
+    }
+#endif
+    hidpi::Frame temporary;
+    const bool reuse = app.cfg.renderOptimizations;
+    auto* slot = reuse ? hidpi::acquire(C.frames, app.shm, W, H, scale, "end4pC-control") : nullptr;
+    if (reuse ? !slot : !hidpi::begin(temporary, W, H, scale, "end4pC-control")) return;
+    auto& frame = slot ? slot->frame : temporary;
+    if (rev == 1) {
+        ccPaintContent(app, frame.surface);
+        if (C.animatedContent) {
+            cairo_surface_destroy(C.animatedContent);
+            C.animatedContent = nullptr;
+        }
+    } else {
+        if (!C.animatedContent || C.animatedScale != scale) {
+            if (C.animatedContent) cairo_surface_destroy(C.animatedContent);
+            C.animatedContent = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, frame.pw, frame.ph);
+            C.animatedScale = scale;
+            cairo_surface_set_device_scale(C.animatedContent, scale, scale);
+            C.contentDirty = true;
+        }
+        if (!reuse || C.contentDirty) ccPaintContent(app, C.animatedContent);
+        cairo_t* motion = mkcr(frame.surface);
+        ccClearFrame(motion);
+        if (rev > 0.001) {
+            cairo_set_source_surface(motion, C.animatedContent, 0, 0);
+            popPaintSource(motion, rev, gox, goy, C.anim.phase == kPopOut ? 1.0 : std::min(1.0, rev * 8));
+        }
+        cairo_destroy(motion);
+    }
+    C.contentDirty = C.redrawPending = false;
+    ccUpdateBlur(app, rev, gox, goy);
+    cairo_surface_flush(frame.surface);
+    wl_buffer* buffer = slot ? slot->output : hidpi::buffer(temporary, app.shm);
+    if (!buffer) return;
+    if (slot) slot->busy = true;
+    else wl_buffer_add_listener(buffer, &kBufferListener, nullptr);
+    C.frameCallback = wl_surface_frame(C.surface);
+    if (C.frameCallback) wl_callback_add_listener(C.frameCallback, &kCcFrameListener, &C);
+    hidpi::present(C.surface, buffer, frame, C.scale);
+}
+
+void drawControlCenter(App& app) {
+    ControlCenter& C = app.cc;
+    if (!C.open() || !C.configured) return;
+    C.signature = ccSignature(app);
+    C.contentDirty = C.redrawPending = true;
+#ifdef END4PC_HAVE_WALLPAPER_EGL
+    // EGL may dispatch Wayland internally. Swap from the tick after the main
+    // loop has completed or cancelled its prepared read.
+    if (app.cfg.renderOptimizations && !C.gpuFailed) return;
+#endif
+    ccPresent(app);
 }
 
 void closeControlCenter(App& app) {
     ControlCenter& C = app.cc;
     if (!C.open()) return;
+    if (C.frameCallback) wl_callback_destroy(C.frameCallback);
+#ifdef END4PC_HAVE_WALLPAPER_EGL
+    C.gpu.reset();
+#endif
+    for (auto& slot : C.frames) slot.clear();
+    if (C.animatedContent) cairo_surface_destroy(C.animatedContent);
     if (C.layer) zwlr_layer_surface_v1_destroy(C.layer);
     releaseBlurSurface(C.blur);
     hidpi::detach(C.scale);
@@ -789,11 +881,15 @@ void tickControlCenter(App& app, std::chrono::steady_clock::time_point now) {
     if (!C.open() || !C.configured) return;
     bool moving = false;
     if (popTick(C.anim, now, moving)) { closeControlCenter(app); return; }
-    if (moving) drawControlCenter(app);
+    if (moving) C.redrawPending = true;
+    ccPresent(app);
 }
 std::chrono::steady_clock::time_point controlWake(const App& app) {
-    if (!app.cc.open() || !app.cc.configured) return std::chrono::steady_clock::time_point::max();
-    return popWake(app.cc.anim.phase, app.cc.anim.settleAt, std::chrono::steady_clock::now());
+    const ControlCenter& C = app.cc;
+    if (!C.open() || !C.configured) return std::chrono::steady_clock::time_point::max();
+    const auto now = std::chrono::steady_clock::now();
+    if (C.redrawPending && !C.frameCallback) return now;
+    return popWake(C.anim.phase, C.anim.settleAt, now);
 }
 
 void ccMotion(App& app) {

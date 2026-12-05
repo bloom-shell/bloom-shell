@@ -58,15 +58,11 @@ PanelRowMetrics measurePanelRow(PangoLayout* layout, const Notif& n, double text
 void drawNotifPanel(App& app) {
     NotifPanel& P = app.panel;
     if (!P.open() || !P.configured) return;
+    if (P.rendering.defer([&app] { drawNotifPanel(app); })) return;
     const int W = kPanelSurfW, H = kPanelSurfH;
-    hidpi::Frame hf;
-    if (!hidpi::begin(hf, W, H, P.scale.factor(), "end4pC-notif-panel")) return;
-    cairo_surface_t* surface = hf.surface;
-    cairo_t* cr = mkcr(surface);
-    cairo_set_operator(cr, CAIRO_OPERATOR_SOURCE);
-    cairo_set_source_rgba(cr, 0, 0, 0, 0);
-    cairo_paint(cr);
-    cairo_set_operator(cr, CAIRO_OPERATOR_OVER);
+    hidpi::PopupBuffer frame;
+    if (!frame.begin(&P.rendering, app.cfg.renderOptimizations, app.shm, W, H, P.scale.factor(), "end4pC-notif-panel")) return;
+    cairo_t* cr = mkcr(frame.pixels().surface);
     popGroupBegin(cr);
 
     PangoLayout* layout = pango_cairo_create_layout(cr);
@@ -335,9 +331,8 @@ void drawNotifPanel(App& app) {
     if (rev > 0.001) popGroupEnd(cr, rev, ox, oy, P.anim.phase == kPopOut ? 1.0 : std::min(1.0, rev * 8));
     else cairo_pattern_destroy(cairo_pop_group(cr));
     cairo_destroy(cr);
-    wl_buffer* buffer = hidpi::buffer(hf, app.shm);
+    wl_buffer* buffer = frame.finish(app.shm, &kBufferListener);
     if (!buffer) return;
-    wl_buffer_add_listener(buffer, &kBufferListener, nullptr);
     updateBlurRegion(app, P.surface, P.blur, W, H, [&](cairo_t* m) {
         if (rev <= 0.001) return;
         popPaintGrown(m, rev, ox, oy, 1.0, [&] {
@@ -346,7 +341,7 @@ void drawNotifPanel(App& app) {
             cairo_fill(m);
         });
     });
-    hidpi::present(P.surface, buffer, hf, P.scale);
+    frame.present(&P.rendering, P.surface, buffer, P.scale);
 }
 
 void closeNotifPanel(App& app) {
@@ -355,6 +350,7 @@ void closeNotifPanel(App& app) {
     if (P.layer) zwlr_layer_surface_v1_destroy(P.layer);
     releaseBlurSurface(P.blur);
     hidpi::detach(P.scale);
+    P.rendering.clear();
     wl_surface_destroy(P.surface);
     if (P.shadow) cairo_surface_destroy(P.shadow);
     P = NotifPanel{};
