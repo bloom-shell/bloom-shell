@@ -34,7 +34,7 @@ EXCLUDE = {
     "screenshotCopy", "screenshotWindows", "recordAudio", "recordDesktop", "recordFps", "screenshotDir", "recordDir",
     "notificationTimeout", "doNotDisturb", "keepAwake", "updatesEnable", "updatesAur", "updatesFlatpak", "updatesInterval",
     "weatherCity", "weatherInterval", "weatherUnit", "preferredPlayer", "terminal", "worldClocks", "searchEngine",
-    "lyricsProvider", "aiClaude", "aiCodex", "aiTokenLimit", "avatarPath", "avatarPicture", "dockPinned",
+    "lyricsProvider", "aiClaude", "aiCodex", "aiCodexResetFormat", "aiTokenLimit", "avatarPath", "avatarPicture", "dockPinned",
     "trayExceptions", "barScreens", "widgetScreen",
 }
 

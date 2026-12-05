@@ -450,6 +450,7 @@ struct Config {
     int aiCodexResets = 0;  // 1: ask Codex (over the network, with your own login) for the usage resets available on the account; off unless you switch it on
     std::string aiCodexPercent = "used";
     std::string aiCodexWindow = "5h";
+    std::string aiCodexResetFormat = "countdown";
     int aiTokenLimit = 1000;
     std::string resStyle = "filled";
     int weatherTheme = 0;

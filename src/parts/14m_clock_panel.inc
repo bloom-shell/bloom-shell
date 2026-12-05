@@ -706,6 +706,25 @@ std::string clkCodexExpiry(const App& app, long long timestamp) {
     return date;
 }
 
+std::string clkCodexResetLabel(const Config& cfg, const App::BarAi& usage, bool weekly, std::time_t now) {
+    if (!usage.seen || usage.resetsAt <= now) return {};
+    if (cfg.aiCodexResetFormat != "local")
+        return std::string(i18n::tr("resets in")) + " " + clkDuration(usage.resetsAt - now);
+
+    const auto time = static_cast<std::time_t>(usage.resetsAt);
+    std::tm local{};
+    if (!localtime_r(&time, &local)) return {};
+    std::string clock = clkFormat(cfg.clock24 ? "%H:%M" : "%I:%M %p", local);
+    if (clock.empty()) return {};
+    if (!cfg.clock24 && clock.front() == '0') clock.erase(0, 1);
+    std::string label = std::string(i18n::tr("resets at")) + " " + clock;
+    if (weekly) {
+        const std::string date = clkFormat("%b %e", local);
+        if (!date.empty()) label += " " + std::string(i18n::tr("on")) + " " + date;
+    }
+    return label;
+}
+
 void clkCodexSummary(ClkCtx& X, double x, double y) {
     cairo_t* cr = X.cr;
     const auto& primary = X.app.barAi[1];
@@ -727,7 +746,8 @@ void clkCodexSummary(ClkCtx& X, double x, double y) {
     drawIcon(cr, "refresh", bx + 7, by + 7, 20, pending ? mixColor(ink, X.app.color("primary_container"), 0.55) : ink, false);
 
     const char* mode = X.app.cfg.aiCodexPercent == "available" ? "left" : "used";
-    auto window = [&](const App::BarAi& usage, const char* label, double left) {
+    const auto now = std::time(nullptr);
+    auto window = [&](const App::BarAi& usage, const char* label, double left, bool withDate) {
         const double fraction = codexFraction(X.app.cfg, usage);
         std::string text = std::string(i18n::tr(label)) + " ";
         text += usage.seen ? aiPercentText(fraction) + " " + i18n::tr(mode) : "—";
@@ -748,12 +768,15 @@ void clkCodexSummary(ClkCtx& X, double x, double y) {
             cairo_set_line_width(cr, 1.5);
             cairo_stroke(cr);
         }
-        const long long reset = usage.resetsAt - static_cast<long long>(std::time(nullptr));
-        if (usage.seen && reset > 0)
-            X.literal(std::string(i18n::tr("resets in")) + " " + clkDuration(reset), 12, false, left, y + 122, ink);
+        const std::string reset = clkCodexResetLabel(X.app.cfg, usage, withDate, now);
+        if (!reset.empty()) {
+            const int width = X.textRaw(reset, 12, false);
+            const double fontSize = width > track ? 12 * track / width : 12;
+            X.literal(reset, fontSize, false, left, y + 122, ink);
+        }
     };
-    window(primary, "5h", x + 20);
-    window(weekly, "Weekly", x + 32 + track);
+    window(primary, "5h", x + 20, false);
+    window(weekly, "Weekly", x + 32 + track, true);
     if (const int count = X.app.codexAvailableResets; count >= 0) {
         const double footer = y + kCodexFooterTop;
         const char* label = i18n::tr(count == 1 ? "reset available" : "resets available");
