@@ -50,6 +50,8 @@ It started as a C++ port of my Quickshell config and keeps its Material 3 look.
 - **Desktop and system:** widgets, lock screen, game overlay, hot corners, Task Manager, accessibility, and a Settings app that configures almost everything.
 - **Nine small programs of their own**, in the same Material look: [**Play3r**](docs/play3r.md), a music player with synced lyrics; [**Fil3s**](docs/fil3s.md), a file manager with one-click conversions and archives; [**T3xt**](docs/t3xt.md), a text editor with syntax highlighting in the colours of the shell; [**Imag3s**](docs/imag3s.md), an image viewer where you can also draw on the picture; [**Calculat3**](docs/calculat3.md), a calculator with scientific, programming and unit modes; [**View3r**](docs/view3r.md), a PDF viewer; [**Disk Manag3r**](docs/part3d.md), a disk manager that makes bootable USB drives from an ISO; [**Vid3os**](docs/vid3os.md), a video player; [**Softwar3**](docs/softwar3.md), a software store for Flatpak, pacman and the AUR.
 
+Play3r's Downloader tab only runs the separate program `yt-dlp` on links you give it: download only what you have the right to (see the [disclaimer](docs/play3r.md#disclaimer)).
+
 The full list is in [Features](docs/features.md).
 
 ## Install

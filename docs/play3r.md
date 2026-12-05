@@ -16,3 +16,11 @@ The music player, a program of its own (`end4pC-play3r`, or `end4pC play3r [song
 - **Downloader tab:** paste a link (Ctrl+V, or just start typing in the tab) and press Enter or Add. Only audio is saved: MP3 (default), M4A or Opus, at 128, 192 or 320 kbps. Files go to `~/Music` unless you press **Change** (the folder is remembered). Each finished song is added to the end of the queue by itself, and the round play button of its row plays it. It needs `yt-dlp` (and ffmpeg): the installer adds it, otherwise `sudo pacman -S yt-dlp`; when it is missing the tab shows the command with a Copy button. Only download what you have the right to.
 - **The mouse wheel changes the volume only over the volume bar** (and scrolls the lists over them), so brushing the card never changes it.
 - Keys: type to search the queue, Up/Down/Enter to pick, Esc to clear the search, Ctrl+Q or Ctrl+W to close.
+
+## Disclaimer
+
+The **Downloader** tab is only a front end for [yt-dlp](https://github.com/yt-dlp/yt-dlp), a separate program that is not part of end4pC++ and is not made by this project. It is meant for music you have the right to save: your own recordings, works under a free licence (Creative Commons, public domain) or anything the copyright holder allows you to download.
+
+- Downloading or keeping copyrighted material without permission may be against the law where you live, and against the terms of the site you take it from. **What you download, and what you do with it, is your own responsibility.**
+- end4pC++ does not host, index, recommend or provide any content, does not bypass any protection (DRM) and keeps no list of sites. It only runs `yt-dlp` with the link you give it.
+- The project and its authors give no warranty and are not responsible for how this tab is used. If you do not want the tab, do not install `yt-dlp`: Play3r then shows how to install it and nothing is downloaded.
