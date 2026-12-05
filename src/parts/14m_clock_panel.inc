@@ -1594,6 +1594,7 @@ void clkPaintCard(ClkCtx& X) {
 void drawClockPanel(App& app) {
     ClockPanel& P = app.clockP;
     if (!P.open() || !P.configured) return;
+    if (P.rendering.defer([&app] { drawClockPanel(app); })) return;
     const double oldHeight = clkCardH(P);
     P.cardH = clkWantedH(app, P);
     if (P.kind == 2 && sideBar(app)) {
@@ -1605,14 +1606,9 @@ void drawClockPanel(App& app) {
         if (P.kind == 2) P.growY += clkCardH(P) - oldHeight;
     }
     const int W = kClkSurfW, H = kClkSurfH;
-    hidpi::Frame hf;
-    if (!hidpi::begin(hf, W, H, P.scale.factor(), "end4pC-clock")) return;
-    cairo_surface_t* surface = hf.surface;
-    cairo_t* cr = mkcr(surface);
-    cairo_set_operator(cr, CAIRO_OPERATOR_SOURCE);
-    cairo_set_source_rgba(cr, 0, 0, 0, 0);
-    cairo_paint(cr);
-    cairo_set_operator(cr, CAIRO_OPERATOR_OVER);
+    hidpi::PopupBuffer frame;
+    if (!frame.begin(&P.rendering, app.cfg.renderOptimizations, app.shm, W, H, P.scale.factor(), "end4pC-clock")) return;
+    cairo_t* cr = mkcr(frame.pixels().surface);
 
     const double rev = std::max(0.0, P.reveal);
     const double ox = P.cardX + P.growX, oy = P.cardY + P.growY;
@@ -1635,9 +1631,8 @@ void drawClockPanel(App& app) {
     }
 
     cairo_destroy(cr);
-    wl_buffer* buffer = hidpi::buffer(hf, app.shm);
+    wl_buffer* buffer = frame.finish(app.shm, &kBufferListener);
     if (!buffer) return;
-    wl_buffer_add_listener(buffer, &kBufferListener, nullptr);
     updateBlurRegion(app, P.surface, P.blur, W, H, [&](cairo_t* m) {
         if (rev <= 0.001) return;
         popPaintGrown(m, rev, ox, oy, 1.0, [&] {
@@ -1646,7 +1641,7 @@ void drawClockPanel(App& app) {
             cairo_fill(m);
         });
     });
-    hidpi::present(P.surface, buffer, hf, P.scale);
+    frame.present(&P.rendering, P.surface, buffer, P.scale);
 }
 
 void closeClockPanel(App& app) {
@@ -1655,6 +1650,7 @@ void closeClockPanel(App& app) {
     if (P.layer) zwlr_layer_surface_v1_destroy(P.layer);
     releaseBlurSurface(P.blur);
     hidpi::detach(P.scale);
+    P.rendering.clear();
     wl_surface_destroy(P.surface);
     if (P.shadow) cairo_surface_destroy(P.shadow);
     const bool hadWeather = P.kind == 1;

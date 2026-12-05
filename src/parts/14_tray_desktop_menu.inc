@@ -135,18 +135,20 @@ void tmLayout(TrayMenu& T) {
 // W x H is the logical size; the buffer behind it is scaled (src/hidpi.h), and cr draws in logical units.
 struct PopupFrame {
     int W = 0, H = 0;
-    hidpi::Frame px;
+    hidpi::PopupBuffer buffer;
+    hidpi::PopupRender* rendering = nullptr;
     const hidpi::SurfaceScale* scale = nullptr;
     cairo_t* cr = nullptr;
 };
 
-bool popupCanvasBegin(PopupFrame& f, const char* name, int cardW, int cardH, const hidpi::SurfaceScale& scale) {
+bool popupCanvasBegin(PopupFrame& f, const char* name, int cardW, int cardH, const hidpi::SurfaceScale& scale, App* app = nullptr, hidpi::PopupRender* rendering = nullptr) {
     const int room = static_cast<int>(kTmRoom);
     f.W = cardW + 2 * room;
     f.H = cardH + 2 * room;
     f.scale = &scale;
-    if (!hidpi::begin(f.px, f.W, f.H, scale.factor(), name)) return false;
-    f.cr = mkcr(f.px.surface);
+    f.rendering = rendering;
+    if (!f.buffer.begin(rendering, app && app->cfg.renderOptimizations, app ? app->shm : nullptr, f.W, f.H, scale.factor(), name)) return false;
+    f.cr = mkcr(f.buffer.pixels().surface);
     cairo_translate(f.cr, room, room);
     return true;
 }
@@ -155,11 +157,9 @@ bool popupCanvasBegin(PopupFrame& f, const char* name, int cardW, int cardH, con
 wl_buffer* popupFrameBuffer(App& app, PopupFrame& f) {
     cairo_destroy(f.cr);
     f.cr = nullptr;
-    wl_buffer* buffer = hidpi::buffer(f.px, app.shm);
-    if (buffer) wl_buffer_add_listener(buffer, &kBufferListener, nullptr);
-    return buffer;
+    return f.buffer.finish(app.shm, &kBufferListener);
 }
-void popupFramePresent(wl_surface* surface, wl_buffer* buffer, const PopupFrame& f) { hidpi::present(surface, buffer, f.px, *f.scale); }
+void popupFramePresent(wl_surface* surface, wl_buffer* buffer, PopupFrame& f) { f.buffer.present(f.rendering, surface, buffer, *f.scale); }
 
 void popupCardPaint(App& app, cairo_t* cr, int cardW, int cardH, double radius) {
     cairo_surface_t* shadow = makeShadowMask(cardW, cardH, radius);
@@ -517,16 +517,12 @@ void retractDesktopMenu(App& app);
 void drawDesktopMenu(App& app) {
     DesktopMenu& D = app.dmenu;
     if (!D.open() || !D.configured) return;
+    if (D.rendering.defer([&app] { drawDesktopMenu(app); })) return;
     dmStepSprings();
     const int W = D.surfW, H = D.surfH;
-    hidpi::Frame hf;
-    if (!hidpi::begin(hf, W, H, D.scale.factor(), "end4pC-desktop-menu")) return;
-    cairo_surface_t* surface = hf.surface;
-    cairo_t* cr = mkcr(surface);
-    cairo_set_operator(cr, CAIRO_OPERATOR_SOURCE);
-    cairo_set_source_rgba(cr, 0, 0, 0, 0);
-    cairo_paint(cr);
-    cairo_set_operator(cr, CAIRO_OPERATOR_OVER);
+    hidpi::PopupBuffer frame;
+    if (!frame.begin(&D.rendering, app.cfg.renderOptimizations, app.shm, W, H, D.scale.factor(), "end4pC-desktop-menu")) return;
+    cairo_t* cr = mkcr(frame.pixels().surface);
     const bool grown = D.anim.phase != kPopOpen;
     const double rev = std::max(0.0, D.anim.reveal);
     if (grown) popGroupBegin(cr);
@@ -841,9 +837,8 @@ void drawDesktopMenu(App& app) {
         else cairo_pop_group_to_source(cr);
     }
     cairo_destroy(cr);
-    wl_buffer* buffer = hidpi::buffer(hf, app.shm);
+    wl_buffer* buffer = frame.finish(app.shm, &kBufferListener);
     if (!buffer) return;
-    wl_buffer_add_listener(buffer, &kBufferListener, nullptr);
     updateBlurRegion(app, D.surface, D.blur, W, H, [&](cairo_t* m) {
         if (grown && rev <= 0.001) return;
         const auto pieces = [&] {
@@ -866,7 +861,7 @@ void drawDesktopMenu(App& app) {
     if (D.subOpen) wl_region_add(region, static_cast<int>(D.sub.x), static_cast<int>(D.sub.y), static_cast<int>(D.sub.w), static_cast<int>(D.sub.h));
     wl_surface_set_input_region(D.surface, region);
     wl_region_destroy(region);
-    hidpi::present(D.surface, buffer, hf, D.scale);
+    frame.present(&D.rendering, D.surface, buffer, D.scale);
 }
 
 double dmScrollTarget(int n, int focus, double inner) {
@@ -923,6 +918,7 @@ void closeDesktopMenu(App& app) {
     if (D.layer) zwlr_layer_surface_v1_destroy(D.layer);
     releaseBlurSurface(D.blur);
     hidpi::detach(D.scale);
+    D.rendering.clear();
     wl_surface_destroy(D.surface);
     for (auto& [k, surf] : D.thumbs) if (surf) cairo_surface_destroy(surf);
     D = DesktopMenu{};

@@ -407,7 +407,7 @@ struct Config {
     std::string wallpaperTransition = "fade";
     std::string selectorFolders = "sidebar";  // where the wallpaper selector shows the folders: sidebar, or tiles of the grid (first / last)
     int wallpaperTransitionMs = 700;
-    int wallpaperGpuTransitions = 0;
+    int renderOptimizations = 0;
     int perMonitorWallpapers = 0;
     std::string wallpaperPrimaryMonitor;
     int wallpaperAuto = 0;
@@ -567,6 +567,11 @@ struct Launcher {
     BlurSurface blur;
     zwlr_layer_surface_v1* layer = nullptr;
     bool configured = false;
+    wl_callback* frameCallback = nullptr;
+    hidpi::FrameSlot frames[3];
+    cairo_surface_t* animatedContent = nullptr;
+    double animatedScale = 0;
+    bool redrawPending = false, contentDirty = true;
     std::string text;           // what the user typed (UTF-8)
     size_t cursor = 0;
     size_t anchor = 0;
@@ -619,6 +624,7 @@ struct Launcher {
 struct PowerMenu {
     wl_surface* surface = nullptr;
     hidpi::SurfaceScale scale;
+    hidpi::PopupRender rendering;
     BlurSurface blur;
     zwlr_layer_surface_v1* layer = nullptr;
     bool configured = false;
@@ -667,6 +673,7 @@ struct SwitcherWin {
 struct Switcher {
     wl_surface* surface = nullptr;
     hidpi::SurfaceScale scale;
+    hidpi::PopupRender rendering;
     BlurSurface blur;
     zwlr_layer_surface_v1* layer = nullptr;
     bool configured = false;
@@ -739,6 +746,15 @@ struct ControlCenter {
     BlurSurface blur;
     zwlr_layer_surface_v1* layer = nullptr;
     bool configured = false;
+    wl_callback* frameCallback = nullptr;
+    hidpi::FrameSlot frames[3];
+    cairo_surface_t* animatedContent = nullptr;
+    double animatedScale = 0;
+#ifdef END4PC_HAVE_WALLPAPER_EGL
+    std::unique_ptr<wallpaper::EglTransition> gpu;
+    bool gpuFailed = false;
+#endif
+    bool redrawPending = false, contentDirty = true;
     int hover = 0;
     int drag = 0;
     std::string wifi = "absent", wifiName, bt = "absent", btName, night = "absent";
@@ -811,6 +827,7 @@ struct NotifPanel {
     };
     wl_surface* surface = nullptr;
     hidpi::SurfaceScale scale;
+    hidpi::PopupRender rendering;
     BlurSurface blur;
     zwlr_layer_surface_v1* layer = nullptr;
     bool configured = false;
@@ -851,6 +868,7 @@ struct OnlineItem { std::string id, thumb, full, dl, author, title; int w = 0, h
 struct Selector {
     wl_surface* surface = nullptr;
     hidpi::SurfaceScale scale;
+    hidpi::PopupRender rendering;
     PopAnim anim;
     cairo_surface_t* animPicture = nullptr;
     BlurSurface blur;
@@ -1001,6 +1019,7 @@ struct EqState {  // the equalizer of the media panel (see 13d_eq_backend.inc); 
 struct MediaPanel {
     wl_surface* surface = nullptr;
     hidpi::SurfaceScale scale;
+    hidpi::PopupRender rendering;
     zwlr_layer_surface_v1* layer = nullptr;
     bool configured = false;
     int cardX = 0;
@@ -1204,6 +1223,7 @@ struct AudioMenu {
     };
     wl_surface* surface = nullptr;
     hidpi::SurfaceScale scale;
+    hidpi::PopupRender rendering;
     BlurSurface blur;
     zwlr_layer_surface_v1* layer = nullptr;
     bool configured = false;
@@ -1247,6 +1267,7 @@ struct DesktopMenu {
     std::string connector;
     wl_surface* surface = nullptr;
     hidpi::SurfaceScale scale;
+    hidpi::PopupRender rendering;
     BlurSurface blur;
     zwlr_layer_surface_v1* layer = nullptr;
     bool configured = false;
@@ -1447,6 +1468,7 @@ struct ClockTimer {
 struct ClockPanel {
     wl_surface* surface = nullptr;
     hidpi::SurfaceScale scale;
+    hidpi::PopupRender rendering;
     BlurSurface blur;
     zwlr_layer_surface_v1* layer = nullptr;
     bool configured = false;
@@ -1925,6 +1947,7 @@ struct App {
     std::string batFake;
     std::chrono::steady_clock::time_point statusLast{};
     Config cfg;
+    bool renderingOptimized = false;
     Selector sel;
     Capture cap;
     Switcher sw;

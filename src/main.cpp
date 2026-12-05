@@ -368,6 +368,7 @@ int main(int argc, char** argv) {
     std::setlocale(LC_TIME, "");
     migrateConfig();
     loadConfig(app);
+    app.renderingOptimized = app.cfg.renderOptimizations;
     matsym::assetsDir() = assetsDir();
     matsym::enabled() = app.cfg.materialIcons != 0;
     applyShellFont(app.cfg.fontFamily, app.cfg.fontWeightText, app.cfg.fontWeightTitle);
@@ -989,7 +990,6 @@ int main(int argc, char** argv) {
             popupKeysSync(app);
             tickGame(app, now);
             tickFps(app, now);
-            if (app.launcher.sliding) { if (app.launcher.open()) drawLauncher(app); else app.launcher.sliding = false; }
             if (app.repeatKey && now >= app.repeatAt) {
                 DeskWidget* typer = nullptr;
                 for (DeskWidget* w : deskList(app)) if (w->open() && w->kbFocus && w->typing && w->typing(*w)) typer = w;
@@ -1105,6 +1105,8 @@ int main(int argc, char** argv) {
 
     if (app.recording) stopRecording(app);
     closeDock(app);
+    closeControlCenter(app);
+    closeLauncher(app);
     privacyStop(app.privacy);
     if (netFd >= 0) close(netFd);
     if (powerFd >= 0) close(powerFd);

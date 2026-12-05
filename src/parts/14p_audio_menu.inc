@@ -511,13 +511,14 @@ void amCommit(App& app, PopupFrame& f, double rev, double h) {
 void drawAudioMenu(App& app) {
     AudioMenu& A = app.amenu;
     if (!A.open() || !A.configured) return;
+    if (A.rendering.defer([&app] { drawAudioMenu(app); })) return;
     amStep(A, std::chrono::steady_clock::now());
     const double room = kTmRoom, h = amShownH(A), area = std::max<double>(A.regionH, h);
     if (sideBar(app)) A.cardTop = std::clamp(A.oy - h / 2.0, 0.0, area - h);
     else A.cardTop = app.cfg.barPosition == "bottom" ? area - h : 0.0;
     A.cardTop = std::round(A.cardTop);
     PopupFrame frame;
-    if (!popupCanvasBegin(frame, "end4pC-audio-menu", A.cardW, static_cast<int>(area), A.scale)) return;
+    if (!popupCanvasBegin(frame, "end4pC-audio-menu", A.cardW, static_cast<int>(area), A.scale, &app, &A.rendering)) return;
     const double rev = std::max(0.0, A.anim.reveal);
     if (rev > 0.001) {
         cairo_identity_matrix(frame.cr);
@@ -575,6 +576,7 @@ void closeAudioMenu(App& app) {
     if (A.layer) zwlr_layer_surface_v1_destroy(A.layer);
     releaseBlurSurface(A.blur);
     hidpi::detach(A.scale);
+    A.rendering.clear();
     wl_surface_destroy(A.surface);
     A.surface = nullptr;
     A.layer = nullptr;

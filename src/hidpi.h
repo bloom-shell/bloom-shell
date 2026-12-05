@@ -150,6 +150,114 @@ inline void present(wl_surface* surface, wl_buffer* b, const Frame& f, const Sur
     wl_surface_commit(surface);
 }
 
+// A mapped shared-memory frame can be painted again after wl_buffer.release.
+struct FrameSlot {
+    Frame frame;
+    wl_buffer* output = nullptr;
+    bool busy = false;
+
+    void clear() {
+        if (output) wl_buffer_destroy(output);
+        abandon(frame);
+        output = nullptr;
+        busy = false;
+    }
+};
+inline const wl_buffer_listener kSlotListener = {[](void* data, wl_buffer*) {
+    static_cast<FrameSlot*>(data)->busy = false;
+}};
+
+template<size_t Count>
+FrameSlot* acquire(FrameSlot (&slots)[Count], wl_shm* shm, int w, int h, double scale, const char* name) {
+    FrameSlot* spare = nullptr;
+    for (auto& slot : slots) {
+        if (slot.busy) continue;
+        if (slot.output && slot.frame.lw == w && slot.frame.lh == h && slot.frame.scale == scale) return &slot;
+        if (!spare) spare = &slot;
+    }
+    if (!spare) return nullptr;
+    spare->clear();
+    Frame& frame = spare->frame;
+    if (!begin(frame, w, h, scale, name)) return nullptr;
+    wl_shm_pool* pool = wl_shm_create_pool(shm, frame.fd, static_cast<int32_t>(frame.size));
+    if (pool) {
+        spare->output = wl_shm_pool_create_buffer(pool, 0, frame.pw, frame.ph, frame.stride, WL_SHM_FORMAT_ARGB8888);
+        wl_shm_pool_destroy(pool);
+    }
+    close(frame.fd);
+    frame.fd = -1;
+    if (!spare->output) { spare->clear(); return nullptr; }
+    wl_buffer_add_listener(spare->output, &kSlotListener, spare);
+    return spare;
+}
+
+// Keep one outstanding compositor frame request per popup. Multiple redraw
+// requests between callbacks collapse into a single paint of the latest state.
+struct PopupRender {
+    FrameSlot slots[3];
+    wl_callback* callback = nullptr;
+    std::function<void()> pending;
+
+    bool defer(std::function<void()> paint) {
+        if (!callback) return false;
+        pending = std::move(paint);
+        return true;
+    }
+
+    void requestFrame(wl_surface* surface) {
+        static const wl_callback_listener listener = {[](void* data, wl_callback* cb, uint32_t) {
+            auto& popup = *static_cast<PopupRender*>(data);
+            wl_callback_destroy(cb);
+            popup.callback = nullptr;
+            auto paint = std::move(popup.pending);
+            popup.pending = {};
+            if (paint) paint();
+        }};
+        callback = wl_surface_frame(surface);
+        if (callback) wl_callback_add_listener(callback, &listener, this);
+    }
+
+    void clear() {
+        pending = {};
+        if (callback) wl_callback_destroy(callback);
+        callback = nullptr;
+        for (auto& slot : slots) slot.clear();
+    }
+};
+
+struct PopupBuffer {
+    Frame temporary;
+    FrameSlot* slot = nullptr;
+
+    Frame& pixels() { return slot ? slot->frame : temporary; }
+    ~PopupBuffer() { abandon(temporary); }
+
+    bool begin(PopupRender* popup, bool reuse, wl_shm* shm, int w, int h, double scale, const char* name) {
+        if (popup && reuse) slot = acquire(popup->slots, shm, w, h, scale, name);
+        if (!slot) return hidpi::begin(temporary, w, h, scale, name);
+        cairo_surface_flush(slot->frame.surface);
+        std::memset(slot->frame.data, 0, slot->frame.size);
+        cairo_surface_mark_dirty(slot->frame.surface);
+        return true;
+    }
+
+    wl_buffer* finish(wl_shm* shm, const wl_buffer_listener* temporaryListener) {
+        if (slot) {
+            cairo_surface_flush(slot->frame.surface);
+            slot->busy = true;
+            return slot->output;
+        }
+        wl_buffer* output = buffer(temporary, shm);
+        if (output) wl_buffer_add_listener(output, temporaryListener, nullptr);
+        return output;
+    }
+
+    void present(PopupRender* popup, wl_surface* surface, wl_buffer* output, const SurfaceScale& scale) {
+        if (popup) popup->requestFrame(surface);
+        hidpi::present(surface, output, pixels(), scale);
+    }
+};
+
 // The device scale a cairo_t draws at, for caches that pre-render at buffer pixels. Only the surface's device scale counts, not
 // scaling in the matrix: an animation that scales (the dock, a popup reveal) would otherwise make a new cached copy every frame.
 inline double scaleOf(cairo_t* cr) {
