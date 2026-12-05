@@ -167,10 +167,24 @@ void onClick() {
         else if (g.hoverId != ShapeMenuBg) closeShapeMenu();
         return;
     }
-    if (g.hoverId != SearchField && g.hoverId != NameField && g.hoverId != SearchClear && g.focus != 0) { g.focus = 0; g.dirty = true; }
+    if (g.hoverId != SearchField && g.hoverId != NameField && g.hoverId != SearchClear && g.hoverId != DlUrl && g.hoverId != DlUrlClear && g.focus != 0) { g.focus = 0; g.dirty = true; }
     switch (g.hoverId) {
         case SearchField: g.focus = 1; g.search.cur = g.search.s.size(); g.dirty = true; break;
         case NameField: g.focus = 2; g.plName.cur = g.plName.s.size(); g.dirty = true; break;
+        case DlUrl: g.focus = 3; g.dlUrl.cur = g.dlUrl.s.size(); g.dirty = true; break;
+        case DlUrlClear: g.dlUrl = {}; g.dlNote.clear(); g.dirty = true; break;
+        case DlAdd: addDownload(); break;
+        case TabDownloads: setTab(4); g.dlPos = 0; checkDownloader(); g.dirty = true; break;
+        case DlFormat: g.saved.downloadFormat = g.hoverArg; saveSaved(g.saved); g.dirty = true; break;
+        case DlQuality: g.saved.downloadQuality = g.hoverArg; saveSaved(g.saved); g.dirty = true; break;
+        case DlFolder: chooseFolder(true); break;
+        case DlCancel: g_downloads.cancel(g.hoverArg); g.dirty = true; break;
+        case DlRetry: checkDownloader(); if (!g.dlMissing) g_downloads.retry(g.hoverArg); g.dirty = true; break;
+        case DlClear: g_downloads.clearFinished(); g.dirty = true; break;
+        case DlCopy: copyText(download::installCommand(packageManager())); break;
+        case DlPlay:
+            for (const Job& j : g_downloads.snapshot()) if (j.id == g.hoverArg && j.state == Job::Done) { const int at = indexInQueue(j.file); if (at >= 0) { g.context.clear(); playIndex(at); } }
+            break;
         case SearchClear: g.search = {}; g.viewDirty = true; g.dirty = true; break;
         case TabPlaylists: setTab(2); g.playlistsDirty = true; g.plNote.clear(); g.dirty = true; break;
         case SaveList: saveQueueAsPlaylist(); break;
@@ -204,7 +218,7 @@ void onClick() {
         case BtnPlay: togglePlay(); break;
         case QueueRow: g.context.clear(); playIndex(g.hoverArg); break;
         case ScrollThumb:
-            if (g.hoverArg >= 0 && g.hoverArg < 3) { g.scrollDrag = g.hoverArg + 1; g.scrollGrab = g.py - g.bars[g.hoverArg].top; g.dirty = true; }
+            if (g.hoverArg >= 0 && g.hoverArg < 4) { g.scrollDrag = g.hoverArg + 1; g.scrollGrab = g.py - g.bars[g.hoverArg].top; g.dirty = true; }
             break;
         case QueueFav: toggleFavoriteAt(g.hoverArg); break;
         case QueueRemove: removeFromQueue(g.hoverArg); break;
@@ -244,6 +258,7 @@ void onWheel(double v) {
     if (g.songMenu) { g.songMenuScroll += v * 3; g.songMenuScrolled = Clock::now(); g.dirty = true; return; }
     const bool onList = g.px > kEdge + kLeftW + kGap && g.py > kTop;
     if (onList && g.tab == 1) { elasticWheel(g.queueBand, g.queuePos, g.queueMax, v * 3); g.dirty = true; }
+    else if (onList && g.tab == 4) { elasticWheel(g.dlBand, g.dlPos, g.dlMax, v * 3); g.dirty = true; }
     else if (onList && g.tab == 2 && g.openList.empty()) { elasticWheel(g.plBand, g.plPos, g.plMax, v * 3); g.dirty = true; }
     else if (onList && (g.tab == 3 || g.tab == 2)) { elasticWheel(g.listBand, g.listPos, g.listMax, v * 3); g.dirty = true; }
     else if (g.hoverId == VolumeBar) { applyVolume(std::clamp(g.engine->volume() - v * 0.0015, 0.0, 1.0)); saveSaved(g.saved); }
@@ -261,17 +276,19 @@ size_t nextChar(const std::string& s, size_t i) {
 }
 // A key while a text field has the keyboard. True when it can repeat (letters, Backspace, the arrows).
 bool fieldKey(uint32_t key, xkb_keysym_t sym, bool ctrl) {
-    Field& f = g.focus == 1 ? g.search : g.plName;
+    Field& f = g.focus == 1 ? g.search : g.focus == 3 ? g.dlUrl : g.plName;
     f.cur = std::min(f.cur, f.s.size());
     g.caretReset = Clock::now();
     g.dirty = true;
     switch (sym) {
         case XKB_KEY_Escape:
             if (g.focus == 1 && !g.search.s.empty()) { g.search = {}; g.viewDirty = true; }
+            else if (g.focus == 3 && !g.dlUrl.s.empty()) { g.dlUrl = {}; g.dlNote.clear(); }
             else g.focus = 0;
             return false;
         case XKB_KEY_Return: case XKB_KEY_KP_Enter:
             if (g.focus == 2) saveQueueAsPlaylist();
+            else if (g.focus == 3) addDownload();
             else { if (g.viewDirty) rebuildView(); if (!g.view.empty()) { g.context.clear(); playIndex(g.view[static_cast<size_t>(std::min<int>(g.selPos, static_cast<int>(g.view.size()) - 1))]); } g.focus = 0; }
             return false;
         case XKB_KEY_Left: f.cur = prevChar(f.s, f.cur); return true;
@@ -298,10 +315,11 @@ bool fieldKey(uint32_t key, xkb_keysym_t sym, bool ctrl) {
             return true;
         default: break;
     }
+    if (ctrl && g.focus == 3 && (sym == XKB_KEY_v || sym == XKB_KEY_V)) { pasteLink(); return false; }
     if (ctrl) return false;
     char buf[16];
     const int n = xkb_state_key_get_utf8(g.xkbState, key + 8, buf, sizeof buf);
-    if (n <= 0 || static_cast<unsigned char>(buf[0]) < 0x20 || buf[0] == 0x7f || f.s.size() > 120) return false;
+    if (n <= 0 || static_cast<unsigned char>(buf[0]) < 0x20 || buf[0] == 0x7f || f.s.size() > (g.focus == 3 ? 2048u : 120u)) return false;
     f.s.insert(f.cur, buf, static_cast<size_t>(n));
     f.cur += static_cast<size_t>(n);
     g.viewDirty = true;
@@ -327,6 +345,12 @@ bool handleKey(uint32_t key) {
             g.search.cur = g.search.s.size();
             return fieldKey(key, sym, ctrl);
         }
+    }
+    if (g.tab == 4) {  // in the Downloader, typing or pasting starts the link (no need to click the field first)
+        if (ctrl && (sym == XKB_KEY_v || sym == XKB_KEY_V)) { g.focus = 3; g.dlUrl.cur = g.dlUrl.s.size(); pasteLink(); g.dirty = true; return false; }
+        char buf[16];
+        const int n = ctrl ? 0 : xkb_state_key_get_utf8(g.xkbState, key + 8, buf, sizeof buf);
+        if (n > 0 && static_cast<unsigned char>(buf[0]) > 0x20 && buf[0] != 0x7f) { g.focus = 3; g.dlUrl.cur = g.dlUrl.s.size(); return fieldKey(key, sym, ctrl); }
     }
     if (ctrl && (sym == XKB_KEY_f || sym == XKB_KEY_F)) { setTab(1); g.focus = 1; g.search.cur = g.search.s.size(); g.caretReset = Clock::now(); g.dirty = true; return false; }
     if (ctrl && (sym == XKB_KEY_q || sym == XKB_KEY_w)) { g.running = false; return false; }
@@ -484,7 +508,7 @@ void tick() {
         else if (g.py > g.queueArea.y + g.queueArea.h - kDragEdge) g.queuePos = std::min(g.queueMax, g.queuePos + kDragScroll);
         if (g.queuePos != was) g.dirty = true;
     }
-    if (g.queueBand.step() | g.plBand.step() | g.listBand.step()) g.dirty = true;
+    if (g.queueBand.step() | g.plBand.step() | g.listBand.step() | g.dlBand.step()) g.dirty = true;
     if (g.viewDirty) { rebuildView(); g.queuePos = 0; g.dirty = true; }
     if (g.focus != 0) {  // the caret blinks
         const bool on = std::chrono::duration_cast<std::chrono::milliseconds>(now - g.caretReset).count() / 530 % 2 == 0;
@@ -495,7 +519,7 @@ void tick() {
 
 int pollTimeoutBase() {
     int t = g.engine && g.engine->state() == player::State::Playing ? 33 : 250;
-    if (g.drag == Drag::Reorder || g.songMenuBusy || g.queueBand.busy() || g.plBand.busy() || g.listBand.busy() || (g.lyBusy && g.tab == 0) || g.tabBusy || g.morphing || g.shapeMenuBusy || g.slide.active) t = 16;
+    if (g.drag == Drag::Reorder || g.songMenuBusy || g.queueBand.busy() || g.plBand.busy() || g.listBand.busy() || g.dlBand.busy() || (g.lyBusy && g.tab == 0) || g.tabBusy || g.morphing || g.shapeMenuBusy || g.slide.active) t = 16;
     else if (g.focus != 0) t = std::min(t, 120);
     return t;
 }
@@ -550,6 +574,7 @@ int run(int argc, char** argv) {
     if (pipe2(wake, O_CLOEXEC | O_NONBLOCK) < 0) return 1;
     g_wakeFd = wake[1];
     g_scanner.start(wake[1]);
+    g_downloads.start(wake[1]);
 
     g.saved = loadSaved();
     g.favorites = existingSongs(readM3u(favoritesPath()));
@@ -589,12 +614,16 @@ int run(int argc, char** argv) {
             while (read(wake[0], junk, sizeof junk) > 0) {}
             g.dirty = true;
             if (!g.search.s.empty()) g.viewDirty = true;  // tags arrived: the search can find more
+            queueDownloaded();
             std::string chosen;
+            bool forDownloads = false;
             {
                 std::lock_guard<std::mutex> lock(g_chosenMutex);
                 chosen.swap(g_chosen);
+                forDownloads = g_chosenForDownloads;
             }
-            if (!chosen.empty()) openMusic({chosen}, true);
+            if (!chosen.empty() && forDownloads) { g.saved.downloadDir = chosen; saveSaved(g.saved); }
+            else if (!chosen.empty()) openMusic({chosen}, true);
         }
         if (haveMpris) g_mpris.process();
         tick();

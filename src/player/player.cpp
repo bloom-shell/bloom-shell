@@ -50,6 +50,7 @@ using Clock = std::chrono::steady_clock;
 #include "../gui/draw.h"
 #include "shapemenu.h"
 #include "library.h"
+#include "downloads.h"
 
 struct Field {
     std::string s;
@@ -61,7 +62,7 @@ constexpr int kDefaultW = 1000, kDefaultH = 640, kMinW = 820, kMinH = 520;
 constexpr double kDragEdge = 36, kDragScroll = 10;  // dragging a song: the strip at the edge of the list that scrolls it, and how much per turn of the loop
 constexpr double kPad = 24, kRadius = 36, kLeftW = 400, kEdge = 16, kGap = 12, kTop = 72;
 
-enum Id { None, BtnOpen, BtnClose, TabLyrics, TabQueue, TabPlaylists, BtnShuffle, BtnPrev, BtnPlay, BtnNext, BtnRepeat, Progress, VolumeBar, QueueRow, LyricRow, SearchField, SearchClear, NameField, SaveList, PlaylistRow, PlaylistDelete, TabFavorites, ScrollThumb, SongRow, SongFav, SongRemove, ListBack, PlayAll, MenuItem, MenuBg, QueueFav, QueueRemove, QueueGrip, UpNext, BtnLyricStyle, ShapeTile, ShapeMenuBg, LyStyleItem, LyStyleMenuBg };
+enum Id { None, BtnOpen, BtnClose, TabLyrics, TabQueue, TabPlaylists, BtnShuffle, BtnPrev, BtnPlay, BtnNext, BtnRepeat, Progress, VolumeBar, QueueRow, LyricRow, SearchField, SearchClear, NameField, SaveList, PlaylistRow, PlaylistDelete, TabFavorites, ScrollThumb, SongRow, SongFav, SongRemove, ListBack, PlayAll, MenuItem, MenuBg, QueueFav, QueueRemove, QueueGrip, UpNext, BtnLyricStyle, ShapeTile, ShapeMenuBg, LyStyleItem, LyStyleMenuBg, TabDownloads, DlUrl, DlUrlClear, DlAdd, DlFormat, DlQuality, DlFolder, DlCancel, DlRetry, DlPlay, DlClear, DlCopy };
 struct Hit { Rect r; int id, arg; };
 #include "../gui/pageslide.h"
 enum class Drag { None, Seek, Volume, Reorder };
@@ -127,7 +128,7 @@ struct App {
     std::string openList, openName;      // the playlist whose songs the Playlists tab shows (empty: the list of playlists)
     std::vector<std::string> openSongs;
     struct ScrollBar { Rect track; double top = 0, height = 0; };
-    ScrollBar bars[3];                   // the scroll mark of the queue, of the playlists and of the other song lists (where they were drawn)
+    ScrollBar bars[4];                   // the scroll mark of the queue, of the playlists, of the other song lists and of the downloads (where they were drawn)
     int scrollDrag = 0;                  // 1 + the one being dragged, 0 none
     double scrollGrab = 0;               // where on the mark the pointer took it
     Elastic listBand;                    // the scroll of the songs of the Favorites tab and of an open playlist
@@ -145,7 +146,7 @@ struct App {
     cairo_surface_t* coverShapedFor = nullptr;
     int coverShapedPx = 0;
     int tab = 1;  // 0 lyrics, 1 queue, 2 playlists (it opens on the queue)
-    int focus = 0;  // the text field that has the keyboard: 0 none, 1 search, 2 name of a playlist
+    int focus = 0;  // the text field that has the keyboard: 0 none, 1 search, 2 name of a playlist, 3 link to download
     Field search, plName;
     std::vector<int> view;  // the rows of the queue that pass the search, in order
     int nextIndex = -1;     // the song that comes next (chosen once per song, so "Up next" and Next agree even when shuffling)
@@ -155,6 +156,11 @@ struct App {
     bool playlistsDirty = true;
     double plPos = 0, plMax = 0;
     Elastic plBand;
+    Field dlUrl;                         // the link typed or pasted in the Downloader tab
+    Elastic dlBand;
+    double dlPos = 0, dlMax = 0;
+    std::string dlNote;                  // what is wrong with the link (shown above the list)
+    bool dlMissing = false;              // yt-dlp is not installed (checked when the tab opens and when a link is added)
     std::string plNote;
     bool caretOn = true;
     Clock::time_point caretReset = Clock::now();
@@ -498,6 +504,58 @@ void playAllOf(const std::vector<std::string>& paths) {
     if (!paths.empty()) playFromList(paths, paths.front());
 }
 
+// ---- the Downloader tab ------------------------------------------------------------------------------------------------------------------------
+std::string downloadDir() { return g.saved.downloadDir.empty() ? homeDir() + "/Music" : g.saved.downloadDir; }
+void checkDownloader() { g.dlMissing = findInPath("yt-dlp").empty(); }
+void addDownload() {
+    const std::string url = download::trimmed(g.dlUrl.s);
+    g.dlNote.clear();
+    g.dirty = true;
+    if (url.empty()) return;
+    checkDownloader();
+    if (!download::validUrl(url)) { g.dlNote = i18n::tr("That is not a link."); return; }
+    if (g.dlMissing) return;
+    g_downloads.add(url, downloadDir(), g.saved.downloadFormat, g.saved.downloadQuality);
+    g.dlUrl = {};
+}
+// The songs that finished downloading go to the end of the queue.
+void queueDownloaded() {
+    for (const std::string& file : g_downloads.takeFinished()) appendToQueue(file);
+    g.dirty = true;
+}
+// The text of the clipboard (wl-paste; it gives up after a second when nobody answers).
+std::string clipboardText() {
+    std::string out;
+    if (FILE* f = popen("timeout 1 wl-paste --no-newline 2>/dev/null", "r")) {
+        char buf[4096];
+        size_t n;
+        while (out.size() < 4096 && (n = fread(buf, 1, sizeof buf, f)) > 0) out.append(buf, n);
+        pclose(f);
+    }
+    return out;
+}
+void pasteLink() {
+    std::string t = clipboardText();
+    t = download::trimmed(t.substr(0, t.find('\n')));
+    t.erase(std::remove_if(t.begin(), t.end(), [](unsigned char c) { return c < 0x20 || c == 0x7f; }), t.end());
+    if (t.empty()) return;
+    g.dlUrl.cur = std::min(g.dlUrl.cur, g.dlUrl.s.size());
+    g.dlUrl.s.insert(g.dlUrl.cur, t);
+    g.dlUrl.cur += t.size();
+    g.dlNote.clear();
+}
+// Puts a short text on the clipboard (wl-copy; it stays there after it leaves).
+void copyText(const std::string& text) {
+    if (FILE* f = popen("wl-copy 2>/dev/null", "w")) {
+        fwrite(text.data(), 1, text.size(), f);
+        pclose(f);
+    }
+}
+std::string packageManager() {
+    for (const char* m : {"pacman", "dnf", "apt"}) if (!findInPath(m).empty()) return m;
+    return "";
+}
+
 // A playlist file, or the favorites, holds the song or not; the toggle adds it or takes it out. True when it holds it afterwards.
 bool listHolds(const std::string& file, const std::string& song) {
     return file == favoritesPath() ? queueedit::isFavorite(g.favorites, song) : queueedit::isFavorite(readM3u(file), song);
@@ -540,10 +598,11 @@ void openPlaylistSongs(const PlaylistInfo& pl) {
 }
 
 std::string g_chosen;      // the folder the dialog gave (set by its thread, taken by the window loop)
+bool g_chosenForDownloads = false;  // that folder is where the downloads go, not music to open
 std::mutex g_chosenMutex;
 int g_wakeFd = -1;         // written by that thread to wake the loop
-void chooseFolder() {
-    std::thread([] {
+void chooseFolder(bool forDownloads = false) {
+    std::thread([forDownloads] {
         std::string out;
         if (FILE* f = popen("zenity --file-selection --directory --title='Play3r' 2>/dev/null", "r")) {
             char buf[4096];
@@ -556,6 +615,7 @@ void chooseFolder() {
         {
             std::lock_guard<std::mutex> lock(g_chosenMutex);
             g_chosen = out;
+            g_chosenForDownloads = forDownloads;
         }
         const char c = 1;
         if (write(g_wakeFd, &c, 1) < 0) {}

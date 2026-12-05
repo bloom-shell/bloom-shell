@@ -39,7 +39,7 @@ def collect() -> list[str]:
     found: dict[str, None] = {}
     for f in sorted(SRC.glob("**/*")):
         if f.suffix not in (".cpp", ".inc", ".h"): continue
-        if f.name in ("mpris.cpp", "engine.cpp", "txn.h", "bootwrite.cpp"): continue  # D-Bus and PipeWire names and the words of the output of pacman, no texts for the user
+        if f.name in ("mpris.cpp", "engine.cpp", "txn.h", "bootwrite.cpp", "download.h"): continue  # D-Bus and PipeWire names and the words of the output of pacman, no texts for the user (download.h: the lines yt-dlp prints)
         for line in f.read_text(errors="ignore").splitlines():
             code = COMMENT.sub("", line) if '"//' not in line and '://' not in line else line
             for m in LIT.finditer(code):

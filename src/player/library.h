@@ -128,6 +128,8 @@ struct Saved {
     int current = -1;  // the row that was loaded when it was closed
     int lyricStyle = 0;  // the look of the lyrics (LyricStyle)
     std::string coverShape = "Cookie12Sided";  // the shape of the cover
+    std::string downloadDir;  // where the Downloader tab saves (empty: ~/Music)
+    int downloadFormat = 0, downloadQuality = 1;  // MP3, and 192 kbps
 };
 std::string savedPath() { return dataDir() + "/play3r.txt"; }
 Saved loadSaved() {
@@ -142,6 +144,9 @@ Saved loadSaved() {
         else if (k == "repeat") s.repeat = std::clamp(std::atoi(v.c_str()), 0, 2);
         else if (k == "current") s.current = std::atoi(v.c_str());
         else if (k == "cover") { if (validCoverShape(v)) s.coverShape = v; }
+        else if (k == "downloaddir") s.downloadDir = v;
+        else if (k == "downloadformat") s.downloadFormat = std::clamp(std::atoi(v.c_str()), 0, 2);
+        else if (k == "downloadquality") s.downloadQuality = std::clamp(std::atoi(v.c_str()), 0, 2);
         else if (k == "lyricstyle") s.lyricStyle = std::clamp(std::atoi(v.c_str()), 0, 6);
         else if (k == "lyrics") { const int n = std::atoi(v.c_str()); s.lyricStyle = n == 5 ? 0 : n > 5 ? n - 1 : std::clamp(n, 0, 4); }  // (the Gradient style, number 5, was removed: the next ones moved down)
     }
@@ -150,7 +155,7 @@ Saved loadSaved() {
 void saveSaved(const Saved& s) {
     std::error_code ec;
     std::filesystem::create_directories(dataDir(), ec);
-    std::ofstream(savedPath()) << "volume=" << s.volume << "\nshuffle=" << (s.shuffle ? 1 : 0) << "\nrepeat=" << s.repeat << "\ncurrent=" << s.current << "\nlyricstyle=" << s.lyricStyle << "\ncover=" << s.coverShape << "\n";
+    std::ofstream(savedPath()) << "volume=" << s.volume << "\nshuffle=" << (s.shuffle ? 1 : 0) << "\nrepeat=" << s.repeat << "\ncurrent=" << s.current << "\nlyricstyle=" << s.lyricStyle << "\ncover=" << s.coverShape << "\ndownloaddir=" << s.downloadDir << "\ndownloadformat=" << s.downloadFormat << "\ndownloadquality=" << s.downloadQuality << "\n";
 }
 
 // A file the picture of a track is in (for MPRIS, which wants an address): the embedded picture is saved in the cache, or the folder's own

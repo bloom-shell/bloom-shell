@@ -144,6 +144,7 @@ if 'play3r' in apps and pipewire.found() and avformat.found() and avcodec.found(
   test('player_engine', executable('player-engine-test', 'tests/player/test_engine.cpp', 'src/player/engine.cpp', dependencies: player_audio, install: false), timeout: 60)
   # The editing of the queue of Play3r (moving, removing, favorites): plain C++, no libraries.
   test('player_queue', executable('player-queue-test', 'tests/player/test_queue.cpp', install: false))
+  test('player_download', executable('player-download-test', 'tests/player/test_download.cpp', install: false))
 elif 'play3r' in apps
   message('Play3r (the music player) is not built: it needs libpipewire, ffmpeg (libavformat, libavcodec, libswresample) and taglib')
 endif

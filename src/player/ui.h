@@ -269,7 +269,7 @@ int currentLyric(double pos) {
 #include "lyrics.h"
 
 // ---- a text field (the search, the name of a playlist) -----------------------------------------------------------------------------------------
-void drawField(cairo_t* cr, const Rect& r, int id, const Field& f, int which, const std::string& placeholder, bool clearButton) {
+void drawField(cairo_t* cr, const Rect& r, int id, const Field& f, int which, const std::string& placeholder, bool clearButton, const char* ic = "magnifer", int clearId = SearchClear) {
     const bool focused = g.focus == which, hov = hot(r, id);
     const Color bg = color(focused ? "surface_container_highest" : "surface_container_high");
     src(cr, hov && !focused ? mix(color("on_surface"), bg, 0.06) : bg);
@@ -281,7 +281,7 @@ void drawField(cairo_t* cr, const Rect& r, int id, const Field& f, int which, co
         rrect(cr, r.x + 1, r.y + 1, r.w - 2, r.h - 2, r.h / 2 - 1);
         cairo_stroke(cr);
     }
-    icon(cr, "magnifer", r.x + 16, r.y + (r.h - 22) / 2, 22, color("on_surface_variant"));
+    icon(cr, ic, r.x + 16, r.y + (r.h - 22) / 2, 22, color("on_surface_variant"));
     const double tx = r.x + 46, tw = r.w - 46 - (clearButton && !f.s.empty() ? 46 : 18);
     if (f.s.empty()) text(cr, placeholder, tx, r.y + (r.h - 18) / 2, 15, false, color("on_surface_variant"), 0.7, tw);
     else text(cr, f.s, tx, r.y + (r.h - 18) / 2, 15, false, color("on_surface"), 1, tw);
@@ -293,7 +293,7 @@ void drawField(cairo_t* cr, const Rect& r, int id, const Field& f, int which, co
     }
     if (clearButton && !f.s.empty()) {
         const Rect x{r.x + r.w - 38, r.y + (r.h - 28) / 2, 28, 28};
-        const bool xh = hot(x, SearchClear);
+        const bool xh = hot(x, clearId);
         if (xh) { src(cr, color("on_surface"), 0.1); cairo_arc(cr, x.x + 14, x.y + 14, 14, 0, 2 * M_PI); cairo_fill(cr); }
         icon(cr, "close-circle", x.x + 4, x.y + 4, 20, color("on_surface_variant"));
     }
@@ -301,9 +301,9 @@ void drawField(cairo_t* cr, const Rect& r, int id, const Field& f, int which, co
 
 // ---- the scroll mark ---------------------------------------------------------------------------------------------------------------------------
 // Hidden at rest; it shows while the wheel moves or the pointer is on it (and while it is dragged), then fades. It can be taken and dragged.
-// which: 0 the queue, 1 the playlists, 2 the other song lists.
-double& scrollPos(int which) { return which == 0 ? g.queuePos : which == 1 ? g.plPos : g.listPos; }
-double scrollMax(int which) { return which == 0 ? g.queueMax : which == 1 ? g.plMax : g.listMax; }
+// which: 0 the queue, 1 the playlists, 2 the other song lists, 3 the downloads.
+double& scrollPos(int which) { return which == 0 ? g.queuePos : which == 1 ? g.plPos : which == 2 ? g.listPos : g.dlPos; }
+double scrollMax(int which) { return which == 0 ? g.queueMax : which == 1 ? g.plMax : which == 2 ? g.listMax : g.dlMax; }
 void drawScrollMark(cairo_t* cr, int which, const Rect& area, double content, const Elastic& band) {
     g.bars[which] = {};
     const double max = scrollMax(which);
@@ -322,7 +322,7 @@ void drawScrollMark(cairo_t* cr, int which, const Rect& area, double content, co
 // The pointer moved while a mark is held: the list goes to where the mark is.
 void dragScrollMark(double py) {
     const int which = g.scrollDrag - 1;
-    if (which < 0 || which > 2) return;
+    if (which < 0 || which > 3) return;
     const Rect& t = g.bars[which].track;
     const double travel = t.h - g.bars[which].height;
     if (travel <= 0) return;
@@ -564,6 +564,8 @@ void drawPlaylists(cairo_t* cr, const Rect& whole) {
     drawScrollMark(cr, 1, area, content, g.plBand);
 }
 
+#include "downloadui.h"
+
 // The look of the lyrics as a drop-down like the ones of Settings: a pill with the name and a segment with an arrow; the list opens under it.
 void drawLyricStyleDropdown(cairo_t* cr, const Rect& area) {
     const std::string name = lyricStyleName(g.saved.lyricStyle);
@@ -613,6 +615,7 @@ void drawTabContent(cairo_t* cr, const Rect& area, int tab) {
         if (!g.lyrics.empty()) drawLyricStyleDropdown(cr, area);
     } else if (tab == 1) drawQueue(cr, area);
     else if (tab == 3) drawSongs(cr, area, g.favorites, false);
+    else if (tab == 4) drawDownloads(cr, area);
     else drawPlaylists(cr, area);
 }
 
@@ -640,11 +643,11 @@ void setTab(int to) {
 // The four tabs sit in the header like the ones of the Tools window: one capsule, the open tab is a filled pill with its name that glides to the tab that is
 // clicked, the others are just their icon. It is centred in the window, between the name and the buttons.
 void drawTabs(cairo_t* cr, double W, double minX, double maxX, double y, double h) {
-    constexpr int kTabs = 4;
-    const std::string names[kTabs] = {i18n::tr("Lyrics"), i18n::tr("Queue"), i18n::tr("Playlists"), i18n::tr("Favorites")};
-    const char* icons[kTabs] = {"music-notes", "playlist", "checklist-minimalistic", "heart"};
-    const int ids[kTabs] = {TabLyrics, TabQueue, TabPlaylists, TabFavorites};
-    const int order[kTabs] = {1, 0, 3, 2};
+    constexpr int kTabs = 5;
+    const std::string names[kTabs] = {i18n::tr("Lyrics"), i18n::tr("Queue"), i18n::tr("Playlists"), i18n::tr("Favorites"), i18n::tr("Downloader")};
+    const char* icons[kTabs] = {"music-notes", "playlist", "checklist-minimalistic", "heart", "cloud-download"};
+    const int ids[kTabs] = {TabLyrics, TabQueue, TabPlaylists, TabFavorites, TabDownloads};
+    const int order[kTabs] = {1, 0, 3, 2, 4};
     constexpr double pad = 4, padX = 18, gap = 8, ic = 20, btnH = 36;
     double widths[kTabs], total = 2 * pad, full = 2 * pad;
     for (int k = 0; k < kTabs; k++) full += 2 * padX + ic + gap + textWidth(names[order[k]], 15, true);

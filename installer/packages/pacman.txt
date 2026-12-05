@@ -61,6 +61,9 @@ zenity
 imagemagick
 libnotify
 
+# --- the Downloader tab of Play3r (audio from a link)
+yt-dlp
+
 # --- audio, media
 pipewire
 # View3r (the PDF viewer): poppler reads and draws the pages

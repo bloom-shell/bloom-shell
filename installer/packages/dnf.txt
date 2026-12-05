@@ -63,6 +63,9 @@ zenity
 ImageMagick
 libnotify
 
+# --- the Downloader tab of Play3r (audio from a link)
+yt-dlp
+
 # --- audio, media
 pipewire-pulseaudio
 pipewire-alsa
