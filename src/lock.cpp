@@ -649,21 +649,33 @@ void startFingerprint() {
     std::thread([user]() { fingerprintLoop(user); }).detach();
 }
 
-// A small fingerprint: arcs one inside the other, open at the bottom, and a short line in the middle.
 void fingerprintGlyph(cairo_t* cr, double cx, double cy, double size, const Color& c, double alpha) {
     cairo_save(cr);
+    cairo_translate(cr, cx - size / 2, cy - size / 2);
+    cairo_scale(cr, size / 24, size / 24);
     cairo_set_source_rgba(cr, c.r, c.g, c.b, alpha);
-    cairo_set_line_width(cr, size / 12);
+    cairo_set_line_width(cr, 1.45);
     cairo_set_line_cap(cr, CAIRO_LINE_CAP_ROUND);
-    const double deg = M_PI / 180;
-    for (int i = 0; i < 4; i++) {
-        const double r = size * (0.46 - 0.12 * i), open = (50 - 8 * i) * deg;  // (the inner arcs are open wider at the bottom)
-        cairo_new_path(cr);
-        cairo_arc(cr, cx, cy, r, M_PI / 2 + open, M_PI / 2 - open + 2 * M_PI);
-        cairo_stroke(cr);
-    }
-    cairo_move_to(cr, cx, cy - size * 0.04);
-    cairo_line_to(cr, cx, cy + size * 0.2);
+
+    // The ridges curve around the center and trail downward at different lengths.
+    cairo_move_to(cr, 3.6, 8.4);
+    cairo_curve_to(cr, 5.2, 2.9, 11.8, 0.9, 16.4, 3.6);
+    cairo_curve_to(cr, 20.4, 5.9, 21.2, 9.1, 20.8, 13.4);
+    cairo_move_to(cr, 3.3, 11.7);
+    cairo_curve_to(cr, 3.3, 14.1, 3.1, 15.8, 2.6, 17.2);
+    cairo_move_to(cr, 5.7, 19.2);
+    cairo_curve_to(cr, 6.8, 16.4, 6.4, 14.4, 6.5, 11.6);
+    cairo_curve_to(cr, 6.5, 8.3, 8.5, 5.9, 11.9, 5.9);
+    cairo_curve_to(cr, 15.2, 5.9, 17.6, 8.5, 17.6, 11.6);
+    cairo_curve_to(cr, 17.7, 14.8, 17.4, 17.8, 16.4, 21.1);
+    cairo_move_to(cr, 20.5, 16.4);
+    cairo_curve_to(cr, 20.4, 17.5, 20.2, 18.4, 19.9, 19.3);
+    cairo_move_to(cr, 9.1, 21);
+    cairo_curve_to(cr, 10.1, 17.9, 9.9, 15.2, 9.9, 11.8);
+    cairo_curve_to(cr, 9.9, 8.7, 14.3, 8.5, 14.3, 11.8);
+    cairo_curve_to(cr, 14.4, 13.1, 14.3, 14.4, 14.2, 15.6);
+    cairo_move_to(cr, 13.8, 18.5);
+    cairo_curve_to(cr, 13.6, 19.8, 13.2, 21, 12.8, 22);
     cairo_stroke(cr);
     cairo_restore(cr);
 }
