@@ -771,6 +771,61 @@ std::string recMixedSource() {
     return "end4pC_rec.monitor";
 }
 
+// Run outside the shell's event loop and replace the original only after FFmpeg succeeds.
+bool recRemux(const std::string& file) {
+    struct stat original{};
+    if (stat(file.c_str(), &original) != 0) return false;
+    std::string temp = file + ".remux-XXXXXX";
+    const int fd = mkstemp(temp.data());
+    if (fd < 0) return false;
+    close(fd);
+    const pid_t ffmpeg = fork();
+    if (ffmpeg == 0) {
+        childSignalReset();
+        execlp("ffmpeg", "ffmpeg", "-nostdin", "-loglevel", "error", "-y",
+               "-i", file.c_str(), "-map", "0", "-c", "copy", "-f", "mp4", temp.c_str(), nullptr);
+        _exit(127);
+    }
+    int status = 0;
+    pid_t done = -1;
+    if (ffmpeg > 0) {
+        do { done = waitpid(ffmpeg, &status, 0); } while (done < 0 && errno == EINTR);
+    }
+    if (done > 0 && WIFEXITED(status) && WEXITSTATUS(status) == 0 &&
+        chmod(temp.c_str(), original.st_mode & 0777) == 0 && rename(temp.c_str(), file.c_str()) == 0)
+        return true;
+    unlink(temp.c_str());
+    return false;
+}
+
+void recEditorCompatible(char* const argv[], const std::string& file) {
+    // The shell sends SIGINT to this worker. Block it until we can relay it to wf-recorder.
+    sigset_t events;
+    sigemptyset(&events);
+    sigaddset(&events, SIGINT);
+    sigaddset(&events, SIGCHLD);
+    sigprocmask(SIG_BLOCK, &events, nullptr);
+    signal(SIGCHLD, SIG_DFL);
+    const pid_t recorder = fork();
+    if (recorder == 0) {
+        childSignalReset();
+        execvp(argv[0], argv);
+        _exit(127);
+    }
+    if (recorder < 0) return;
+
+    int status = 0;
+    pid_t done = 0;
+    while (done == 0) {
+        if (sigwaitinfo(&events, nullptr) == SIGINT) kill(recorder, SIGINT);
+        done = waitpid(recorder, &status, WNOHANG);
+        if (done < 0 && errno == EINTR) done = 0;
+    }
+    if (done == recorder && WIFEXITED(status) && WEXITSTATUS(status) == 0 && !recRemux(file))
+        runDetached({"notify-send", "-a", "end4pC", "Recording",
+                     "Could not make the recording editor-friendly. The original recording was kept."});
+}
+
 void islandLiveRecording(App& app, bool started);
 void startRecording(App& app, const std::string& geometry = "", const std::string& output = "") {
     std::string dir = app.cfg.recordDir.empty() ? homeDir() + "/Videos" : app.cfg.recordDir;
@@ -800,7 +855,6 @@ void startRecording(App& app, const std::string& geometry = "", const std::strin
     if (pipe2(p, O_CLOEXEC | O_NONBLOCK) < 0) return;
     const pid_t pid = fork();
     if (pid == 0) {
-        childSignalReset();
         setsid();
         fcntl(p[1], F_SETFD, 0);  // keep the write end across exec: it is the "recorder is alive" signal
         int nul = open("/dev/null", O_RDWR);
@@ -817,6 +871,11 @@ void startRecording(App& app, const std::string& geometry = "", const std::strin
         std::vector<char*> av;
         for (auto& a : args) av.push_back(const_cast<char*>(a.c_str()));
         av.push_back(nullptr);
+        if (app.cfg.recordEditorCompatible && app.cfg.recordFps > 0) {
+            recEditorCompatible(av.data(), file);
+            _exit(0);
+        }
+        childSignalReset();
         execvp("wf-recorder", av.data());
         _exit(127);
     }

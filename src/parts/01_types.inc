@@ -494,6 +494,7 @@ struct Config {
     int screenshotCopy = 1;
     int screenshotWindows = 0;
     int recordFps = 0;
+    int recordEditorCompatible = 0;
     int recordDesktop = 0;
     int recordAudio = 0;
     int cookieSides = 14, cookieTime = 1;

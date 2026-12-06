@@ -575,6 +575,7 @@ std::vector<Page> makePages() {
         {Toggle, "screenshotCopy", "Copy screenshots", "Also put each screenshot in the clipboard, ready to paste."},
         {Toggle, "screenshotWindows", "Select windows in snip", "Highlight windows under the pointer and browse regular and special workspaces with W."},
         {Choice, "recordFps", "Recording frame rate", "Frames per second. Automatic lets the recorder decide. It can also be changed before recording starts.", {{"0", "Auto"}, {"24", "24"}, {"30", "30"}, {"60", "60"}}},
+        {Toggle, "recordEditorCompatible", "Editor-friendly recordings", "Fix MP4 timing after recording so video editors such as Kdenlive can import the clip directly. Requires FFmpeg and a fixed recording frame rate. Audio and video are copied without re-encoding."},
         {Text, "recordDir", "Recordings folder", "Where screen recordings are saved. Empty: Videos."},
         {Toggle, "recordDesktop", "Record the computer's sound", "Include what the speakers play (music, a video, a call) in screen recordings. It can also be switched before recording starts."},
         {Toggle, "recordAudio", "Record the microphone", "Include your voice in screen recordings. With both on, the two are mixed."},
@@ -924,6 +925,7 @@ void loadConfig() {
     for (const char* n : {"picker", "record", "screenshot", "wallpaper"}) g.val.insert({std::string("quick:") + n, "1"});
     for (const char* n : {"mic", "darkmode", "perfprofile", "osk"}) g.val.insert({std::string("quick:") + n, "0"});
     g.val.insert({"recordFps", "0"});
+    g.val.insert({"recordEditorCompatible", "0"});
     g.val.insert({"recordDesktop", "0"});
     g.val.insert({"cookieSides", "14"});
     g.val.insert({"fakeRounding", "0"});
