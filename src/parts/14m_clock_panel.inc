@@ -1181,9 +1181,11 @@ void clkSampleBattery(App& app) {
     P.profile = readPerfProfile();
     P.lastBatPct = app.batPct;
     P.lastBatChg = app.batCharging;
+    P.lastBatPlugged = app.batPlugged;
     std::error_code ec;
     for (const auto& e : std::filesystem::directory_iterator("/sys/class/power_supply", ec)) {
-        if (clkReadFile(e.path() / "type") != "Battery" || clkReadFile(e.path() / "scope") == "Device") continue;
+        if (clkReadFile(e.path() / "type") != "Battery" || clkReadFile(e.path() / "scope") == "Device" ||
+            clkReadFile(e.path() / "present") == "0" || clkReadFile(e.path() / "capacity").empty()) continue;
         const auto num = [&](const char* f) { const std::string v = clkReadFile(e.path() / f); return v.empty() ? -1.0 : std::atof(v.c_str()); };
         double now = num("energy_now"), full = num("energy_full"), design = num("energy_full_design"), rate = num("power_now");
         const double volt = num("voltage_now");
@@ -1193,7 +1195,10 @@ void clkSampleBattery(App& app) {
         }
         if (rate >= 0) P.batWatts = rate / 1e6;
         if (full > 0 && design > 0) P.batHealth = std::clamp(full / design, 0.0, 1.0);
-        if (rate > 0 && now >= 0) P.batHours = (app.batCharging ? std::max(0.0, full - now) : now) / rate;
+        if (rate > 0 && now >= 0) {
+            if (app.batCharging && app.batPct < 100 && full > now) P.batHours = (full - now) / rate;
+            else if (!app.batPlugged) P.batHours = now / rate;
+        }
         P.batCycles = static_cast<int>(num("cycle_count"));
         break;
     }
@@ -1212,7 +1217,7 @@ void clkBatHero(ClkCtx& X, double x, double y) {
     const ClockPanel& P = X.P;
     const double w = kClkW - 2 * kClkPad, h = kClkHeroH;
     const int pct = app.batPct;
-    const bool low = !app.batCharging && pct <= app.cfg.batteryLow, full = app.batCharging && pct >= 100;
+    const bool low = !app.batPlugged && pct <= app.cfg.batteryLow, full = app.batPlugged && pct >= 100;
     cairo_save(cr);
     roundedRect(cr, x, y, w, h, 24);
     setSource(cr, app.color("primary_container"));
@@ -1222,13 +1227,13 @@ void clkBatHero(ClkCtx& X, double x, double y) {
     setSource(cr, app.color("primary"), 0.2);
     cairo_fill(cr);
     const Color ink = app.color("on_primary_container");
-    const char* icon = app.batCharging ? "battery-charge" : pct >= 70 ? "battery-full" : pct >= 35 ? "battery-half" : "battery-low";
+    const char* icon = app.batCharging && !full ? "battery-charge" : pct >= 70 ? "battery-full" : pct >= 35 ? "battery-half" : "battery-low";
     drawIcon(cr, icon, x + w - 78 - 32, y + 84 - 32, 64, ink, false);
     cairo_restore(cr);
     X.text("Battery", 14, true, x + 20, y + 26, ink, 0.92);
     const int tw = X.literal(std::to_string(pct), 76, false, x + 16, y + 80, ink, 1.0, 0, 0, true);
     X.literal("%", 30, false, x + 22 + tw, y + 98, ink, 0.85, 0, 0, true);
-    const char* state = full ? "Full" : app.batCharging ? "Charging" : low ? "Low" : "Discharging";
+    const char* state = full ? "Full" : app.batCharging ? "Charging" : app.batPlugged ? "Plugged in" : low ? "Low" : "Discharging";
     const std::string chip = i18n::tr(state);
     const int cw = X.textRaw(chip, 13, true);
     roundedRect(cr, x + 20, y + 126, cw + 24, 28, 14);
@@ -2044,7 +2049,7 @@ void tickClockPanel(App& app, std::chrono::steady_clock::time_point now) {
         if (P.kind == 3) clkSampleResources(app);
         redraw = true;
     }
-    if (P.kind == 4 && (app.batPct != P.lastBatPct || app.batCharging != P.lastBatChg || clkLocalTm().tm_min != P.lastMin)) { clkSampleBattery(app); redraw = true; }
+    if (P.kind == 4 && (app.batPct != P.lastBatPct || app.batCharging != P.lastBatChg || app.batPlugged != P.lastBatPlugged || clkLocalTm().tm_min != P.lastMin)) { clkSampleBattery(app); redraw = true; }
     if (P.kind == 1) {
         WeatherData wx;
         uint64_t version = 0;

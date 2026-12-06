@@ -1501,7 +1501,7 @@ struct ClockPanel {
     int procs = 0;
     double batWatts = -1, batHours = -1, batHealth = -1;
     int batCycles = -1, lastBatPct = -1;
-    bool lastBatChg = false;
+    bool lastBatChg = false, lastBatPlugged = false;
     std::string profile;
     unsigned long long netRx = 0, netTx = 0;
     std::chrono::steady_clock::time_point netAt{};
@@ -1942,7 +1942,7 @@ struct App {
     std::chrono::steady_clock::time_point resLast{};
     bool batPresent = false;
     int batPct = 0;
-    bool batCharging = false;
+    bool batCharging = false, batPlugged = false;
     bool videoPaused = false;   // mpvpaper has been stopped (SIGSTOP) by videoPauseSync
     bool videoCovered = false;  // every screen has a fullscreen window (asked on the compositor events)
     std::string batFake;

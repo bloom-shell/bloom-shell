@@ -95,7 +95,7 @@ bool updateResources(App& app) {
 void islandLiveBattery(App& app, int pct, int what);
 
 bool updateBattery(App& app) {
-    bool present = false, charging = false;
+    bool present = false, charging = false, plugged = false;
     int pct = 0;
     if (!app.batFake.empty()) {
         char st[32] = "";
@@ -104,18 +104,24 @@ bool updateBattery(App& app) {
         std::error_code ec;
         for (const auto& e : std::filesystem::directory_iterator("/sys/class/power_supply", ec)) {
             auto rd = [&](const char* f) { std::ifstream in(e.path() / f); std::string v; std::getline(in, v); return v; };
-            if (rd("type") != "Battery" || rd("scope") == "Device") continue;
+            const std::string type = rd("type");
+            if (type != "Battery") {
+                if (!plugged && (type == "Mains" || rd("scope") == "System"))
+                    plugged = rd("online") == "1";
+                continue;
+            }
+            if (present || rd("scope") == "Device" || rd("present") == "0") continue;
             const std::string cap = rd("capacity"), st = rd("status");
             if (cap.empty() || cap.find_first_not_of("0123456789") != std::string::npos) continue;
             present = true;
             pct = std::clamp(std::atoi(cap.c_str()), 0, 100);
             charging = st == "Charging" || st == "Full";
-            break;
         }
     }
+    plugged = plugged || charging;
     {
         static int level = 0;
-        if (!present || charging || pct > app.cfg.batteryLow) level = 0;
+        if (!present || plugged || pct > app.cfg.batteryLow) level = 0;
         else if (app.cfg.batteryNotify) {
             const int want = pct <= app.cfg.batteryCritical ? 2 : 1;
             if (want > level) {
@@ -126,12 +132,12 @@ bool updateBattery(App& app) {
             }
         }
     }
-    const bool changed = present != app.batPresent || pct != app.batPct || charging != app.batCharging;
+    const bool changed = present != app.batPresent || pct != app.batPct || charging != app.batCharging || plugged != app.batPlugged;
     if (present && app.batPresent && islandActive(app)) {
         if (charging && !app.batCharging) islandLiveBattery(app, pct, 1);
         else if (charging && pct >= 100 && app.batPct < 100) islandLiveBattery(app, pct, 4);
     }
-    app.batPresent = present; app.batPct = pct; app.batCharging = charging;
+    app.batPresent = present; app.batPct = pct; app.batCharging = charging; app.batPlugged = plugged;
     return changed;
 }
 
