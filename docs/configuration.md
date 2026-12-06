@@ -24,6 +24,10 @@ end4pC config
 
 Wallpapers are read from `~/Pictures/Wallpapers` by default (Settings > Desktop). The Hyprland page of Settings writes to `~/.config/hypr/hyprland/shellOverrides/`, and the monitor and idle options to `~/.config/hypr/monitors.lua` and `hypridle.conf`.
 
+### Wallpaper collages
+
+In Settings → Desktop, enable **Per-monitor wallpapers**, then go to **Multiple wallpapers** and choose which monitor to edit. A monitor follows **Shared layout** until you edit its settings. **Use shared layout** clears that monitor’s override. Turning off per-monitor wallpapers applies the shared layout and keeps the individual layouts for later.
+
 ### Score (Tools)
 
 A page of football matches (21 leagues from ESPN's public scoreboard) with the chances of a statistical model of my own, a detail view for each match, the algorithm's picks with a track record of how they did, and a slip with a suggested parlay. The numbers are estimates, **not advice, and the page is for entertainment only**. It is off until you turn it on in the gear of the Tools window.

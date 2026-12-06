@@ -629,12 +629,14 @@ std::vector<Page> makePages() {
         {Swatch, "centeredWallpaperShape", "Shape", "The shape that holds the picture.", cwpShapeOpts()},
         {Swatch, "centeredWallpaperColor", "Background color", "The color around the shape.", {{"primary", "Primary"}, {"secondary", "Secondary"}, {"tertiary", "Tertiary"}, {"primary_container", "Primary container"}, {"secondary_container", "Secondary container"}, {"tertiary_container", "Tertiary container"}, {"outline", "Outline"}, {"outline_variant", "Outline variant"}}},
         {Slider, "centeredWallpaperSize", "Size", "How big the shape is.", {}, 400, 800, 20, "px"},
+        {Choice, "collageMonitor", "Edit collage for", "Choose a monitor to give it its own collage, or edit the shared layout.", {}},
         {Toggle, "collage", "Multiple wallpapers", "Several pictures as rounded tiles, laid out as you choose, instead of one wallpaper."},
         {CollageLayout, "collageLayout", "", "Pick a layout. The pictures you chose stay, in order."},
         {Slider, "collageGap", "Gap", "Space between two tiles.", {}, 0, 80, 2, "px"},
         {Slider, "collageMargin", "Margin", "Space around the whole area.", {}, 0, 120, 2, "px"},
         {Slider, "collageRadius", "Corner radius", "How round each tile is.", {}, 0, 80, 2, "px"},
         {Slider, "collageBlur", "Backdrop blur", "How much the picture behind the tiles is blurred. 0 keeps it sharp.", {}, 0, 100, 5, "%"},
+        {Action, "collageInherit", "Use shared layout", "Remove this monitor’s collage override.", {}, 0, 100, 1, "Use shared"},
         {Action, "collageReset", "Reset layout", "Back to one tile with the normal wallpaper.", {}, 0, 100, 1, "Reset"},
         {WCards, "wcards", "Widgets", "The widgets of the desktop. Click one to show or hide it; right click the wallpaper for the same.", {{"todo", "To-Do"}, {"weather", "Weather"}, {"player", "Player"}, {"resources", "Resources"}, {"calendar", "Calendar"}, {"clock", "Clock"}, {"usercard", "User card"}, {"image", "Image"}, {"visualizer", "Visualizer"}, {"text", "Text"}}},
         {Choice, "widgetScreen", "Widgets on screen", "The screen where the desktop widgets (clock, calendar, weather...) live.", {}},
@@ -687,7 +689,7 @@ std::vector<Page> makePages() {
         else if (pg.name == "Bar") sections(pg, {{"barPosition", "Position & Style"}, {"layoutFor", "Widgets"}, {"workspaceStyle", "Workspaces"}, {"networkAlways", "Network"}, {"mediaHorizontalStyle", "Player"}, {"notificationPanelPosition", "Notifications"}, {"privacyAlways", "Privacy"}, {"quick:picker", "Quick actions"}, {"trayPinDefault", "Tray"}, {"batteryPercent", "Battery"}, {"resCpu", "Resources"}, {"aiClaude", "AI usage"}});
         else if (pg.name == "Hyprland") sections(pg, {{"mon:map", "Displays"}, {"hypr:general:layout", "Layout"}, {"hypr:input:kb_layout", "Keyboard"}, {"hypr:input:sensitivity", "Mouse"}, {"hypr:input:touchpad:natural_scroll", "Touchpad"}, {"idle:lock", "Idle"}, {"hypr:decoration:rounding", "Look"}, {"borderColor", "Borders"}, {"hypr:animations:enabled", "Animations"}, {"hypr:general:resize_on_border", "Windows"}, {"hypr:misc:focus_on_activate", "Misc"}, {"rule:add", "Rules"}});
         else if (pg.name == "Niri") sections(pg, {{"niri:gaps", "Layout"}, {"niri:radius", "Windows"}, {"niri:follow", "Behavior"}, {"niri:repeatDelay", "Input"}, {"niriReset", "Reset"}});
-        else if (pg.name == "Desktop") sections(pg, {{"wallpaperTransition", "Wallpaper"}, {"centeredWallpaper", "Centered wallpaper"}, {"collage", "Multiple wallpapers"}, {"wcards", "Widgets"}, {"cookieSides", "Cookie clock"}, {"visualizerFps", "Visualizer"}, {"customTextFont", "Text"}});
+        else if (pg.name == "Desktop") sections(pg, {{"wallpaperTransition", "Wallpaper"}, {"centeredWallpaper", "Centered wallpaper"}, {"collageMonitor", "Multiple wallpapers"}, {"wcards", "Widgets"}, {"cookieSides", "Cookie clock"}, {"visualizerFps", "Visualizer"}, {"customTextFont", "Text"}});
         else if (pg.name == "System") sections(pg, {{"sys:cursor", "Cursor"}, {"sys:icons", "Icons"}, {"sys:font", "Fonts"}, {"sys:app:browser", "Default Apps"}, {"screenshotDir", "Capture"}, {"doNotDisturb", "Notifications"}, {"periphSummary", "Devices"}});
         else if (pg.name == "Interface") sections(pg, {{"animEnabled", "Animations"}, {"wallpaperGpuTransitions", "Rendering"}, {"hotCorners", "Hot Corners"}, {"controlCenterShortcutPosition", "Control center"}, {"lockOnStart", "Lock screen"}, {"dock", "Dock"}, {"osdPosition", "OSD"}, {"overviewLive", "Overview"}, {"switcherStyle", "Window switcher"}, {"magnifier", "Accessibility"}});
         else if (pg.name == "Services") sections(pg, {{"weatherUnit", "Weather"}, {"updatesEnable", "Updates"}, {"lyricsProvider", "Lyrics"}, {"webappAdd", "Webapps"}, {"searchEngine", "Search"}, {"scoreOdds", "Score"}});
@@ -864,6 +866,23 @@ bool loadWidgetStates() {
     return changed;
 }
 
+bool loadMonitorCollageSettings() {
+    g.val["collageOverride"] = "0";
+    g.val["collageWallpaper"].clear();
+    const auto& monitor = g.val["collageMonitor"];
+    if (monitor.empty() || g.val["perMonitorWallpapers"] != "1") return false;
+    const std::string reply = ipc("collage monitor " + monitor);
+    std::string on;
+    if (!jsonValue(reply, "collage", on)) return false;
+    g.val["collage"] = on;
+    for (const char* key : {"collageGap", "collageMargin", "collageRadius", "collageBlur", "collagePrimary"})
+        jsonValue(reply, key, g.val[key]);
+    g.val["collageTree"] = jsonString(reply, "collageTree", kCollageDefaultTree);
+    g.val["collageWallpaper"] = jsonString(reply, "wallpaper", "");
+    jsonValue(reply, "override", g.val["collageOverride"]);
+    return true;
+}
+
 void loadConfig() {
     const std::string t = readFile(configPath());
     g.val["hotCornerActions"].clear();
@@ -952,13 +971,13 @@ void loadConfig() {
     g.val.insert({"centeredWallpaperShape", "Cookie7Sided"});
     g.val.insert({"centeredWallpaperSize", "400"});
     g.val.insert({"centeredWallpaperColor", "primary_container"});
-    g.val.insert({"collage", "0"});
-    g.val.insert({"collageGap", "30"});
-    g.val.insert({"collageMargin", "30"});
-    g.val.insert({"collageRadius", "30"});
-    g.val.insert({"collageBlur", "50"});
-    g.val.insert({"collagePrimary", "1"});
-    g.val.insert({"collageTree", kCollageDefaultTree});
+    g.val["collage"] = "0";
+    g.val["collageGap"] = "30";
+    g.val["collageMargin"] = "30";
+    g.val["collageRadius"] = "30";
+    g.val["collageBlur"] = "50";
+    g.val["collagePrimary"] = "1";
+    g.val["collageTree"] = kCollageDefaultTree;
     g.val.insert({"cookieTime", "1"});
     g.val.insert({"cookieDial", "full"});
     g.val.insert({"cookieHour", "fill"});
@@ -990,7 +1009,10 @@ void loadConfig() {
     auto& specialPlacement = g.val["specialWorkspacePlacement"];
     if (specialPlacement != "before") specialPlacement = "after";
     if (g.val["mediaPopupPosition"] == "island") g.val["mediaPopupPosition"] = "center";
+    jsonValue(t, "collagePrimary", g.val["collagePrimary"]);
     g.val["collageTree"] = jsonString(t, "collageTree", kCollageDefaultTree);
+    if (g.val["perMonitorWallpapers"] != "1") g.val["collageMonitor"].clear();
+    if (!loadMonitorCollageSettings()) g.val["collageMonitor"].clear();
     {
         std::string pos = "top", list;
         jsonValue(t, "barPosition", pos);
@@ -1238,6 +1260,15 @@ void loadScreens() {
                                                               : "hyprctl monitors -j 2>/dev/null | jq -r '.[].name' 2>/dev/null";
     for (const std::string& l : linesOf(captureCmd(screenList)))
         if (!l.empty()) g_screens.push_back(l);
+    if (Row* r = hyprRow("collageMonitor")) {
+        r->opts = {{"", "Shared layout"}};
+        for (const auto& name : g_screens) r->opts.push_back({name, name});
+        const auto& monitor = g.val["collageMonitor"];
+        if (!monitor.empty() && std::find(g_screens.begin(), g_screens.end(), monitor) == g_screens.end()) {
+            g.val["collageMonitor"].clear();
+            loadConfig();
+        }
+    }
     const size_t n = g_screens.size();
     if (Row* r = hyprRow("barScreens")) {
         r->opts.clear();
@@ -1658,6 +1689,20 @@ void sendSet(const std::string& key, const std::string& value) {
     if (key.compare(0, 5, "idle:") == 0) { idleSend(key, value); g.dirty = true; return; }
     if (key.compare(0, 4, "mon:") == 0) { monitorSend(key, value); g.dirty = true; return; }
     if (key.compare(0, 5, "rule:") == 0) { ruleSend(key, value); g.dirty = true; return; }
+    if (key == "collageMonitor") {
+        g.val[key] = value;
+        loadConfig();
+        g.dirty = true;
+        return;
+    }
+    if (key.starts_with("collage") && !g.val["collageMonitor"].empty()) {
+        if (ipc("collage monitor " + g.val["collageMonitor"] + " " + key + " " + value) == "ok") {
+            g.val[key] = value;
+            g.val["collageOverride"] = "1";
+        }
+        g.dirty = true;
+        return;
+    }
     if (key == "layoutFor") { g.val[key] = value; loadConfig(); g.dirty = true; return; }
     if (isHyprKey(key)) { hyprSend(key, value); g.dirty = true; return; }
     if (isNiriKey(key)) { niriSend(key, value); g.dirty = true; return; }
@@ -2892,6 +2937,8 @@ bool rowAvailable(const Row& r) {
     if (r.key == "sys:power") return g_sysHasPower;
     if (r.key == "sys:timezone" || r.key == "sys:ntp") return g_sysHasTime;
     if (r.key == "centeredWallpaperShape" || r.key == "centeredWallpaperColor" || r.key == "centeredWallpaperSize") return g.val["centeredWallpaper"] == "1";
+    if (r.key == "collageMonitor") return g.val["perMonitorWallpapers"] == "1" && !g_screens.empty();
+    if (r.key == "collageInherit") return g.val["collageOverride"] == "1";
     if (r.key.compare(0, 7, "collage") == 0 && r.key != "collage") return g.val["collage"] == "1";
     if (r.key == "frameColor" || r.key == "barFollowsFrame") return g.val["frame"] != "0";
     if (r.key == "fakeRoundingSize") return g.val["fakeRounding"] != "0";
@@ -5496,6 +5543,9 @@ void click() {
         if (r.key == "fontWeightReset") { sendSet("fontWeightText", "450"); sendSet("fontWeightTitle", "550"); }
         else if (r.key == "langTemplate") openTranslation();
         else if (r.key == "collageReset") resetCollage();
+        else if (r.key == "collageInherit") {
+            if (ipc("collage monitor " + g.val["collageMonitor"] + " inherit") == "ok") loadConfig();
+        }
         else if (r.key == "hyprReset" && g_armed != r.key) { g_armed = r.key; g.dirty = true; }
         else if (r.key == "hyprReset") {
             g_armed.clear();

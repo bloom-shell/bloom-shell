@@ -137,8 +137,9 @@ void cancelWallpaperAnim(Bar& bar) {
 }
 
 void collectWallpaperJobs(App& app) {
-    if (g_collageDecoded.exchange(false) && app.cfg.collage)
-        for (auto& b : app.bars) if (!b->animTo && !b->wpJob) drawWallpaper(*b, app);
+    if (g_collageDecoded.exchange(false))
+        for (auto& b : app.bars)
+            if (!b->animTo && !b->wpJob && collageForOutput(app, b->connector).on) drawWallpaper(*b, app);
     for (auto& b : app.bars) {
         Bar& bar = *b;
         if (!bar.wpJob || bar.wpJob->pending.load() != 0) continue;
@@ -241,7 +242,10 @@ void transitionWallpaper(App& app, const std::string& oldPath, CollageSpec oldCo
     for (auto& bar : app.bars) {
         const auto& from = app.cfg.perMonitorWallpapers
             ? monitor_wallpapers::resolve(app.monitorWallpapers, bar->connector, oldPath) : oldPath;
-        transitionWallpaperOnBar(app, *bar, from, wallpaperForOutput(app, bar->connector), oldCollage, nowCollage, kind);
+        const auto& before = collageForOutput(app, bar->connector, oldCollage, app.cfg.perMonitorWallpapers);
+        const auto& after = collageForOutput(app, bar->connector, nowCollage, app.cfg.perMonitorWallpapers);
+        if (from != wallpaperForOutput(app, bar->connector) || before != after)
+            transitionWallpaperOnBar(app, *bar, from, wallpaperForOutput(app, bar->connector), before, after, kind);
     }
 }
 
@@ -260,7 +264,7 @@ bool setMonitorWallpaper(App& app, const std::string& connector, const std::stri
     app.monitorWallpapers = std::move(next);
     const auto& current = wallpaperForOutput(app, connector);
     if (previous != current) {
-        const CollageSpec collage = collageNow(app);
+        const CollageSpec collage = collageForOutput(app, connector);
         for (auto& bar : app.bars)
             if (bar->connector == connector)
                 transitionWallpaperOnBar(app, *bar, previous, current, collage, collage, wallpaperTransitionKind(app));
@@ -853,10 +857,12 @@ void applyConfig(App& app) {
         const CollageSpec collage = collageNow(app);
         for (auto& bar : app.bars) {
             const auto& assigned = monitor_wallpapers::resolve(app.monitorWallpapers, bar->connector, app.wallpaper);
-            if (assigned == app.wallpaper) continue;
             const auto& from = perMonitorWallpapers ? app.wallpaper : assigned;
-            transitionWallpaperOnBar(app, *bar, from, wallpaperForOutput(app, bar->connector),
-                                     collage, collage, wallpaperTransitionKind(app));
+            const auto& before = collageForOutput(app, bar->connector, collage, !perMonitorWallpapers);
+            const auto& after = collageForOutput(app, bar->connector, collage, perMonitorWallpapers);
+            if (from != wallpaperForOutput(app, bar->connector) || before != after)
+                transitionWallpaperOnBar(app, *bar, from, wallpaperForOutput(app, bar->connector),
+                                         before, after, wallpaperTransitionKind(app));
         }
         if (app.sel.open()) drawSelector(app);
     }
@@ -946,7 +952,7 @@ void applyConfig(App& app) {
         const std::string roundKey = std::to_string(app.cfg.fakeRounding) + ":" + std::to_string(app.cfg.fakeRoundingSize) + ":" + std::to_string(app.cfg.frame);
         if (bar->roundApplied != roundKey || bar->frameApplied != app.cfg.frame || bar->positionApplied != app.cfg.barPosition || bar->styleApplied != app.cfg.barStyle + (app.cfg.barShadow && app.cfg.barBackground ? "+shadow" : "") || bar->screensApplied != app.cfg.barScreens) {
             applyFrame(*bar);
-            if (app.cfg.collage) drawWallpaper(*bar, app);
+            if (collageForOutput(app, bar->connector).on) drawWallpaper(*bar, app);
             bar->frameApplied = app.cfg.frame;
             bar->positionApplied = app.cfg.barPosition;
             bar->styleApplied = app.cfg.barStyle + (app.cfg.barShadow && app.cfg.barBackground ? "+shadow" : "");

@@ -1692,8 +1692,8 @@ void cwpPaint(cairo_t* cr, int w, int h, const std::string& path, const CwpParam
     cairo_restore(cr);
 }
 
-void collagePaintNow(cairo_t* cr, Bar& bar, App& app);
-bool collageReady(const Bar& bar, const App& app);
+void collagePaintNow(cairo_t* cr, Bar& bar, App& app, const CollageSpec& spec);
+bool collageReady(const Bar& bar, const App& app, const CollageSpec& spec);
 
 void backdropSetPicture(Bar& bar, cairo_surface_t* full);
 
@@ -1703,7 +1703,8 @@ const std::string& wallpaperForOutput(const App& app, const std::string& connect
 
 void drawWallpaper(Bar& bar, App& app) {
     if (!bar.wpSurface || bar.wpW == 0 || bar.wpH == 0) return;
-    if (app.cfg.collage && !collageReady(bar, app)) return;
+    const CollageSpec collage = collageForOutput(app, bar.connector);
+    if (collage.on && !collageReady(bar, app, collage)) return;
 #ifdef END4PC_HAVE_WALLPAPER_EGL
     bar.wpTransition.reset();
 #endif
@@ -1718,7 +1719,7 @@ void drawWallpaper(Bar& bar, App& app) {
     CwpParams cwp = cwpParams(app);
     cwp.full = bar.cwpFull;
     if (!app.cwpA.active) app.cwpDrawn = app.cfg.centeredWallpaper;
-    if (app.cfg.collage) collagePaintNow(cr, bar, app);
+    if (collage.on) collagePaintNow(cr, bar, app, collage);
     else if (cwp.on) cwpPaint(cr, w, h, wallpaperForOutput(app, bar.connector), cwp);
     else paintWallpaperCover(cr, wallpaperForOutput(app, bar.connector), w, h);
     cairo_destroy(cr);

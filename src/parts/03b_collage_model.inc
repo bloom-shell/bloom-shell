@@ -373,16 +373,31 @@ std::vector<CollageTile> collageTiles(const CollageSpec& spec, int w, int h) {
     return out;
 }
 
-CollageSpec collageNow(const App& app) {
+CollageSpec collageConfig(const Config& cfg) {
     CollageSpec spec;
-    spec.on = app.cfg.collage != 0;
-    spec.gap = app.cfg.collageGap;
-    spec.margin = app.cfg.collageMargin;
-    spec.radius = app.cfg.collageRadius;
-    spec.blur = app.cfg.collageBlur;
-    spec.primary = app.cfg.collagePrimary;
-    spec.tree = app.cfg.collageTree;
+    spec.on = cfg.collage != 0;
+    spec.gap = cfg.collageGap;
+    spec.margin = cfg.collageMargin;
+    spec.radius = cfg.collageRadius;
+    spec.blur = cfg.collageBlur;
+    spec.primary = cfg.collagePrimary;
+    spec.tree = cfg.collageTree;
     return spec;
+}
+
+CollageSpec collageNow(const App& app) { return collageConfig(app.cfg); }
+
+const CollageSpec& collageForOutput(const App& app, const std::string& connector, const CollageSpec& shared, bool perMonitor) {
+    if (perMonitor) {
+        const auto it = app.monitorCollages.find(connector);
+        if (it != app.monitorCollages.end()) return it->second;
+    }
+    return shared;
+}
+
+CollageSpec collageForOutput(const App& app, const std::string& connector) {
+    const CollageSpec shared = collageNow(app);
+    return collageForOutput(app, connector, shared, app.cfg.perMonitorWallpapers);
 }
 
 CollageSpec withBarInsets(CollageSpec spec, const Bar& bar, const App& app) {

@@ -74,6 +74,8 @@ void pruneCollageCache(const App& app, const std::string& oldPath, const Collage
     for (const auto& [connector, path] : app.monitorWallpapers) keep.insert(path);
     for (const std::string& p : collageImagePaths(oldCollage)) keep.insert(p);
     for (const std::string& p : collageImagePaths(collageNow(app))) keep.insert(p);
+    for (const auto& [connector, spec] : app.monitorCollages)
+        for (const auto& path : collageImagePaths(spec)) keep.insert(path);
     std::lock_guard<std::mutex> lock(g_collageMutex);
     std::erase_if(g_collageCache, [&](const auto& entry) { return !keep.count(entry.second.path); });
 }
@@ -196,8 +198,7 @@ cairo_surface_t* collageRenderSurface(const std::string& wallpaper, int w, int h
     return surf;
 }
 
-bool collageReady(const Bar& bar, const App& app) {
-    const CollageSpec spec = collageNow(app);
+bool collageReady(const Bar& bar, const App& app, const CollageSpec& spec) {
     std::vector<std::string> paths = collageImagePaths(spec);
     paths.push_back(wallpaperForOutput(app, bar.connector));
     paths.push_back(collagePrimaryImage(spec));
@@ -209,9 +210,9 @@ bool collageReady(const Bar& bar, const App& app) {
     return ready;
 }
 
-void collagePaintNow(cairo_t* cr, Bar& bar, App& app) {
+void collagePaintNow(cairo_t* cr, Bar& bar, App& app, const CollageSpec& spec) {
     const Color bg = app.color("surface");
-    paintCollage(cr, bar.wpW, bar.wpH, wallpaperForOutput(app, bar.connector), withBarInsets(collageNow(app), bar, app), bg.r, bg.g, bg.b, false);
+    paintCollage(cr, bar.wpW, bar.wpH, wallpaperForOutput(app, bar.connector), withBarInsets(spec, bar, app), bg.r, bg.g, bg.b, false);
 }
 
 void collageSync(App& app) {
@@ -226,7 +227,81 @@ std::string collageReport(const App& app) {
            " collagePrimary=" + std::to_string(app.cfg.collagePrimary) + "\ncollageTree=" + app.cfg.collageTree;
 }
 
+std::string monitorCollagesPath() { return stateDir() + "/collages-by-monitor.txt"; }
+
+void loadMonitorCollages(App& app) {
+    for (const auto& [connector, text] : monitor_wallpapers::load(monitorCollagesPath())) {
+        std::istringstream in(text);
+        Config cfg;
+        std::string on, gap, margin, radius, blur, primary, tree;
+        if (!(in >> on >> gap >> margin >> radius >> blur >> primary >> std::quoted(tree))) continue;
+        if (!setCollageKey(cfg, "collage", on).empty() || !setCollageKey(cfg, "collageGap", gap).empty() ||
+            !setCollageKey(cfg, "collageMargin", margin).empty() || !setCollageKey(cfg, "collageRadius", radius).empty() ||
+            !setCollageKey(cfg, "collageBlur", blur).empty() || !setCollageKey(cfg, "collagePrimary", primary).empty() ||
+            !setCollageKey(cfg, "collageTree", tree).empty()) continue;
+        app.monitorCollages.emplace(connector, collageConfig(cfg));
+    }
+}
+
+std::string monitorCollageCommand(App& app, const std::string& args) {
+    const size_t space = args.find(' ');
+    const std::string connector = args.substr(0, space);
+    const std::string command = space == std::string::npos ? "" : args.substr(space + 1);
+    if (!app.cfg.perMonitorWallpapers ||
+        std::none_of(app.outputs.begin(), app.outputs.end(), [&](const auto& out) { return out->connector == connector; }))
+        return "Monitor unavailable";
+
+    const CollageSpec before = collageForOutput(app, connector);
+    if (command.empty()) {
+        return "{\"collage\":" + std::to_string(before.on) + ",\"collageGap\":" + std::to_string(before.gap) +
+            ",\"collageMargin\":" + std::to_string(before.margin) + ",\"collageRadius\":" + std::to_string(before.radius) +
+            ",\"collageBlur\":" + std::to_string(before.blur) + ",\"collagePrimary\":" + std::to_string(before.primary) +
+            ",\"collageTree\":\"" + jsonEscape(before.tree) + "\",\"wallpaper\":\"" +
+            jsonEscape(wallpaperForOutput(app, connector)) + "\",\"override\":" + std::to_string(app.monitorCollages.contains(connector)) + "}";
+    }
+
+    auto next = app.monitorCollages;
+    if (command == "inherit") next.erase(connector);
+    else {
+        const size_t split = command.find(' ');
+        if (split == std::string::npos) return "Expected a collage setting and value";
+        const std::string key = command.substr(0, split), value = command.substr(split + 1);
+        if (!isCollageKey(key) || value.find_first_of("\r\n") != std::string::npos) return "Invalid collage setting";
+        Config cfg;
+        const auto& current = before;
+        cfg.collage = current.on;
+        cfg.collageGap = current.gap;
+        cfg.collageMargin = current.margin;
+        cfg.collageRadius = current.radius;
+        cfg.collageBlur = current.blur;
+        cfg.collagePrimary = current.primary;
+        cfg.collageTree = current.tree;
+        if (const auto error = setCollageKey(cfg, key, value); !error.empty()) return error;
+        next[connector] = collageConfig(cfg);
+    }
+    if (next == app.monitorCollages) return "ok";
+    monitor_wallpapers::Paths records;
+    for (const auto& [out, spec] : next) {
+        std::ostringstream value;
+        value << spec.on << ' ' << spec.gap << ' ' << spec.margin << ' ' << spec.radius << ' '
+              << spec.blur << ' ' << spec.primary << ' ' << std::quoted(spec.tree);
+        records.emplace(out, value.str());
+    }
+    if (!monitor_wallpapers::save(monitorCollagesPath(), records)) return "Could not save monitor collage";
+    app.monitorCollages = std::move(next);
+    const CollageSpec after = collageForOutput(app, connector);
+    if (before != after) {
+        const auto& path = wallpaperForOutput(app, connector);
+        pruneCollageCache(app, path, before);
+        for (auto& bar : app.bars)
+            if (bar->connector == connector)
+                transitionWallpaperOnBar(app, *bar, path, path, before, after, wallpaperTransitionKind(app));
+    }
+    return "ok";
+}
+
 std::string collageCommand(App& app, const std::string& arg) {
+    if (arg.starts_with("monitor ")) return monitorCollageCommand(app, arg.substr(8));
     if (arg.empty()) return collageReport(app);
     if (arg != "on" && arg != "off" && arg != "toggle") return "usage: collage [on|off|toggle]";
     const int want = arg == "on" ? 1 : arg == "off" ? 0 : (app.cfg.collage ? 0 : 1);

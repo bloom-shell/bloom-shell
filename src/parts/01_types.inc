@@ -1977,6 +1977,7 @@ struct App {
     } cwpA;
     uint64_t wpSerial = 0;
     CollageSpec collageShown;
+    std::map<std::string, CollageSpec> monitorCollages;
     sd_bus* bus = nullptr;
     std::vector<Notif> notifs;
     uint32_t nextNotifId = 1;
