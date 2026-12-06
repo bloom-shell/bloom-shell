@@ -432,7 +432,7 @@ int main(int argc, char** argv) {
             if (n > 0) {
                 std::string lock(exe, n);
                 lock = lock.substr(0, lock.rfind('/')) + "/end4pC-lock";
-                runDetached({lock.c_str()});
+                runDetached({lock.c_str(), "--startup"});
             }
         }
     }

@@ -2156,7 +2156,8 @@ int main(int argc, char** argv) {
     mark("lock asked for, first events handled");
 
     std::thread(weatherLoop).detach();
-    startFingerprint();
+    // The startup lock needs the login password to unlock the keyring after autologin.
+    if (argc < 2 || std::strcmp(argv[1], "--startup") != 0) startFingerprint();
     startPlayer();
 
     int lastMinute = -1;
