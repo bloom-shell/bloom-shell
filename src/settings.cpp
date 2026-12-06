@@ -866,21 +866,29 @@ bool loadWidgetStates() {
     return changed;
 }
 
-bool loadMonitorCollageSettings() {
+std::vector<std::string> g_screens;
+
+void loadMonitorCollageSettings() {
     g.val["collageOverride"] = "0";
     g.val["collageWallpaper"].clear();
-    const auto& monitor = g.val["collageMonitor"];
-    if (monitor.empty() || g.val["perMonitorWallpapers"] != "1") return false;
+    auto& target = g.val["collageTarget"];
+    target.clear();
+    if (g.val["perMonitorWallpapers"] != "1" || g_screens.empty()) return;
+    const bool single = g_screens.size() == 1;
+    const auto& selected = g.val["collageMonitor"];
+    const auto& monitor = single ? g_screens.front() : selected;
+    if (monitor.empty()) return;
     const std::string reply = ipc("collage monitor " + monitor);
-    std::string on;
-    if (!jsonValue(reply, "collage", on)) return false;
+    std::string on, override;
+    if (!jsonValue(reply, "collage", on) || !jsonValue(reply, "override", override)) return;
+    if (single && override != "1") return;
+    target = monitor;
     g.val["collage"] = on;
     for (const char* key : {"collageGap", "collageMargin", "collageRadius", "collageBlur", "collagePrimary"})
         jsonValue(reply, key, g.val[key]);
     g.val["collageTree"] = jsonString(reply, "collageTree", kCollageDefaultTree);
     g.val["collageWallpaper"] = jsonString(reply, "wallpaper", "");
-    jsonValue(reply, "override", g.val["collageOverride"]);
-    return true;
+    g.val["collageOverride"] = override;
 }
 
 void loadConfig() {
@@ -1012,7 +1020,7 @@ void loadConfig() {
     jsonValue(t, "collagePrimary", g.val["collagePrimary"]);
     g.val["collageTree"] = jsonString(t, "collageTree", kCollageDefaultTree);
     if (g.val["perMonitorWallpapers"] != "1") g.val["collageMonitor"].clear();
-    if (!loadMonitorCollageSettings()) g.val["collageMonitor"].clear();
+    loadMonitorCollageSettings();
     {
         std::string pos = "top", list;
         jsonValue(t, "barPosition", pos);
@@ -1237,7 +1245,6 @@ void loadMonitors() {
     }
     showMonitor();
 }
-std::vector<std::string> g_screens;
 std::vector<uint32_t> g_screenGlobals;
 bool g_screensChanged = false;
 std::string g_splitOpen;
@@ -1254,6 +1261,7 @@ void selectHotCornerScreen(const std::string& screen) {
     g.dirty = true;
 }
 void loadScreens() {
+    const auto previous = std::move(g_screens);
     g_screens.clear();
     const std::string screenList = compositorName() == "Niri" ? "niri msg --json outputs 2>/dev/null | jq -r 'keys[]'"
                                  : compositorName() == "Sway" ? "swaymsg -r -t get_outputs 2>/dev/null | jq -r '.[] | select(.active) | .name' 2>/dev/null"
@@ -1264,10 +1272,10 @@ void loadScreens() {
         r->opts = {{"", "Shared layout"}};
         for (const auto& name : g_screens) r->opts.push_back({name, name});
         const auto& monitor = g.val["collageMonitor"];
-        if (!monitor.empty() && std::find(g_screens.begin(), g_screens.end(), monitor) == g_screens.end()) {
+        if (!monitor.empty() && std::find(g_screens.begin(), g_screens.end(), monitor) == g_screens.end())
             g.val["collageMonitor"].clear();
+        if (previous != g_screens && (g_screens.size() <= 1 || previous.size() == 1 || !g.val["collageTarget"].empty()))
             loadConfig();
-        }
     }
     const size_t n = g_screens.size();
     if (Row* r = hyprRow("barScreens")) {
@@ -1695,8 +1703,8 @@ void sendSet(const std::string& key, const std::string& value) {
         g.dirty = true;
         return;
     }
-    if (key.starts_with("collage") && !g.val["collageMonitor"].empty()) {
-        if (ipc("collage monitor " + g.val["collageMonitor"] + " " + key + " " + value) == "ok") {
+    if (key.starts_with("collage") && !g.val["collageTarget"].empty()) {
+        if (ipc("collage monitor " + g.val["collageTarget"] + " " + key + " " + value) == "ok") {
             g.val[key] = value;
             g.val["collageOverride"] = "1";
         }
@@ -2937,7 +2945,7 @@ bool rowAvailable(const Row& r) {
     if (r.key == "sys:power") return g_sysHasPower;
     if (r.key == "sys:timezone" || r.key == "sys:ntp") return g_sysHasTime;
     if (r.key == "centeredWallpaperShape" || r.key == "centeredWallpaperColor" || r.key == "centeredWallpaperSize") return g.val["centeredWallpaper"] == "1";
-    if (r.key == "collageMonitor") return g.val["perMonitorWallpapers"] == "1" && !g_screens.empty();
+    if (r.key == "collageMonitor") return g.val["perMonitorWallpapers"] == "1" && g_screens.size() > 1;
     if (r.key == "collageInherit") return g.val["collageOverride"] == "1";
     if (r.key.compare(0, 7, "collage") == 0 && r.key != "collage") return g.val["collage"] == "1";
     if (r.key == "frameColor" || r.key == "barFollowsFrame") return g.val["frame"] != "0";
@@ -5544,7 +5552,7 @@ void click() {
         else if (r.key == "langTemplate") openTranslation();
         else if (r.key == "collageReset") resetCollage();
         else if (r.key == "collageInherit") {
-            if (ipc("collage monitor " + g.val["collageMonitor"] + " inherit") == "ok") loadConfig();
+            if (ipc("collage monitor " + g.val["collageTarget"] + " inherit") == "ok") loadConfig();
         }
         else if (r.key == "hyprReset" && g_armed != r.key) { g_armed = r.key; g.dirty = true; }
         else if (r.key == "hyprReset") {

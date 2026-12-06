@@ -240,7 +240,7 @@ bool collagePickBusy() { return g_pickPid > 0; }
 void startPick(int leafId) {
     if (g_pickPid > 0) return;
     g_pickLeaf = leafId;
-    g_pickCollageMonitor = g.val["collageMonitor"];
+    g_pickCollageMonitor = g.val["collageTarget"];
     std::remove(pickFile().c_str());
     const std::string cmd = "p=$(zenity --file-selection --title='Choose a picture' --file-filter='Images | *.png *.jpg *.jpeg *.webp *.bmp *.gif *.avif') && [ -n \"$p\" ] && printf '%s' \"$p\" > " + shq(pickFile());
     g_pickPid = spawn({"bash", "-c", cmd});
@@ -253,12 +253,12 @@ bool collagePickPoll() {
     g_pickPid = 0;  // (-1 too: another reaper took it; the answer is in the file all the same)
     const std::string path = readFile(pickFile());
     std::remove(pickFile().c_str());
-    if (!path.empty() && g_pickCollageMonitor == g.val["collageMonitor"]) setCollageImage(g_pickLeaf, path);
+    if (!path.empty() && g_pickCollageMonitor == g.val["collageTarget"]) setCollageImage(g_pickLeaf, path);
     return true;
 }
 
 std::string collageWallpaper() {
-    if (!g.val["collageMonitor"].empty()) return g.val["collageWallpaper"];
+    if (!g.val["collageTarget"].empty()) return g.val["collageWallpaper"];
     std::string w = readFile(stateDir() + "/wallpaper.txt");
     while (!w.empty() && (w.back() == '\n' || w.back() == '\r')) w.pop_back();
     return w;
