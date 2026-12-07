@@ -3,7 +3,8 @@ project('bloom', ['c', 'cpp'], default_options: ['cpp_std=c++20', 'warning_level
 
 fs = import('fs')
 add_project_arguments('-DBLOOM_VERSION="' + fs.read('VERSION').strip() + '"', language: ['c', 'cpp'])  # shown by `bloom --version`; the label of the installed version
-add_project_arguments('-DBLOOM_PROJECT_DIR="' + meson.project_source_root() + '"', language: ['c', 'cpp'])  # where assets are found when the binary is not under <project>/build
+project_dir = get_option('project_dir') != '' ? get_option('project_dir') : meson.project_source_root()
+add_project_arguments('-DBLOOM_PROJECT_DIR="' + project_dir + '"', language: ['c', 'cpp'])  # where assets are found when the binary is not under <project>/build
 cc = meson.get_compiler('c')
 wayland_client = dependency('wayland-client')
 pangocairo = dependency('pangocairo')

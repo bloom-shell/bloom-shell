@@ -6,3 +6,6 @@ option('apps', type: 'array',
   choices: ['play3r', 'fil3s', 't3xt', 'imag3s', 'calculat3', 'part3d', 'view3r', 'vid3os', 'softwar3'],
   value: ['play3r', 'fil3s', 't3xt', 'imag3s', 'calculat3', 'part3d', 'view3r', 'vid3os', 'softwar3'],
   description: 'Which of the separate programs of the shell to build')
+
+# Where the installed project (assets, scripts...) lives, for a binary that is not in <project>/build (packages). Default: the source tree.
+option('project_dir', type: 'string', value: '', description: 'Fallback project folder baked into the binaries')
