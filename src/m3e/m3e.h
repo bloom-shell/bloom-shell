@@ -269,6 +269,18 @@ struct TextStyle {
 // below "bold", so the shell's own weight rules (they rewrite regular and bold text) leave the role's weight alone. The optical size stays at
 // the font's default (18), as in the QML shell: Pango would follow the pixel size, which draws small text wider and flatter.
 inline void setText(PangoLayout* layout, const std::string& text, const TextStyle& style) {
+    // Rendered as Qt renders the QML shell's text: slight hinting with whole-pixel advances, so edges and stems land on the pixel grid.
+    PangoContext* context = pango_layout_get_context(layout);
+    const cairo_font_options_t* current = pango_cairo_context_get_font_options(context);
+    if (!current || cairo_font_options_get_hint_metrics(current) != CAIRO_HINT_METRICS_ON) {
+        cairo_font_options_t* fo = current ? cairo_font_options_copy(current) : cairo_font_options_create();
+        cairo_font_options_set_antialias(fo, CAIRO_ANTIALIAS_GRAY);
+        cairo_font_options_set_hint_style(fo, CAIRO_HINT_STYLE_SLIGHT);
+        cairo_font_options_set_hint_metrics(fo, CAIRO_HINT_METRICS_ON);
+        pango_cairo_context_set_font_options(context, fo);
+        cairo_font_options_destroy(fo);
+        pango_layout_context_changed(layout);
+    }
     const int weight = style.emphasized ? style.role.emphasizedWeight : style.role.weight;
     PangoFontDescription* fd = pango_font_description_from_string("Sans");
     pango_font_description_set_absolute_size(fd, style.role.size * PANGO_SCALE);
@@ -297,7 +309,13 @@ inline double text(cairo_t* cr, PangoLayout* layout, const std::string& s, const
     int w = 0, h = 0;
     pango_layout_get_pixel_size(layout, &w, &h);
     source(cr, c, alpha);
-    cairo_move_to(cr, x, cy - h / 2.0);
+    // The origin on whole device pixels, as Qt places text: a fractional one smears stems and baselines over two pixels.
+    double ox = x, oy = cy - h / 2.0;
+    cairo_user_to_device(cr, &ox, &oy);
+    ox = std::round(ox);
+    oy = std::round(oy);
+    cairo_device_to_user(cr, &ox, &oy);
+    cairo_move_to(cr, ox, oy);
     pango_cairo_show_layout(cr, layout);
     pango_layout_set_attributes(layout, nullptr);
     return w;
