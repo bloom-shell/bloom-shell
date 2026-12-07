@@ -424,7 +424,7 @@ struct Config {
     std::string widgetStyles;
     std::string barClock = "pill";
     int clockDate = 1;
-    int templateGtk = 0, templateKde = 0;
+    int templateGtk = 0, templateKde = 0, templateGhostty = 0;
     int templateKitty = 0;
     int batteryPercent = 1;
     int workspaceApps = 0;

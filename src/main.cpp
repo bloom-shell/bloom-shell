@@ -390,7 +390,7 @@ int main(int argc, char** argv) {
     int colorsWd = -1, configWd = -1;
     if (inoFd >= 0) {
         colorsWd = inotify_add_watch(inoFd, generatedDir().c_str(), IN_CLOSE_WRITE | IN_MOVED_TO);
-        configWd = inotify_add_watch(inoFd, configDir().c_str(), IN_CLOSE_WRITE | IN_MOVED_TO);
+        configWd = inotify_add_watch(inoFd, configDir().c_str(), IN_CLOSE_WRITE | IN_MOVED_TO | IN_CREATE);  // (IN_CREATE: home-manager replaces the managed.json link)
     }
     if (access(configPath().c_str(), F_OK) != 0) saveConfig(app);
 
@@ -1081,7 +1081,7 @@ int main(int argc, char** argv) {
                 for (char* p = ev; p < ev + n;) {
                     auto* e = reinterpret_cast<inotify_event*>(p);
                     if (e->len && e->wd == colorsWd && !std::strcmp(e->name, "colors.json")) touched = true;
-                    if (e->len && e->wd == configWd && !std::strcmp(e->name, "config.json")) cfgTouched = true;
+                    if (e->len && e->wd == configWd && (!std::strcmp(e->name, "config.json") || !std::strcmp(e->name, "managed.json"))) cfgTouched = true;
                     p += sizeof(inotify_event) + e->len;
                 }
             }

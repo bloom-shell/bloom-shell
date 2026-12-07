@@ -241,6 +241,7 @@ int hyprFactor(const std::string& key) { auto it = hyprFactors().find(key.substr
 
 std::vector<Row> hyprRows() {
     std::vector<Row> r = {
+        {Info, "hyprStatus", "Saved changes", ""},
         {DisplayMap, "mon:map", "Arrangement", "Drag a screen to place it. It snaps to the edges of the others; hold Shift to place it freely.", {}},
         {Choice, "mon:select", "Display to configure", "Choose the display for resolution, scale, orientation, and position.", {}},
         {Toggle, "mon:enabled", "Enabled", "Turn this screen on or off. The last screen on cannot be turned off."},
@@ -392,7 +393,8 @@ std::vector<Page> makePages() {
         {Swatch, "themeTertiary", "Tertiary color", "The third accent: small details and contrast.", {}},
         {Text, "presetSave", "Save the current look", "A name, and after a comma a description. Press Enter to save. The same name overwrites that preset."},
         {PresetCards, "presets", "Presets", "Click one to apply it. Hover it to overwrite it with the current look or to delete it. It keeps the look and the wallpaper, not your personal settings."},
-        {Toggle, "templateKitty", "Kitty", "The shell's colors for kitty, in the same file the original end4-pC setup uses. The include line is added to kitty.conf if it is missing, and open windows follow at once.", {}},
+        {Toggle, "templateKitty", "Kitty", "The shell's colors for kitty (~/.local/state/bloom/generated/terminal). The include line is added to kitty.conf if it is missing and the file is not managed by Nix; open windows follow at once.", {}},
+        {Toggle, "templateGhostty", "Ghostty", "The shell's colors for Ghostty. A config-file line is added to its config unless that file is managed by Nix; open windows reload at once.", {}},
         {Toggle, "templateKde", "KDE", "A color scheme named BloomShell for Plasma and the KDE apps, made from the shell's colors and applied at once.", {}},
         {Toggle, "templateGtk", "GTK", "The shell's colors for GTK 3 and 4 apps (gtk.css). The old file is kept next to it as gtk.css.bloom-backup. Some open apps need a restart.", {}},
     }});
@@ -686,7 +688,7 @@ std::vector<Page> makePages() {
         if (pg.name == "General") sections(pg, {{"language", "Language"}, {"preferredPlayer", "Apps"}, {"clock24", "Time"}, {"volumeMax", "Audio"}, {"batteryLow", "Battery"}});
         else if (pg.name == "Appearance") sections(pg, {{"colorMode", "Colors"}, {"fontFamily", "Font & Icons"}, {"theme", "Themes"}, {"presetSave", "Presets"}, {"templateKitty", "Templates"}});
         else if (pg.name == "Bar") sections(pg, {{"barPosition", "Position & Style"}, {"layoutFor", "Widgets"}, {"workspaceStyle", "Workspaces"}, {"networkAlways", "Network"}, {"mediaHorizontalStyle", "Player"}, {"notificationPanelPosition", "Notifications"}, {"privacyAlways", "Privacy"}, {"quick:picker", "Quick actions"}, {"trayPinDefault", "Tray"}, {"batteryPercent", "Battery"}, {"resCpu", "Resources"}, {"aiClaude", "AI usage"}});
-        else if (pg.name == "Hyprland") sections(pg, {{"mon:map", "Displays"}, {"hypr:general:layout", "Layout"}, {"hypr:input:kb_layout", "Keyboard"}, {"hypr:input:sensitivity", "Mouse"}, {"hypr:input:touchpad:natural_scroll", "Touchpad"}, {"idle:lock", "Idle"}, {"hypr:decoration:rounding", "Look"}, {"borderColor", "Borders"}, {"hypr:animations:enabled", "Animations"}, {"hypr:general:resize_on_border", "Windows"}, {"hypr:misc:focus_on_activate", "Misc"}, {"rule:add", "Rules"}});
+        else if (pg.name == "Hyprland") sections(pg, {{"hyprStatus", "Config"}, {"mon:map", "Displays"}, {"hypr:general:layout", "Layout"}, {"hypr:input:kb_layout", "Keyboard"}, {"hypr:input:sensitivity", "Mouse"}, {"hypr:input:touchpad:natural_scroll", "Touchpad"}, {"idle:lock", "Idle"}, {"hypr:decoration:rounding", "Look"}, {"borderColor", "Borders"}, {"hypr:animations:enabled", "Animations"}, {"hypr:general:resize_on_border", "Windows"}, {"hypr:misc:focus_on_activate", "Misc"}, {"rule:add", "Rules"}});
         else if (pg.name == "Niri") sections(pg, {{"niri:gaps", "Layout"}, {"niri:radius", "Windows"}, {"niri:follow", "Behavior"}, {"niri:repeatDelay", "Input"}, {"niriReset", "Reset"}});
         else if (pg.name == "Desktop") sections(pg, {{"wallpaperTransition", "Wallpaper"}, {"centeredWallpaper", "Centered wallpaper"}, {"collageMonitor", "Multiple wallpapers"}, {"wcards", "Widgets"}, {"cookieSides", "Cookie clock"}, {"visualizerFps", "Visualizer"}, {"customTextFont", "Text"}});
         else if (pg.name == "System") sections(pg, {{"sys:cursor", "Cursor"}, {"sys:icons", "Icons"}, {"sys:font", "Fonts"}, {"sys:app:browser", "Default Apps"}, {"screenshotDir", "Capture"}, {"doNotDisturb", "Notifications"}, {"periphSummary", "Devices"}});
@@ -890,11 +892,101 @@ void loadMonitorCollageSettings() {
     g.val["collageOverride"] = override;
 }
 
+std::string runCapture(const std::string& cmd);
+std::vector<std::string> linesOf(const std::string& text);
+// ---- settings set in Nix: ~/.config/bloom-shell/managed.json (written by the home-manager module). The shell applies those values over
+// config.json; here their rows say so and ignore changes.
+std::set<std::string> g_managed;
+std::map<std::string, std::string> g_descOrig;
+void loadManaged() {
+    g_managed.clear();
+    const std::string t = readFile(configDir() + "/managed.json");
+    int depth = 0;
+    bool inStr = false;
+    std::string cur;
+    for (size_t i = 0; i < t.size(); i++) {
+        const char c = t[i];
+        if (inStr) {
+            if (c == '\\' && i + 1 < t.size()) { cur += t[++i]; continue; }
+            if (c == '"') {
+                inStr = false;
+                size_t j = i + 1;
+                while (j < t.size() && std::isspace(static_cast<unsigned char>(t[j]))) j++;
+                if (depth == 1 && j < t.size() && t[j] == ':') g_managed.insert(cur);
+            } else cur += c;
+            continue;
+        }
+        if (c == '"') { inStr = true; cur.clear(); }
+        else if (c == '{' || c == '[') depth++;
+        else if (c == '}' || c == ']') depth--;
+    }
+    for (auto& pg : g.pages)
+        for (auto& r : pg.rows) {
+            if (!g_descOrig.count(r.key)) g_descOrig[r.key] = r.desc;
+            r.desc = g_managed.count(r.key) ? "Set in your Nix config (managed.json), so it cannot be changed here. " + g_descOrig[r.key] : g_descOrig[r.key];
+        }
+}
+
+// ---- Integrations: the files of other programs the shell wants to change (scripts/integration.py), and whether it may.
+struct IntegItem { std::string path, kind, decision, purpose, snippet; };
+std::vector<IntegItem> g_integ;
+void loadIntegrations() {
+    g_integ.clear();
+    for (const std::string& l : linesOf(runCapture("python3 '" + scriptPath("integration.py") + "' --tsv 2>/dev/null"))) {
+        std::vector<std::string> f;
+        size_t at = 0;
+        for (size_t tab; (tab = l.find('\t', at)) != std::string::npos; at = tab + 1) f.push_back(l.substr(at, tab - at));
+        f.push_back(l.substr(at));
+        if (f.size() < 5) continue;
+        std::string snip;
+        for (size_t i = 0; i < f[4].size(); i++) {
+            if (f[4][i] == '\\' && i + 1 < f[4].size()) { const char n = f[4][++i]; snip += n == 'n' ? '\n' : n; }
+            else snip += f[4][i];
+        }
+        g_integ.push_back({f[0], f[1], f[2], f[3], snip});
+    }
+    const std::string home = homeDir();
+    for (auto& pg : g.pages) {
+        if (pg.name != "System") continue;
+        pg.rows.erase(std::remove_if(pg.rows.begin(), pg.rows.end(), [](const Row& r) { return r.key.compare(0, 5, "integ") == 0; }), pg.rows.end());
+        for (const IntegItem& it : g_integ) {
+            const std::string where = !home.empty() && it.path.compare(0, home.size(), home) == 0 ? "~" + it.path.substr(home.size()) : it.path;
+            Row row{Info, "integ:" + it.path, it.purpose.empty() ? where : it.purpose, where};
+            if (it.kind == "free") {
+                g.val[row.key] = "Automatic";
+                row.desc += ": a plain file, kept up to date by the shell.";
+            } else if (it.kind == "nix-live") {
+                row.kind = Choice;
+                row.opts = {{"ask", "Ask"}, {"allow", "Allow"}, {"deny", "Don't edit"}};
+                g.val[row.key] = it.decision;
+                row.desc += ": declared in your Nix config, but linked out of the store, so it can be edited. Should the shell change it?";
+            } else {
+                g.val[row.key] = "Managed by Nix";
+                row.desc += ": generated by Nix (read-only), so the shell leaves it alone." + std::string(it.snippet.empty() ? "" : " Add this to your config instead:\n" + it.snippet);
+            }
+            row.section = "Integrations";
+            pg.rows.push_back(row);
+            if (it.kind != "free" && !it.snippet.empty()) {
+                Row copy{Action, "integcopy:" + it.path, "Copy the snippet", "To paste into your Nix config."};
+                copy.unit = "Copy";
+                copy.section = "Integrations";
+                pg.rows.push_back(copy);
+            }
+        }
+        if (g_integ.empty()) {
+            Row none{Info, "integ:none", "Nothing to show yet", "Files of other programs the shell changes (terminal colors, GTK, Hyprland...) are listed here once it first touches them, with what it may do to each."};
+            none.section = "Integrations";
+            pg.rows.push_back(none);
+        }
+    }
+}
+
 void loadConfig() {
+    loadManaged();
     const std::string t = readFile(configPath());
     g.val["hotCornerActions"].clear();
     jsonValue(t, "hotCornerActions", g.val["hotCornerActions"]);
-    for (const auto& d : std::vector<std::pair<const char*, const char*>>{{"dividerStyle", "line"}, {"overviewLive", "1"}, {"overviewBackground", "1"}, {"switcherStyle", "grid"}, {"overviewLauncher", "0"}, {"overviewIcon", "right"}, {"overviewPosition", "top"}, {"overviewPlacement", "retile"}, {"privacyMic", "1"}, {"privacyCam", "1"}, {"privacyScreen", "1"}, {"weatherTheme", "0"}, {"materialIcons", "0"}, {"iconScale", "100"}, {"fontWeightText", "450"}, {"fontWeightTitle", "550"}, {"launcherFiles", "0"}, {"batteryPercent", "1"}, {"templateKitty", "0"}, {"templateGtk", "0"}, {"templateKde", "0"}, {"aiClaude", "1"}, {"aiCodex", "1"}, {"aiTokenLimit", "1000"}, {"weatherInterval", "10"}, {"resCpu", "1"}, {"resRam", "1"}, {"resTemp", "0"}, {"resDisk", "0"}, {"resSwap", "0"}, {"resValue", "0"}, {"resInterval", "3000"}, {"resWarnCpu", "90"}, {"resWarnMem", "95"}, {"resWarnSwap", "85"}, {"resStyle", "filled"}, {"trayPinDefault", "0"}, {"trayTint", "0"}, {"notificationPosition", "top_right"}, {"notificationAppIcons", "0"}, {"conflictCheck", "1"}, {"clock24", "1"}, {"clockDate", "1"}, {"workspaceApps", "0"}, {"volumeMax", "100"}, {"volumeStep", "2"}, {"batteryLow", "20"}, {"batteryCritical", "5"}, {"batteryNotify", "1"}, {"widgetsLocked", "0"}, {"widgetShadow", "1"}, {"widgetGap", "12"}, {"widgetGrid", "0"}, {"calendarMonday", "1"}})
+    for (const auto& d : std::vector<std::pair<const char*, const char*>>{{"dividerStyle", "line"}, {"overviewLive", "1"}, {"overviewBackground", "1"}, {"switcherStyle", "grid"}, {"overviewLauncher", "0"}, {"overviewIcon", "right"}, {"overviewPosition", "top"}, {"overviewPlacement", "retile"}, {"privacyMic", "1"}, {"privacyCam", "1"}, {"privacyScreen", "1"}, {"weatherTheme", "0"}, {"materialIcons", "0"}, {"iconScale", "100"}, {"fontWeightText", "450"}, {"fontWeightTitle", "550"}, {"launcherFiles", "0"}, {"batteryPercent", "1"}, {"templateKitty", "0"}, {"templateGhostty", "0"}, {"templateGtk", "0"}, {"templateKde", "0"}, {"aiClaude", "1"}, {"aiCodex", "1"}, {"aiTokenLimit", "1000"}, {"weatherInterval", "10"}, {"resCpu", "1"}, {"resRam", "1"}, {"resTemp", "0"}, {"resDisk", "0"}, {"resSwap", "0"}, {"resValue", "0"}, {"resInterval", "3000"}, {"resWarnCpu", "90"}, {"resWarnMem", "95"}, {"resWarnSwap", "85"}, {"resStyle", "filled"}, {"trayPinDefault", "0"}, {"trayTint", "0"}, {"notificationPosition", "top_right"}, {"notificationAppIcons", "0"}, {"conflictCheck", "1"}, {"clock24", "1"}, {"clockDate", "1"}, {"workspaceApps", "0"}, {"volumeMax", "100"}, {"volumeStep", "2"}, {"batteryLow", "20"}, {"batteryCritical", "5"}, {"batteryNotify", "1"}, {"widgetsLocked", "0"}, {"widgetShadow", "1"}, {"widgetGap", "12"}, {"widgetGrid", "0"}, {"calendarMonday", "1"}})
         g.val.insert(d);
     if (const std::string zoom = ipc("magnifier get"); !zoom.empty() && std::isdigit(static_cast<unsigned char>(zoom[0]))) g.val["magnifier"] = zoom.substr(0, 3);
     g.val.insert({"mediaAlways", "0"});
@@ -1375,6 +1467,29 @@ void idleSend(const std::string& key, const std::string& value) {
     spawn({"python3", scriptPath("hyprconf.py"), "--idle", key.substr(5), value});
 }
 
+// Whether Hyprland's own config loads the overrides file this page writes (a declarative config may not): without it a change
+// lasts only until the next reload, and the row says what to add.
+void loadHyprStatus() {
+    std::string loaded, path;
+    for (const std::string& l : linesOf(runCapture("python3 '" + scriptPath("hyprconf.py") + "' --overrides-status 2>/dev/null"))) {
+        if (l.compare(0, 7, "loaded=") == 0) loaded = l.substr(7);
+        else if (l.compare(0, 5, "path=") == 0) path = l.substr(5);
+    }
+    const std::string home = homeDir();
+    const std::string shortPath = !home.empty() && path.compare(0, home.size(), home) == 0 ? "~" + path.substr(home.size()) : path;
+    for (auto& pg : g.pages)
+        for (auto& r : pg.rows) {
+            if (r.key != "hyprStatus") continue;
+            if (loaded == "1") {
+                g.val[r.key] = "Loaded";
+                r.desc = "Changes made here are saved to " + shortPath + ", which your Hyprland config loads.";
+            } else {
+                g.val[r.key] = "Until reload";
+                r.desc = "Changes made here apply now, and are saved to " + shortPath + ", but your Hyprland config does not load that file, so they are gone after a reload. Add to your Hyprland Lua config:  pcall(dofile, \"" + path + "\")";
+            }
+        }
+}
+
 void loadHypr() {
     if (g_hyprLoaded) return;
     g_hyprLoaded = true;
@@ -1390,6 +1505,7 @@ void loadHypr() {
     const char* home = std::getenv("HOME");
     const std::string a = readFile(std::string(home ? home : "") + "/.config/hypr/hyprland/shellOverrides/animations.lua");
     loadRules();
+    loadHyprStatus();
     g.val["hypr:animPreset"] = a.find("pc_wobble") != std::string::npos ? "fast" : a.find("emphasizedDecel") != std::string::npos ? "normal" : a.find("niri_wobble") != std::string::npos ? "niri" : (a.empty() && g.val["hypr:animations:enabled"] == "0") ? "off" : "";
 }
 
@@ -1683,6 +1799,13 @@ void refreshUpdSummary() {
 }
 
 void sendSet(const std::string& key, const std::string& value) {
+    if (g_managed.count(key)) { g.dirty = true; return; }  // (set in Nix: the shell would refuse it too)
+    if (key.compare(0, 6, "integ:") == 0) {
+        g.val[key] = value;
+        spawn({"python3", scriptPath("integration.py"), "--set", key.substr(6), value});
+        g.dirty = true;
+        return;
+    }
     if (key.compare(0, 6, "quick:") == 0) {
         g.val[key] = value;
         std::string list;
@@ -5130,6 +5253,7 @@ void switchPage(int to) {
     if (g.pages[to].name == "Hyprland") loadHypr();
     if (g.pages[to].name == "Niri") loadNiri();
     if (g.pages[to].name == "System" || g.pages[to].name == "General" || g.pages[to].name == "Interface") loadSystem();
+    if (g.pages[to].name == "System") loadIntegrations();
     if (g.pages[to].name == "Appearance") { loadThemes(); loadPresets(); }
     savePage();
     g.scroll = 0;
@@ -5551,6 +5675,9 @@ void click() {
     else if (h.kind == Choice || h.kind == Scheme || h.kind == IconStyle || h.kind == StyleCards) sendSet(r.key, r.opts[h.opt].first);
     else if (h.kind == Slider) { g.dragHit = g.hoverHit; setSliderFrom(g.dragHit, false); }
     else if (h.kind == Action) {
+        if (r.key.compare(0, 10, "integcopy:") == 0)
+            for (const IntegItem& it : g_integ)
+                if (it.path == r.key.substr(10)) spawn({"wl-copy", "--", it.snippet});
         if (r.key == "avatarReset") sendSet("avatarPicture", "");
         if (r.key == "groupLooksReset") sendSet("groupLooks", "-");
         if (r.key == "fontWeightReset") { sendSet("fontWeightText", "450"); sendSet("fontWeightTitle", "550"); }
@@ -5946,6 +6073,7 @@ int main() {
     if (g.page < static_cast<int>(g.pages.size()) && g.pages[g.page].name == "Hyprland") loadHypr();
     if (g.page < static_cast<int>(g.pages.size()) && g.pages[g.page].name == "Niri") loadNiri();
     if (g.page < static_cast<int>(g.pages.size()) && (g.pages[g.page].name == "System" || g.pages[g.page].name == "General")) loadSystem();
+    if (g.page < static_cast<int>(g.pages.size()) && g.pages[g.page].name == "System") loadIntegrations();
     if (g.page < static_cast<int>(g.pages.size()) && g.pages[g.page].name == "Appearance") { loadThemes(); loadPresets(); }
 
     g.surface = wl_compositor_create_surface(g.compositor);
