@@ -21,9 +21,10 @@ bloom-shell.
   code, follow the M3 Expressive guidelines (m3.material.io), not taste and not what upstream happens to do.
 - **The shell does not look as good as its QML predecessor yet, and closing that gap is the current main work.** Visual polish,
   motion and consistency come before new features. When you touch a surface, leave it closer to M3E than you found it.
-- Reuse what exists before adding new primitives: colors via `app.color("role")` / `color("role")` (matugen roles), shapes from
-  `src/shapes.h` (assets/shapes.txt), springs as in `src/tabanim.h`, page transitions as in `src/gui/pageslide.h`, the pop-in of
-  panels in `src/parts/13b_pop_reveal.inc`, icons via `drawIcon` / `icon`.
+- **New work is built on `src/m3e/m3e.h`** (tokens, springs, interaction state, type roles, primitives) and follows
+  `docs/design.md`, which holds the values and the patterns. Old surfaces are not patched toward M3E: they are rebuilt on it, one at a
+  time. The M3E bar is `barStyle` `m3e`; the agent limits widget (`src/parts/bloom_agents.inc`) is the reference widget.
+- Colors are matugen roles (`app.color("role")`), library shapes come from `assets/shapes.txt` (`shapePath`), icons via `drawIcon` / `icon`.
 - Icons are Material Symbols only (a subset font in `assets/fonts/`). A new icon name must be added to `MAP` in
   `tools/gen-material-assets.py`, then the font is regenerated with that script (it needs python-fonttools and the Material Symbols
   Rounded variable font). `python3 tools/check-material-map.py` must report no missing names.
@@ -32,8 +33,9 @@ bloom-shell.
 
 Upstream changes the same files we do, every week. Every line we change is a possible conflict, so:
 
-- **Add, don't rewrite.** Put new code in new files (`src/parts/NNx_name.inc`, a new header, a new script) and hook it in with a few
-  lines. Prefer a small call into your code over editing the middle of a long upstream function.
+- **Add, don't rewrite.** Our code goes in our own files (`src/parts/bloom_*.inc`, `src/m3e/`, new scripts). Upstream code only gets
+  one-line calls into it; every such hook is declared in `src/parts/bloom_hooks.inc`, so the list of places we touch stays visible.
+  Settings of ours are declared in `bloomKeys()` (`src/parts/bloom_config.inc`) instead of upstream's Config struct.
 - **No drive-by changes in upstream code**: no reformatting, reordering, renaming, comment rewording or warning fixes in lines you do
   not need to change. Don't run a formatter over whole files.
 - **Never rename by hand.** The end4pC -> bloom rename is mechanical (`tools/rename.pl`, applied as a merge filter); edits on top of
