@@ -46,8 +46,9 @@ bool bloomValid(const BloomKey& k, const std::string& v) {
     return k.valid ? k.valid(v) : true;
 }
 
-// barStyle "m3e" is the island layout drawn by the Material 3 Expressive rules: upstream's code sees "island", the file keeps "m3e".
-// It always groups its widgets into connected pills (groupStyle "pills"); the group style the user picked for the other bars is kept aside.
+// barStyle "m3e" is the full-width bar drawn by the Material 3 Expressive rules: upstream's code sees "panel", the file keeps "m3e".
+// Its widgets sit in pills of their own (it runs upstream's groupStyle "pills" for the frameless looks it gives the widgets); the group
+// style the user picked for the other bars is kept aside.
 bool g_bloomM3eBar = false;
 std::string g_bloomGroupStyle = "free";
 
@@ -58,7 +59,7 @@ void bloomConfigRead(const std::string& text, Config& next) {
     }
     g_bloomM3eBar = next.barStyle == "m3e";
     if (g_bloomM3eBar) {
-        next.barStyle = "island";
+        next.barStyle = "panel";
         std::string group;
         if (readStringKey(text, "groupStyle", group)) g_bloomGroupStyle = group;
         next.groupStyle = "pills";
@@ -71,12 +72,12 @@ std::string bloomConfigJson(const App&) {
     return out;
 }
 
-std::string bloomBarStyleName(const Config& cfg) { return g_bloomM3eBar && cfg.barStyle == "island" ? "m3e" : cfg.barStyle; }
-std::string bloomGroupStyleName(const Config& cfg) { return g_bloomM3eBar && cfg.barStyle == "island" ? g_bloomGroupStyle : cfg.groupStyle; }
+std::string bloomBarStyleName(const Config& cfg) { return g_bloomM3eBar && cfg.barStyle == "panel" ? "m3e" : cfg.barStyle; }
+std::string bloomGroupStyleName(const Config& cfg) { return g_bloomM3eBar && cfg.barStyle == "panel" ? g_bloomGroupStyle : cfg.groupStyle; }
 
 bool bloomConfigSet(App& app, const std::string& key, const std::string& value, std::string& error) {
     if (key == "barStyle") {
-        static bool inner = false;  // (the call below comes back here with "island")
+        static bool inner = false;  // (the call below comes back here with "panel")
         if (inner) return false;
         const bool was = g_bloomM3eBar;
         g_bloomM3eBar = value == "m3e";
@@ -85,7 +86,7 @@ bool bloomConfigSet(App& app, const std::string& key, const std::string& value, 
         if (!was) g_bloomGroupStyle = app.cfg.groupStyle;
         app.cfg.groupStyle = "pills";
         inner = true;
-        error = setConfig(app, "barStyle", "island");
+        error = setConfig(app, "barStyle", "panel");
         inner = false;
         drawAll(app);
         return true;

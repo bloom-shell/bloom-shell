@@ -48,25 +48,28 @@ Actions fire on release, press feedback is immediate.
 
 ## The M3E bar
 
-`barStyle` `m3e` ("Expressive" in Settings). Tiers, from the back:
+`barStyle` `m3e` ("Expressive" in Settings), modelled on bloom-shell's QML bar:
 
-1. The bar: islands as full pills on `surface`, 40 tall (the lowest tier, so everything on it reads).
-2. Groups: the widgets of a zone as a connected group on `secondary_container` (tinted: a neutral container tier reads as gray on the
-   near-neutral schemes wallpapers give), 32 tall, 4 px from the island's edge, outer corners full, inner corners 8, 6 px apart
-   (the M3E bar always groups; the user's group style is kept for the other bar styles).
-3. Accents inside a group, 4 px in (24 tall, so their full corners are concentric with the group's): the one bright thing of a widget,
-   from the accent roles (`primary`, `tertiary`; a ring in the usage color for the agents).
+1. The bar: full width, 40 tall, on `surface` (the lowest tier, so everything on it reads).
+2. Pills: each widget in a pill of its own, 32 tall, full corners, 10 px apart. The pill's color says what the widget is:
+   `primary_container` by default, `secondary_container` for media and tray, `tertiary_container` for resources, and one bright
+   `primary` pill for the status icons (network, volume, bluetooth, notifications). Workspaces, avatar, launcher, tools and the active
+   window have none.
+3. Accents inside a pill, 4 px in (24 tall, so their full corners are concentric with the pill's): the time in a `primary` pill, the
+   agents' usage ring.
+
+Text is 15 px, the shell's weight; numbers that change use tabular figures. The font is Google Sans Flex with Google Sans for the scripts
+Flex lacks (Cyrillic...).
 
 Widgets made for it:
 
-- are a segment of their group: hover and press as an animated state layer clipped to the segment, the corners squeezing a little
-  while pressed;
-- when they open a card, become the selected segment: fully round, `secondary` (one step brighter than the group), filled icon;
-- mix the accent families (primary, secondary, tertiary) across the bar instead of painting everything one color, and keep color for
-  meaning (a limit near its end turns tertiary, then error).
+- hover and press as an animated state layer over their pill, the corners squeezing a little while pressed; icons in the shared status
+  pill are icon buttons of their own;
+- when they open something, their pill turns `primary` until it closes;
+- keep color for meaning (a limit near its end turns tertiary, then error).
 
-Rebuilt so far: clock (date label + time in a primary pill), power (a tertiary disc that squeezes when pressed), agent limits. The other
-upstream widgets keep their own look inside the groups until they are rebuilt.
+Rebuilt so far: clock, power, the status icons, agent limits. The other upstream widgets keep their frameless look inside their pills
+until they are rebuilt.
 
 ## Building a widget
 

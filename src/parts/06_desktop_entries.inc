@@ -928,13 +928,13 @@ void paintBarShadow(cairo_t* cr, const Bar& bar) {
 
 void drawGroupCells(cairo_t* cr, const Bar& bar) {
     const App& app = *bar.app;
+    if (bloomDrawCells(cr, bar)) return;
     if (!groupHasCells(app.cfg)) return;
-    const double h = bloomCellHeight(app, kQuickBox + 2 * kGroupPad), y = (bar.height - h) / 2.0;
+    const double h = kQuickBox + 2 * kGroupPad, y = (bar.height - h) / 2.0;
     for (const GroupSpan& g : bar.groups) {
         if (g.hidden) continue;
         roundedRectCorners(cr, g.x0, y, g.x1 - g.x0, h, g.rl, g.rr, g.rr, g.rl);
-        if (const char* own = bloomCellColor(app)) setSource(cr, app.color(own));
-        else if (hexColorText(app.cfg.groupColor)) {
+        if (hexColorText(app.cfg.groupColor)) {
             unsigned rgb = 0;
             std::sscanf(app.cfg.groupColor.c_str() + 1, "%x", &rgb);
             setSource(cr, Color{((rgb >> 16) & 255) / 255.0, ((rgb >> 8) & 255) / 255.0, (rgb & 255) / 255.0});
@@ -3059,9 +3059,9 @@ void draw(Bar& bar) {
         }
     }
 
-    if (hasSlot(bar, "network") && paintStyle(app, "network") == "m3") {
+    if (hasSlot(bar, "network") && !bloomPaints(app, "network") && paintStyle(app, "network") == "m3") {
         drawNetworkM3(cr, app, networkX(bar), bar.height);
-    } else if (hasSlot(bar, "network")) {
+    } else if (hasSlot(bar, "network") && !bloomPaints(app, "network")) {
         const bool nh = app.hoverBar == &bar && hitTest(bar, app.pointerX, app.pointerY) == HitNetwork;
         const double nx = networkX(bar), ny = (bar.height - kQuickBox) / 2.0, nhgt = kQuickBox;
         const std::string ns = widgetStyle(app, "network");
@@ -3160,12 +3160,12 @@ void draw(Bar& bar) {
         }
     }
 
-    if (hasSlot(bar, "bluetooth")) btBarPaint(cr, app, bar);
+    if (hasSlot(bar, "bluetooth") && !bloomPaints(app, "bluetooth")) btBarPaint(cr, app, bar);
     if (hasSlot(bar, "drives")) drivesBarPaint(cr, app, bar);
     if (hasSlot(bar, "privacy")) privacyBarPaint(cr, app, bar);
-    if (hasSlot(bar, "volume") && paintStyle(app, "volume") == "m3") {
+    if (hasSlot(bar, "volume") && !bloomPaints(app, "volume") && paintStyle(app, "volume") == "m3") {
         drawVolumeM3(cr, app, volumeX(bar), bar.height);
-    } else if (hasSlot(bar, "volume")) {
+    } else if (hasSlot(bar, "volume") && !bloomPaints(app, "volume")) {
         const bool vh = app.hoverBar == &bar && hitTest(bar, app.pointerX, app.pointerY) == HitVolume;
         const double vx = volumeX(bar), vy = (bar.height - kQuickBox) / 2.0, vw = volumeW(app), vhgt = kQuickBox, ve = softExtra(app, "volume");
         const std::string vs = widgetStyle(app, "volume");
@@ -3330,7 +3330,7 @@ void draw(Bar& bar) {
         }
     }
 
-    if (hasSlot(bar, "notifications")) {
+    if (hasSlot(bar, "notifications") && !bloomPaints(app, "notifications")) {
         const bool nh = app.hoverBar == &bar && hitTest(bar, app.pointerX, app.pointerY) == HitNotif;
         const double nw = notifW(app), nhgt = std::max<double>(kQuickBox, roundBtnW(app, "notifications")), nx = notifX(bar), ny = (bar.height - nhgt) / 2.0;
         const bool any = app.notifCount > 0;

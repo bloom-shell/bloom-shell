@@ -311,11 +311,12 @@ double cellInsetL(const App& app, const std::string& m) { return m == "network" 
 
 // The gap between two widgets keeps the visible space between their shapes: a cell reaches kGroupPad beyond the widget on each side.
 double moduleGap(const App& app, const std::string& a, const std::string& b) {
+    if (const double own = bloomModuleGap(app, a, b); own >= 0) return own;
     const double base = isDivider(a) || isDivider(b) ? std::max(isDivider(a) ? dividerSpacingOf(app.cfg, dividerIndex(a)) : 0, isDivider(b) ? dividerSpacingOf(app.cfg, dividerIndex(b)) : 0) : app.cfg.barSpacing;
     if (!groupHasCells(app.cfg)) return base;
     const bool ca = hasGroupCell(app.cfg, a), cb = hasGroupCell(app.cfg, b);
     const double pads = (ca ? kGroupPad : 0) + (cb ? kGroupPad : 0);
-    return (ca && cb ? bloomGroupSpacing(app, app.cfg.groupSpacing) : base) + pads;
+    return (ca && cb ? app.cfg.groupSpacing : base) + pads;
 }
 
 // From the side of an island, notch or split body to the first widget: with cells it is the gap above and below a cell plus the pad of the
@@ -327,7 +328,7 @@ double bodyPad(const App& app) {
 // Cells: one per widget that has one. The run of neighbouring cells (cut by a divider, a free widget or the end of a zone) decides the corners.
 void groupCells(const App& app, Bar& bar, const std::vector<std::string>& mods, double x) {
     if (!groupHasCells(app.cfg) || sideBar(app)) return;
-    const double full = bloomCellHeight(app, kQuickBox + 2 * kGroupPad) / 2.0, mid = bloomCellMidRadius(app, kGroupMidRadius);
+    const double full = (kQuickBox + 2 * kGroupPad) / 2.0, mid = kGroupMidRadius;
     const bool joined = app.cfg.groupStyle == "pills";
     size_t runStart = bar.groups.size();
     bool open = false;
