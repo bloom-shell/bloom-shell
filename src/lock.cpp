@@ -7,6 +7,7 @@
 #include <gdk-pixbuf/gdk-pixbuf.h>
 #include <librsvg/rsvg.h>
 #include <pango/pangocairo.h>
+#include <arpa/inet.h>
 #include <dirent.h>
 #include <fcntl.h>
 #include <langinfo.h>
@@ -18,7 +19,9 @@
 #include <signal.h>
 #include <sys/mman.h>
 #include <sys/prctl.h>
+#include <sys/socket.h>
 #include <sys/stat.h>
+#include <sys/un.h>
 #include <sys/wait.h>
 #include <unistd.h>
 #include <wayland-client.h>
@@ -563,22 +566,79 @@ int pamConv(int n, const pam_message** msg, pam_response** resp, void* data) {
     return PAM_SUCCESS;
 }
 
+bool loginKeyringUnlocked() {
+    FILE* pipe = popen("busctl --user --timeout=2s get-property org.freedesktop.secrets "
+                       "/org/freedesktop/secrets/collection/login org.freedesktop.Secret.Collection Locked 2>/dev/null", "r");
+    if (!pipe) return false;
+    char state[32]{};
+    const bool unlocked = std::fgets(state, sizeof state, pipe) && std::strcmp(state, "b false\n") == 0;
+    return pclose(pipe) == 0 && unlocked;
+}
+
+enum class KeyringUnlock { Unavailable, Failed, Accepted };
+
+KeyringUnlock unlockKeyringAt(const std::string& path, const std::string& password) {
+    sockaddr_un address{};
+    struct stat info{};
+    if (path.size() >= sizeof address.sun_path || lstat(path.c_str(), &info) != 0 ||
+        !S_ISSOCK(info.st_mode) || info.st_uid != geteuid())
+        return KeyringUnlock::Unavailable;
+    address.sun_family = AF_UNIX;
+    std::memcpy(address.sun_path, path.c_str(), path.size() + 1);
+    const int fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
+    if (fd < 0) return KeyringUnlock::Unavailable;
+
+    const timeval timeout{2, 0};
+    ucred peer{};
+    socklen_t peerSize = sizeof peer;
+    if (setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &timeout, sizeof timeout) != 0 ||
+        setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof timeout) != 0 ||
+        connect(fd, reinterpret_cast<const sockaddr*>(&address), sizeof address) != 0 ||
+        getsockopt(fd, SOL_SOCKET, SO_PEERCRED, &peer, &peerSize) != 0 || peer.uid != geteuid()) {
+        close(fd);
+        return KeyringUnlock::Unavailable;
+    }
+
+    const auto sendAll = [fd](const void* data, size_t size) {
+        auto* bytes = static_cast<const char*>(data);
+        while (size > 0) {
+            const ssize_t sent = send(fd, bytes, size, MSG_NOSIGNAL);
+            if (sent < 0 && errno == EINTR) continue;
+            if (sent <= 0) return false;
+            bytes += sent;
+            size -= sent;
+        }
+        return true;
+    };
+
+    // GNOME Keyring's PAM control protocol starts with a credentials byte,
+    // followed by a big-endian packet containing the unlock opcode and password.
+    constexpr uint32_t unlockOp = 1, success = 0;
+    const uint32_t passwordSize = static_cast<uint32_t>(password.size());
+    const uint32_t request[] = {htonl(12 + passwordSize), htonl(unlockOp), htonl(passwordSize)};
+    uint32_t reply[2]{};
+    const char credentials = 0;
+    const bool accepted = sendAll(&credentials, 1) && sendAll(request, sizeof request) &&
+        sendAll(password.data(), password.size()) &&
+        recv(fd, reply, sizeof reply, MSG_WAITALL) == sizeof reply &&
+        ntohl(reply[0]) == sizeof reply && ntohl(reply[1]) == success;
+    close(fd);
+    return accepted ? KeyringUnlock::Accepted : KeyringUnlock::Failed;
+}
+
 void unlockKeyring(const std::string& password) {
     std::string cfg;
     jsonValue(readFile(configFile()), "unlockKeyring", cfg);
-    if (cfg == "0") return;
-    std::string state;
-    if (FILE* f = popen("busctl --user get-property org.freedesktop.secrets /org/freedesktop/secrets/collection/login org.freedesktop.Secret.Collection Locked 2>/dev/null", "r")) {
-        char buf[64] = {};
-        const size_t n = fread(buf, 1, sizeof buf - 1, f);
-        pclose(f);
-        state.assign(buf, n);
-    }
-    if (state.rfind("b false", 0) == 0) return;
-    if (FILE* p = popen("killall -q -u \"$(id -un)\" gnome-keyring-daemon; exec gnome-keyring-daemon --daemonize --login >/dev/null 2>&1", "w")) {
-        (void)!fwrite(password.data(), 1, password.size(), p);
-        pclose(p);
-    }
+    if (cfg == "0" || loginKeyringUnlocked()) return;
+
+    KeyringUnlock result = KeyringUnlock::Unavailable;
+    const char* control = std::getenv("GNOME_KEYRING_CONTROL");
+    const char* runtime = std::getenv("XDG_RUNTIME_DIR");
+    if (control && *control) result = unlockKeyringAt(std::string(control) + "/control", password);
+    if (result == KeyringUnlock::Unavailable && runtime && *runtime)
+        result = unlockKeyringAt(std::string(runtime) + "/keyring/control", password);
+    if (result != KeyringUnlock::Unavailable && (result != KeyringUnlock::Accepted || !loginKeyringUnlocked()))
+        std::fprintf(stderr, "end4pC-lock: GNOME login keyring could not be unlocked\n");
 }
 
 bool pamCheck(const std::string& user, std::string password) {
