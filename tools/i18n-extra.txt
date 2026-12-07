@@ -350,3 +350,9 @@ lines against HEAD
 current
 remote only
 yt-dlp is not installed
+used
+resets at
+on
+session open
+sessions open
+tokens in the 5 hour window
