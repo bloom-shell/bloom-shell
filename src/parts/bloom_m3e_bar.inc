@@ -1,19 +1,23 @@
 // The Material 3 Expressive bar (barStyle "m3e", docs/design.md). Geometry: upstream's island layout, the islands full pills on `surface`
-// (the lowest tier), the widgets grouped into connected pills on surface-container-high (30 tall, outer corners full, inner 4), and inside a
-// group the accents: 22 tall pills and discs 4 px in, so every corner is concentric. The widgets rebuilt for it (clock, power, agents) are
+// (the lowest tier), the widgets grouped into connected pills on secondary-container (32 tall, 4 px from the island, outer corners full,
+// inner 8, 6 px apart), and inside a group the accents: 24 tall pills and discs 4 px in, so every corner is concentric. The widgets rebuilt for it (clock, power, agents) are
 // drawn here; the others keep upstream's look inside the groups until they are rebuilt.
 // Part of main.cpp: included at the end, inside its anonymous namespace.
 
 bool bloomM3eBar(const App& app) { return g_bloomM3eBar && app.cfg.barStyle == "island"; }
 
-constexpr double kM3eCellH = kQuickBox + 2 * kGroupPad;   // a group's height (30)
-constexpr double kM3eAccentInset = m3e::space::x1;         // accents sit 4 px inside their group
-constexpr double kM3eAccentH = kM3eCellH - 2 * kM3eAccentInset;  // 22
+constexpr double kM3eCellH = m3e::size::buttonXs;               // a group's height (32)
+constexpr double kM3eAccentInset = m3e::space::x1;                // accents sit 4 px inside their group
+constexpr double kM3eAccentH = kM3eCellH - 2 * kM3eAccentInset;  // 24
 constexpr double kM3eControl = m3e::size::buttonXs;    // controls of cards and popups (the bar's are its groups)
 
 double bloomIslandRadius(const App& app, double height, double fallback) { return bloomM3eBar(app) ? m3e::corner::full(height) : fallback; }
-double bloomIslandPad(const App&, double fallback) { return fallback; }  // (the groups' own pad keeps them concentric with the island)
-double bloomCellMidRadius(const App& app, double fallback) { return bloomM3eBar(app) ? m3e::corner::xs : fallback; }
+// From the island's side to the first widget: the group sits as far from the side as from the top (4), plus the group's own pad.
+double bloomIslandPad(const App& app, double fallback) { return bloomM3eBar(app) ? (kBarHeight - kM3eCellH) / 2 + kGroupPad : fallback; }
+double bloomCellMidRadius(const App& app, double fallback) { return bloomM3eBar(app) ? m3e::corner::s : fallback; }
+double bloomCellHeight(const App& app, double fallback) { return bloomM3eBar(app) ? kM3eCellH : fallback; }
+double bloomGroupSpacing(const App& app, double fallback) { return bloomM3eBar(app) ? 6 : fallback; }
+const char* bloomCellColor(const App& app) { return bloomM3eBar(app) ? "secondary_container" : nullptr; }
 
 // The bar is the lowest tier in every style: its groups and controls sit on brighter ones.
 const char* bloomBarSurface(const App&) { return "surface"; }
@@ -49,21 +53,22 @@ void placeControl(BarControl& c, const Bar& bar, double slot, double width) {
     c.rl = c.rr = kM3eCellH / 2;
     for (const GroupSpan& g : bar.groups)
         if (g.x0 <= c.box.x + 1 && c.box.x + c.box.w <= g.x1 + 1) {
-            c.rl = std::abs(g.x0 - c.box.x) < 1 ? g.rl : m3e::corner::xs;
-            c.rr = std::abs(g.x1 - c.box.x - c.box.w) < 1 ? g.rr : m3e::corner::xs;
+            c.rl = std::abs(g.x0 - c.box.x) < 1 ? g.rl : m3e::corner::s;
+            c.rr = std::abs(g.x1 - c.box.x - c.box.w) < 1 ? g.rr : m3e::corner::s;
         }
 }
 
-// A segment's feedback: when selected it goes fully round and secondary-container (as a selected segment of a connected button group),
+// A segment's feedback: when selected it goes fully round and `secondary` (the selected segment of a connected group, one step brighter
+// than the group),
 // the state layer in its content color on top; the corners squeeze a little while pressed. Returns the content color.
 m3e::Rgb paintSegment(cairo_t* cr, const App& app, const BarControl& c) {
     const double on = std::clamp(c.ia.select.value, 0.0, 1.0), full = c.box.h / 2;
     const double squeeze = std::clamp(c.ia.morph.value, 0.0, 1.2) * 4;
     const double rl = std::max(2.0, c.rl + (full - c.rl) * c.ia.select.value - squeeze), rr = std::max(2.0, c.rr + (full - c.rr) * c.ia.select.value - squeeze);
-    const m3e::Rgb content = m3e::mix(role(app, "on_surface_variant"), role(app, "on_secondary_container"), on);
+    const m3e::Rgb content = m3e::mix(role(app, "on_secondary_container"), role(app, "on_secondary"), on);
     if (on > 0) {
         m3e::path(cr, c.box, rl, rr, rr, rl);
-        m3e::source(cr, role(app, "secondary_container"), on);
+        m3e::source(cr, role(app, "secondary"), on);
         cairo_fill(cr);
     }
     if (c.ia.layer() > 0) {
@@ -86,7 +91,7 @@ PangoLayout* measureLayout() {
 // Clock: the date as a label, the time in a primary pill (the one bright thing of its group).
 
 const m3e::TextStyle kM3eClockDate{m3e::type::labelLarge};
-const m3e::TextStyle kM3eClockTime{m3e::type::titleSmall, true, true};
+const m3e::TextStyle kM3eClockTime{m3e::type::titleMedium, true, true};
 constexpr double kM3eClockLead = 12, kM3eClockGap = 8, kM3eTimePad = 10;
 
 BarControl g_clockBtn;

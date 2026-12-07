@@ -138,10 +138,10 @@ std::string agoText(long long at) {
 
 
 // ---------------------------------------------------------------------------------------------------------------------------------------
-// The bar widget, a segment of its group: the agent's icon inside a ring that fills as the limit is used, and the number. It stays
+// The bar widget, a segment of its group: a ring that fills as the limit is used, and the number. It stays
 // selected while its card is open.
 
-constexpr double kRingD = kM3eAccentH, kRingStroke = 2.5, kAgentsGap = 6, kAgentsTrail = 10;
+constexpr double kRingD = kM3eAccentH - 4, kRingStroke = 3, kAgentsGap = 8, kAgentsTrail = 12;
 const m3e::TextStyle kAgentsLabel{m3e::type::labelLarge, true, true};
 
 BarControl g_agentsBtn;
@@ -153,7 +153,7 @@ std::string agentsBarText() {
 }
 
 double agentsBarWidth() {
-    return kM3eAccentInset + kRingD + kAgentsGap + m3e::textWidth(measureLayout(), agentsBarText(), kAgentsLabel) + kAgentsTrail - 2 * kGroupPad;
+    return kM3eAccentInset + 2 + kRingD + kAgentsGap + m3e::textWidth(measureLayout(), agentsBarText(), kAgentsLabel) + kAgentsTrail - 2 * kGroupPad;
 }
 
 // A circular progress indicator (M3): the active arc from the top, clockwise, a gap, then the track.
@@ -182,13 +182,12 @@ void agentsBarPaint(cairo_t* cr, App& app, Bar& bar) {
     const m3e::Rgb content = paintSegment(cr, app, c);
     const Agent* a = barAgent();
     const AgentWindow* w = a ? agentWindow(*a) : nullptr;
-    const double cy = c.box.y + c.box.h / 2, rx = c.box.x + kM3eAccentInset + kRingD / 2;
+    const double cy = c.box.y + c.box.h / 2, rx = c.box.x + kM3eAccentInset + 2 + kRingD / 2;
     const int used = w ? w->used : 0;
-    usageRing(cr, rx, cy, kRingD, used / 100.0, role(app, usageRole(used)), role(app, "outline_variant"));
-    drawIcon(cr, agentIcon(a ? a->id : ""), rx - 7, cy - 7, 14, toColor(content), c.ia.select.value > 0.5);
+    usageRing(cr, rx, cy, kRingD, used / 100.0, role(app, usageRole(used)), m3e::mix(content, role(app, "secondary_container"), 0.7));
     const m3e::Rgb ink = used >= 75 ? m3e::mix(role(app, usageRole(used)), content, c.ia.select.value) : content;
     PangoLayout* layout = pango_cairo_create_layout(cr);
-    m3e::text(cr, layout, agentsBarText(), kAgentsLabel, c.box.x + kM3eAccentInset + kRingD + kAgentsGap, cy, ink);
+    m3e::text(cr, layout, agentsBarText(), kAgentsLabel, c.box.x + kM3eAccentInset + 2 + kRingD + kAgentsGap, cy, ink);
     g_object_unref(layout);
 }
 
