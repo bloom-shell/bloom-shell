@@ -383,6 +383,7 @@ void swStep(App& app, int dir, bool sticky) {
         [](void* d, zwlr_layer_surface_v1*) { closeSwitcher(*static_cast<App*>(d)); }};
     zwlr_layer_surface_v1_add_listener(S.layer, &kSwListener, &app);
     wl_surface_commit(S.surface);
+    bloomFocusGrab(app, S.surface, [](App& a) { closeSwitcher(a); });
 }
 
 int swCardAt(const Switcher& S, double x, double y) {

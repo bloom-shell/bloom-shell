@@ -95,6 +95,9 @@
 #include "ext-foreign-toplevel-list-v1-client-protocol.h"
 #include "ext-image-capture-source-v1-client-protocol.h"
 #include "ext-image-copy-capture-v1-client-protocol.h"
+#ifdef BLOOM_HAVE_FOCUS_GRAB
+#include "hyprland-focus-grab-v1-client-protocol.h"
+#endif
 #include "hidpi.h"
 #include "monitor_wallpapers.h"
 #include "notify_dbus.h"
@@ -190,6 +193,7 @@ namespace {
 #include "parts/bloom_m3e_bar.inc"
 #include "parts/bloom_agents.inc"
 #include "parts/bloom_watchers.inc"
+#include "parts/bloom_focus.inc"
 }
 
 int runShellDetached() {

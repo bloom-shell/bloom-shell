@@ -33,3 +33,10 @@ bool bloomPointerButton(App& app, uint32_t button, bool pressed);
 bool bloomIpc(App& app, const std::string& cmd, std::string& reply);  // commands of our own parts (`bloom '<cmd>'`)
 void bloomTick(App& app, std::chrono::steady_clock::time_point now, int& timeoutMs);
 void bloomAudioWatcher(int& fd, pollfd& pfd, std::chrono::steady_clock::time_point now, int& timeoutMs);  // restarts `pactl subscribe` when it ends
+
+// Focus grabs (bloom_focus.inc): a surface that takes keyboard and pointer for itself while it is open.
+void bloomRegistryGlobal(App& app, wl_registry* registry, uint32_t name, const char* interface, uint32_t version);
+bool bloomFocusGrabs();  // the compositor has them (Hyprland)
+void bloomFocusGrab(App& app, wl_surface* surface, std::function<void(App&)> cleared, std::vector<wl_surface*> extra = {});
+void bloomFocusRelease(wl_surface* surface);
+void dockGridClose(App& app);  // (upstream's, declared for the grab of the app grid, which opens above its definition)

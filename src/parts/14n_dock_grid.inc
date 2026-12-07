@@ -72,6 +72,7 @@ void dockGridOpen(App& app) {
     D.gridText.clear();
     dockGridFilter(app);
     zwlr_layer_surface_v1_set_keyboard_interactivity(D.layer, ZWLR_LAYER_SURFACE_V1_KEYBOARD_INTERACTIVITY_EXCLUSIVE);
+    bloomFocusGrab(app, D.surface, [](App& a) { dockGridClose(a); });
     D.moving = true;
 }
 
@@ -79,6 +80,7 @@ void dockGridClose(App& app) {
     DockState& D = app.dock;
     if (!D.gridOpen || D.gridClosing) return;
     D.gridClosing = true;
+    bloomFocusRelease(D.surface);
     zwlr_layer_surface_v1_set_keyboard_interactivity(D.layer, ZWLR_LAYER_SURFACE_V1_KEYBOARD_INTERACTIVITY_NONE);
     D.gridStart = std::chrono::steady_clock::now();
     D.gridT = 0;

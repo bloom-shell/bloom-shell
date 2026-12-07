@@ -73,6 +73,7 @@ void tabletRemoved(void* data, zwp_tablet_tool_v2*) {
 }
 void inputSurfaceDestroyed(App& a, wl_surface* surface) {
     if (!surface) return;
+    bloomFocusRelease(surface);
     ++a.inputGeneration;
     if (a.mouseSurface == surface) a.mouseSurface = nullptr;
     if (a.inputSurface == surface) {
