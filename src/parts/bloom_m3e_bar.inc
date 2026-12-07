@@ -331,7 +331,7 @@ const std::vector<std::string>& m3eOwnModules() {
 bool bloomPaints(const App& app, const char* module) {
     if (!bloomM3eBar(app)) return false;
     const auto& mods = m3eOwnModules();
-    return std::find(mods.begin(), mods.end(), module) != mods.end();
+    return std::find(mods.begin(), mods.end(), module) != mods.end() || std::strcmp(module, "aiusage") == 0;  // (bloom_agents.inc's)
 }
 
 double m3eModuleWidth(const App& app, const std::string& m) {

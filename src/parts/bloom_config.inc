@@ -10,23 +10,10 @@ struct BloomKey {
     const char* hint = "";              // what `bloom set` answers to a wrong value
 };
 
-// A comma-separated list of distinct agents, in the order the bar tries them.
-bool validAgentOrder(const std::string& v) {
-    if (v.empty()) return false;
-    std::vector<std::string> seen;
-    std::stringstream ss(v);
-    for (std::string id; std::getline(ss, id, ',');) {
-        if (id != "claude" && id != "codex" && id != "antigravity") return false;
-        if (std::find(seen.begin(), seen.end(), id) != seen.end()) return false;
-        seen.push_back(id);
-    }
-    return true;
-}
-
 std::vector<BloomKey>& bloomKeys() {
     static std::vector<BloomKey> keys = {
-        {"agentsWindow", "weekly", {"weekly", "session"}, nullptr, "value must be weekly or session"},
-        {"agentsOrder", "claude,codex,antigravity", {}, validAgentOrder, "a comma-separated order of claude, codex and antigravity"},
+        {"aiMain", "claude", {"claude", "codex", "antigravity"}, nullptr, "value must be claude, codex or antigravity"},
+        {"aiWindow", "weekly", {"weekly", "session"}, nullptr, "value must be weekly or session"},
     };
     return keys;
 }

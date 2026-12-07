@@ -147,7 +147,7 @@ void barModulesSync(App& app) {
     const bool daily = app.deskClock.open() && app.cfg.clockStyle == "daily";
     weatherSvcWant(app, inBarLayout(app, "weather") || app.weather.open() || daily);
     weatherSvcConfigure(app);
-    aiSvcWant(app, inBarLayout(app, "aiusage"));
+    aiSvcWant(app, inBarLayout(app, "aiusage") && !bloomPaints(app, "aiusage"));
     if (inBarLayout(app, "activewindow")) awinRead(app);
     barModulesRead(app);
     syncCava(app);
