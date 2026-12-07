@@ -31,7 +31,6 @@ xdg-utils
 xdg-user-dirs
 gnome-keyring
 libsecret
-polkit-kde-agent
 geoclue
 dbus
 
@@ -85,7 +84,6 @@ ddcutil
 # --- launchers and small tools the key binds call
 curl
 wlsunset
-ydotool
 pacman-contrib
 
 # --- file manager (the default one; Super+E and 'Show in folder' open it)

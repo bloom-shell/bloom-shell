@@ -35,7 +35,6 @@ xdg-utils
 xdg-user-dirs
 gnome-keyring
 libsecret
-polkit-kde
 geoclue2
 dbus
 
@@ -83,7 +82,6 @@ ddcutil
 # --- launchers and small tools the key binds call
 curl
 wlsunset
-ydotool
 
 # --- file manager (the default one; Super+E and 'Show in folder' open it)
 dolphin
