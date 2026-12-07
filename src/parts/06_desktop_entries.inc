@@ -3248,7 +3248,7 @@ void draw(Bar& bar) {
         pango_layout_set_font_description(layout, font);
     }
 
-    if (hasSlot(bar, "clock")) {
+    if (hasSlot(bar, "clock") && !bloomPaints(app, "clock")) {
         clockBarPaint(cr, app, layout, clockX(bar), bar.height, false);
         pango_layout_set_font_description(layout, font);
     }
@@ -3432,7 +3432,7 @@ void draw(Bar& bar) {
     }
 
     for (const char* mod : {"launcher", "power", "tools"}) {
-        if (!hasSlot(bar, mod)) continue;
+        if (!hasSlot(bar, mod) || bloomPaints(app, mod)) continue;
         const bool isL = std::string(mod) == "launcher", isT = std::string(mod) == "tools";
         const bool sh = app.hoverBar == &bar && hitTest(bar, app.pointerX, app.pointerY) == (isL ? HitLauncher : isT ? HitTools : HitPower);
         const double box = roundBtnW(app, mod), bw = roundBtnWide(app, mod), bx = slotX(bar, mod), by = (bar.height - box) / 2.0;

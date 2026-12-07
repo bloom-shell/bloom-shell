@@ -48,15 +48,24 @@ Actions fire on release, press feedback is immediate.
 
 ## The M3E bar
 
-`barStyle` `m3e` ("Expressive" in Settings): upstream's island layout with full-pill islands on `surface_container`, 40 px tall, 4 px of
-padding around 32 px (XS) controls, so the controls' full corners are concentric with the island. Widgets made for it:
+`barStyle` `m3e` ("Expressive" in Settings). Tiers, from the back:
 
-- are XS controls: a standard (containerless) icon button, or icon + label button with 12 px padding;
-- show hover and press as an animated state layer, the press as a corner squeeze to 8;
-- when they open a card, stay "on" while it is open (secondary-container fill, 12 px corners, filled icon);
-- keep color for meaning (a limit near its end turns tertiary, then error), not for decoration.
+1. The bar: islands as full pills on `surface`, 40 tall (the lowest tier, so everything on it reads).
+2. Groups: the widgets of a zone as a connected group on `surface_container_high`, 30 tall, outer corners full, inner corners 4
+   (the M3E bar always groups; the user's group style is kept for the other bar styles).
+3. Accents inside a group, 4 px in (22 tall, so their full corners are concentric with the group's): the one bright thing of a widget,
+   from the accent roles (`primary`, `tertiary`; a ring in the usage color for the agents).
 
-The upstream widgets inside it keep their own looks until they are rebuilt.
+Widgets made for it:
+
+- are a segment of their group: hover and press as an animated state layer clipped to the segment, the corners squeezing a little
+  while pressed;
+- when they open a card, become the selected segment: fully round, `secondary_container`, filled icon;
+- mix the accent families (primary, secondary, tertiary) across the bar instead of painting everything one color, and keep color for
+  meaning (a limit near its end turns tertiary, then error).
+
+Rebuilt so far: clock (date label + time in a primary pill), power (a tertiary disc that squeezes when pressed), agent limits. The other
+upstream widgets keep their own look inside the groups until they are rebuilt.
 
 ## Building a widget
 

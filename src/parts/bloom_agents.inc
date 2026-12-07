@@ -136,12 +136,12 @@ std::string agoText(long long at) {
     return m < 60 ? std::to_string(m) + "m" : h < 24 ? std::to_string(h) + "h" : std::to_string(h / 24) + "d";
 }
 
-Color toColor(const m3e::Rgb& c) { return {c.r, c.g, c.b}; }
 
 // ---------------------------------------------------------------------------------------------------------------------------------------
-// The bar widget: a standard XS button, icon and number, that stays "on" while its card is open.
+// The bar widget, a segment of its group: the agent's icon inside a ring that fills as the limit is used, and the number. It stays
+// selected while its card is open.
 
-constexpr double kAgentsPad = 12, kAgentsIcon = m3e::size::iconXs, kAgentsGap = 8;
+constexpr double kRingD = kM3eAccentH, kRingStroke = 2.5, kAgentsGap = 6, kAgentsTrail = 10;
 const m3e::TextStyle kAgentsLabel{m3e::type::labelLarge, true, true};
 
 BarControl g_agentsBtn;
@@ -153,40 +153,61 @@ std::string agentsBarText() {
 }
 
 double agentsBarWidth() {
-    static cairo_surface_t* s = cairo_image_surface_create(CAIRO_FORMAT_A8, 1, 1);
-    static cairo_t* cr = cairo_create(s);
-    static PangoLayout* layout = pango_cairo_create_layout(cr);
-    return kAgentsPad + kAgentsIcon + kAgentsGap + m3e::textWidth(layout, agentsBarText(), kAgentsLabel) + kAgentsPad;
+    return kM3eAccentInset + kRingD + kAgentsGap + m3e::textWidth(measureLayout(), agentsBarText(), kAgentsLabel) + kAgentsTrail - 2 * kGroupPad;
 }
 
-double bloomModuleWidth(const App& app, const std::string& module) {
-    if (module != "agents") return -1;
-    return sideBar(app) ? 0 : agentsBarWidth();
-}
-
-Hit bloomHitTest(const Bar& bar, double x) {
-    constexpr Hit kHitAgents = 5000;
-    if (!hasSlot(bar, "agents")) return HitNone;
-    const double sx = slotX(bar, "agents");
-    return x >= sx && x < sx + agentsBarWidth() ? kHitAgents : HitNone;
+// A circular progress indicator (M3): the active arc from the top, clockwise, a gap, then the track.
+void usageRing(cairo_t* cr, double cx, double cy, double d, double fraction, const m3e::Rgb& active, const m3e::Rgb& track) {
+    const double r = (d - kRingStroke) / 2, start = -M_PI / 2, gap = fraction > 0 && fraction < 1 ? 0.35 : 0;
+    const double end = start + 2 * M_PI * std::clamp(fraction, 0.0, 1.0);
+    cairo_set_line_width(cr, kRingStroke);
+    cairo_set_line_cap(cr, CAIRO_LINE_CAP_ROUND);
+    if (fraction < 1) {
+        cairo_new_sub_path(cr);
+        cairo_arc(cr, cx, cy, r, end + gap, start + 2 * M_PI - gap);
+        m3e::source(cr, track);
+        cairo_stroke(cr);
+    }
+    if (fraction > 0) {
+        cairo_new_sub_path(cr);
+        cairo_arc(cr, cx, cy, r, start, std::max(start + 0.05, end));
+        m3e::source(cr, active);
+        cairo_stroke(cr);
+    }
 }
 
 void agentsBarPaint(cairo_t* cr, App& app, Bar& bar) {
     BarControl& c = g_agentsBtn;
-    c.bar = &bar;
-    c.box = {slotX(bar, "agents"), (bar.height - kM3eControl) / 2.0, agentsBarWidth(), kM3eControl};
-    const m3e::Rgb content = paintStandardToggle(cr, app, c);
+    placeControl(c, bar, slotX(bar, "agents"), agentsBarWidth());
+    const m3e::Rgb content = paintSegment(cr, app, c);
     const Agent* a = barAgent();
     const AgentWindow* w = a ? agentWindow(*a) : nullptr;
-    const double cy = c.box.y + c.box.h / 2;
-    drawIcon(cr, agentIcon(a ? a->id : ""), c.box.x + kAgentsPad, cy - kAgentsIcon / 2, static_cast<int>(kAgentsIcon), toColor(content), c.ia.select.value > 0.5);
-    const m3e::Rgb ink = w && w->used >= 75 && c.ia.select.value < 0.5 ? role(app, usageRole(w->used)) : content;
+    const double cy = c.box.y + c.box.h / 2, rx = c.box.x + kM3eAccentInset + kRingD / 2;
+    const int used = w ? w->used : 0;
+    usageRing(cr, rx, cy, kRingD, used / 100.0, role(app, usageRole(used)), role(app, "outline_variant"));
+    drawIcon(cr, agentIcon(a ? a->id : ""), rx - 7, cy - 7, 14, toColor(content), c.ia.select.value > 0.5);
+    const m3e::Rgb ink = used >= 75 ? m3e::mix(role(app, usageRole(used)), content, c.ia.select.value) : content;
     PangoLayout* layout = pango_cairo_create_layout(cr);
-    m3e::text(cr, layout, agentsBarText(), kAgentsLabel, c.box.x + kAgentsPad + kAgentsIcon + kAgentsGap, cy, ink);
+    m3e::text(cr, layout, agentsBarText(), kAgentsLabel, c.box.x + kM3eAccentInset + kRingD + kAgentsGap, cy, ink);
     g_object_unref(layout);
 }
 
+double bloomModuleWidth(const App& app, const std::string& module) {
+    if (module == "agents") return sideBar(app) ? 0 : agentsBarWidth();
+    return m3eModuleWidth(app, module);
+}
+
+Hit bloomHitTest(const Bar& bar, double x) {
+    constexpr Hit kHitAgents = 5000;
+    if (hasSlot(bar, "agents")) {
+        const double sx = slotX(bar, "agents");
+        if (x >= sx && x < sx + agentsBarWidth()) return kHitAgents;
+    }
+    return m3eHitTest(bar, x);
+}
+
 void bloomBarPaint(cairo_t* cr, App& app, Bar& bar) {
+    m3eBarPaint(cr, app, bar);
     if (hasSlot(bar, "agents")) agentsBarPaint(cr, app, bar);
 }
 
@@ -201,7 +222,9 @@ struct AgentsCard {
     wl_surface* surface = nullptr;
     zwlr_layer_surface_v1* layer = nullptr;
     hidpi::SurfaceScale scale;
-    bool configured = false, onCard = false, pinned = false, wanted = false;
+    bool configured = false, onCard = false, wanted = false;
+    bool pinned = false;        // opened by `bloom agents open`: stays until closed the same way or by a click on the widget
+    bool suppressed = false;    // closed by a click: the hover does not open it again until the pointer has left the widget
     bool up = false;            // the bar is at the bottom: the card grows upwards
     int surfW = 0, surfH = 0;
     double cardH = 0;
@@ -452,8 +475,8 @@ bool bloomPointerButton(App& app, uint32_t button, bool pressed) {
     if (pressed) b.pressed = true;
     else if (b.pressed) {  // (an action fires on release)
         b.pressed = false;
-        if (g_card.pinned) closeAgentsCard();
-        else { g_card.pinned = true; openAgentsCard(app); }
+        if (g_card.wanted) { closeAgentsCard(); g_card.suppressed = true; }
+        else { g_card.suppressed = false; openAgentsCard(app); }
     }
     return true;
 }
@@ -479,7 +502,8 @@ void bloomTick(App& app, std::chrono::steady_clock::time_point now, int& timeout
     if (!inLayout) {
         if (g_card.surface) destroyAgentsCard(app);
         g_card.wanted = g_card.pinned = false;
-        clock.rest();
+        if (m3eControlsStep(app, clock.tick(t), app.inputButtons.count(0x110) > 0)) soon(16);
+        else clock.rest();
         return;
     }
 
@@ -490,10 +514,11 @@ void bloomTick(App& app, std::chrono::steady_clock::time_point now, int& timeout
     if (over || C.onCard) {
         C.leftAt = -1;
         if (over && C.hoverSince < 0) C.hoverSince = t;
-        if (!C.wanted && over && t - C.hoverSince >= 0.15) openAgentsCard(app);
-        else if (!C.wanted && over) soon(static_cast<int>((0.15 - (t - C.hoverSince)) * 1000) + 1);
+        if (!C.wanted && over && !C.suppressed && t - C.hoverSince >= 0.15) openAgentsCard(app);
+        else if (!C.wanted && over && !C.suppressed) soon(static_cast<int>((0.15 - (t - C.hoverSince)) * 1000) + 1);
     } else {
         C.hoverSince = -1;
+        C.suppressed = false;
         if (C.wanted && !C.pinned) {
             if (C.leftAt < 0) C.leftAt = t;
             if (t - C.leftAt >= 0.3) closeAgentsCard();
@@ -503,7 +528,7 @@ void bloomTick(App& app, std::chrono::steady_clock::time_point now, int& timeout
     b.ia.update(over, b.pressed && over, C.wanted);
 
     const double dt = clock.tick(t);
-    bool moving = false;
+    bool moving = m3eControlsStep(app, dt, app.inputButtons.count(0x110) > 0);
     if (b.ia.step(dt) && b.bar) { moving = true; draw(*const_cast<Bar*>(b.bar)); }
     if (C.surface) {
         bool cardMoving = C.reveal.step(dt);

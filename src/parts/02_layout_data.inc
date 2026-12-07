@@ -327,7 +327,7 @@ double bodyPad(const App& app) {
 // Cells: one per widget that has one. The run of neighbouring cells (cut by a divider, a free widget or the end of a zone) decides the corners.
 void groupCells(const App& app, Bar& bar, const std::vector<std::string>& mods, double x) {
     if (!groupHasCells(app.cfg) || sideBar(app)) return;
-    const double full = (kQuickBox + 2 * kGroupPad) / 2.0, mid = kGroupMidRadius;
+    const double full = (kQuickBox + 2 * kGroupPad) / 2.0, mid = bloomCellMidRadius(app, kGroupMidRadius);
     const bool joined = app.cfg.groupStyle == "pills";
     size_t runStart = bar.groups.size();
     bool open = false;

@@ -47,7 +47,9 @@ bool bloomValid(const BloomKey& k, const std::string& v) {
 }
 
 // barStyle "m3e" is the island layout drawn by the Material 3 Expressive rules: upstream's code sees "island", the file keeps "m3e".
+// It always groups its widgets into connected pills (groupStyle "pills"); the group style the user picked for the other bars is kept aside.
 bool g_bloomM3eBar = false;
+std::string g_bloomGroupStyle = "free";
 
 void bloomConfigRead(const std::string& text, Config& next) {
     for (BloomKey& k : bloomKeys()) {
@@ -55,7 +57,12 @@ void bloomConfigRead(const std::string& text, Config& next) {
         if (readStringKey(text, k.key, v) && bloomValid(k, v)) k.value = v;
     }
     g_bloomM3eBar = next.barStyle == "m3e";
-    if (g_bloomM3eBar) next.barStyle = "island";
+    if (g_bloomM3eBar) {
+        next.barStyle = "island";
+        std::string group;
+        if (readStringKey(text, "groupStyle", group)) g_bloomGroupStyle = group;
+        next.groupStyle = "pills";
+    }
 }
 
 std::string bloomConfigJson(const App&) {
@@ -65,17 +72,29 @@ std::string bloomConfigJson(const App&) {
 }
 
 std::string bloomBarStyleName(const Config& cfg) { return g_bloomM3eBar && cfg.barStyle == "island" ? "m3e" : cfg.barStyle; }
+std::string bloomGroupStyleName(const Config& cfg) { return g_bloomM3eBar && cfg.barStyle == "island" ? g_bloomGroupStyle : cfg.groupStyle; }
 
 bool bloomConfigSet(App& app, const std::string& key, const std::string& value, std::string& error) {
     if (key == "barStyle") {
         static bool inner = false;  // (the call below comes back here with "island")
         if (inner) return false;
+        const bool was = g_bloomM3eBar;
         g_bloomM3eBar = value == "m3e";
+        if (was && !g_bloomM3eBar) app.cfg.groupStyle = g_bloomGroupStyle;  // (back to the user's groups)
         if (!g_bloomM3eBar) return false;
+        if (!was) g_bloomGroupStyle = app.cfg.groupStyle;
+        app.cfg.groupStyle = "pills";
         inner = true;
         error = setConfig(app, "barStyle", "island");
         inner = false;
         drawAll(app);
+        return true;
+    }
+    if (key == "groupStyle" && g_bloomM3eBar) {  // (kept for the other bar styles; the M3E bar always groups)
+        if (!validGroupStyle(value)) { error = "value must be free, transparent, pills or separated"; return true; }
+        g_bloomGroupStyle = value;
+        saveConfig(app);
+        error.clear();
         return true;
     }
     BloomKey* k = bloomKey(key);

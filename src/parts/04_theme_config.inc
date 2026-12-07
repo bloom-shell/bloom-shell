@@ -566,7 +566,6 @@ bool loadConfig(App& app) {
         readStringKey(t, "barScreens", next.barScreens);
         readStringKey(t, "widgetScreen", next.widgetScreen);
         readStringKey(t, "barStyle", next.barStyle);
-        bloomConfigRead(t, next);
         readStringKey(t, "workspaceStyle", next.workspaceStyle);
         readStringKey(t, "specialWorkspaceIndicator", next.specialWorkspaceIndicator);
         readStringKey(t, "specialWorkspacePlacement", next.specialWorkspacePlacement);
@@ -574,6 +573,7 @@ bool loadConfig(App& app) {
         readIntKey(t, "dynamicIsland", next.dynamicIsland);
         readIntKey(t, "islandClick", next.islandClick);
         readStringKey(t, "groupStyle", next.groupStyle);
+        bloomConfigRead(t, next);  // (after barStyle and groupStyle: it may rewrite both)
         readStringKey(t, "lockAnimation", next.lockAnimation);
         readStringKey(t, "lockAnimationPace", next.lockAnimationPace);
         readIntKey(t, "groupSpacing", next.groupSpacing);
@@ -873,7 +873,7 @@ void saveConfig(const App& app) {
           << "  \"workspaceNumbers\": \"" << app.cfg.workspaceNumbers << "\",\n"
           << "  \"dynamicIsland\": " << app.cfg.dynamicIsland << ",\n"
           << "  \"islandClick\": " << app.cfg.islandClick << ",\n"
-          << "  \"groupStyle\": \"" << app.cfg.groupStyle << "\",\n"
+          << "  \"groupStyle\": \"" << bloomGroupStyleName(app.cfg) << "\",\n"
           << "  \"lockAnimation\": \"" << app.cfg.lockAnimation << "\",\n"
           << "  \"lockAnimationPace\": \"" << app.cfg.lockAnimationPace << "\",\n"
           << "  \"groupSpacing\": " << app.cfg.groupSpacing << ",\n"
