@@ -1,6 +1,6 @@
 -- end4pC window rules: the ones made in Settings > Hyprland > Rules. A plain text table, one rule per line, fields separated by a tab
 -- (~/.config/hypr/windowrules.tsv, written by Settings). Loaded by hyprland/end4pC.lua; `hyprctl reload` applies a change.
--- Fields: id, class, title, workspace, silent, monitor, mode (0 as it comes, 1 floating, 2 tiled), center, size (WxH), opacity (10-100), pin.
+-- Fields: id, class, title, workspace, silent, monitor, mode (0 as it comes, 1 floating, 2 tiled), center, size (WxH), opacity (10-100), pin, blur (0 as it comes, 1 off, 2 on).
 -- Hyprland matches the whole text: a plain class is exact and case blind, a plain title is a part of the title; anything with regex
 -- characters is used as the regular expression it is.
 
@@ -43,6 +43,7 @@ for line in f:lines() do
             local op = tonumber(p[10]) or 100
             if op < 100 then rule.opacity = string.format("%.2f", op / 100) end
             if p[11] == "1" then rule.pin = true end
+            if p[12] == "1" then rule.no_blur = true elseif p[12] == "2" then rule.no_blur = false end
             local ok, err = pcall(hl.window_rule, rule)
             if not ok then print("end4pC rules: " .. tostring(err)) end
         end

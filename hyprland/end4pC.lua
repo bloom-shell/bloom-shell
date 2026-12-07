@@ -75,12 +75,6 @@ do
     if not ok then print("end4pC keybinds: " .. tostring(err)) end
 end
 
--- Window rules made in Settings > Hyprland > Rules: a table (~/.config/hypr/windowrules.tsv). See hyprland/rules.lua.
-do
-    local ok, err = pcall(dofile, os.getenv("HOME") .. "/.config/end4pC/hyprland/rules.lua")
-    if not ok then print("end4pC rules: " .. tostring(err)) end
-end
-
 -- Settings app (end4pC-settings): a normal window, always floating, centred and with a fixed size.
 hl.window_rule({
     name  = "end4pC-settings",
@@ -89,11 +83,12 @@ hl.window_rule({
     float  = true,
     center = true,
     size   = "1000 720",
-    -- The app draws its own big rounded corners (more than a rule allows), so the compositor adds none.
-    rounding    = 0,
+    -- The app draws its own rounded corners (radius 36). The compositor rounds the window to the same radius, so a blur turned on in Rules
+    -- (or a see-through window) is cut to that shape and does not show in the corners. It adds no border or shadow of its own.
+    rounding    = 36,
     border_size = 0,
     no_shadow   = true,
-    no_blur     = true,   -- else the compositor blurs the whole rectangle and the transparent corners show it
+    no_blur     = true,   -- blur is off by default (a rule in Settings > Hyprland > Rules can turn it on)
     no_dim      = true,
     decorate    = false,
 })
@@ -106,11 +101,12 @@ hl.window_rule({
     float  = true,
     center = true,
     size   = "1240 740",
-    -- The app draws its own big rounded corners (more than a rule allows), so the compositor adds none.
-    rounding    = 0,
+    -- The app draws its own rounded corners (radius 36). The compositor rounds the window to the same radius, so a blur turned on in Rules
+    -- (or a see-through window) is cut to that shape and does not show in the corners. It adds no border or shadow of its own.
+    rounding    = 36,
     border_size = 0,
     no_shadow   = true,
-    no_blur     = true,   -- else the compositor blurs the whole rectangle and the transparent corners show it
+    no_blur     = true,   -- blur is off by default (a rule in Settings > Hyprland > Rules can turn it on)
     no_dim      = true,
     decorate    = false,
 })
@@ -150,7 +146,7 @@ hl.window_rule({
     float  = true,
     center = true,
     size   = "1240 740",
-    rounding    = 0,
+    rounding    = 36,
     border_size = 0,
     no_shadow   = true,
     no_blur     = true,
@@ -167,6 +163,13 @@ hl.window_rule({
     float  = true,
     center = true,
 })
+
+-- Window rules made in Settings > Hyprland > Rules: a table (~/.config/hypr/windowrules.tsv). See hyprland/rules.lua.
+do
+    local ok, err = pcall(dofile, os.getenv("HOME") .. "/.config/end4pC/hyprland/rules.lua")
+    if not ok then print("end4pC rules: " .. tostring(err)) end
+end
+-- (Loaded after the rules of the shell's own windows above: the last rule that matches wins, so a rule made here can change what they set, like the blur.)
 
 -- Start the shell with the session.
 hl.on("hyprland.start", function()

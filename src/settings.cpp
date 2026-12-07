@@ -2383,7 +2383,7 @@ void createWebapp(const std::string& raw) {
 // it is a regular expression (Hyprland matches the whole text). A plain title is a part of the title.
 struct RuleItem {
     std::string id, cls, title, monitor, size;
-    int workspace = 0, mode = 0, opacity = 100;  // mode: 0 as it comes, 1 floating, 2 tiled
+    int workspace = 0, mode = 0, opacity = 100, blur = 0;  // mode: 0 as it comes, 1 floating, 2 tiled; blur: 0 as it comes, 1 off, 2 on
     bool silent = false, center = false, pin = false;
 };
 std::vector<RuleItem> g_rules;
@@ -2437,7 +2437,7 @@ void saveRules() {
     std::ofstream f(rulesPath(), std::ios::trunc);
     for (const RuleItem& r : g_rules)
         f << ruleEsc(r.id) << '\t' << ruleEsc(r.cls) << '\t' << ruleEsc(r.title) << '\t' << r.workspace << '\t' << (r.silent ? 1 : 0) << '\t' << ruleEsc(r.monitor) << '\t' << r.mode << '\t'
-          << (r.center ? 1 : 0) << '\t' << ruleEsc(r.size) << '\t' << r.opacity << '\t' << (r.pin ? 1 : 0) << '\n';
+          << (r.center ? 1 : 0) << '\t' << ruleEsc(r.size) << '\t' << r.opacity << '\t' << (r.pin ? 1 : 0) << '\t' << r.blur << '\n';
     f.close();
     spawn({"hyprctl", "reload"});
 }
@@ -2452,6 +2452,8 @@ std::string ruleSummary(const RuleItem& r) {
     if (!r.size.empty()) p.push_back(r.size);
     if (r.opacity < 100) p.push_back(std::string(i18n::tr("Opacity")) + " " + std::to_string(r.opacity) + "%");
     if (r.pin) p.push_back(i18n::tr("Pinned"));
+    if (r.blur == 1) p.push_back(i18n::tr("No blur"));
+    if (r.blur == 2) p.push_back(i18n::tr("Blur"));
     if (p.empty()) return i18n::tr("No action yet: open the rule to choose what it does.");
     std::string o;
     for (const auto& s : p) o += (o.empty() ? "" : "  ·  ") + s;
@@ -2473,7 +2475,7 @@ void rebuildRuleRows() {
                 char exe[4096];
                 const ssize_t n = readlink("/proc/self/exe", exe, sizeof exe - 1);
                 const std::string dir = n > 0 ? std::string(exe, static_cast<size_t>(n)).substr(0, std::string(exe, static_cast<size_t>(n)).rfind('/') + 1) : "";
-                for (const char* name : {"play3r", "fil3s", "t3xt", "imag3s", "calculat3", "view3r", "part3d", "vid3os"}) {
+                for (const char* name : {"settings", "tools", "play3r", "fil3s", "t3xt", "imag3s", "calculat3", "view3r", "part3d", "vid3os", "softwar3"}) {
                     const std::string cls = std::string("end4pC-") + name;
                     if (!dir.empty() && access((dir + cls).c_str(), X_OK) == 0 && seen.insert(cls).second) r.opts.push_back({cls, cls});
                 }
@@ -2491,7 +2493,7 @@ void rebuildRuleRows() {
             if (g_ruleOpen != it.id) continue;
             g.val[k + "class"] = it.cls; g.val[k + "title"] = it.title; g.val[k + "workspace"] = std::to_string(it.workspace); g.val[k + "silent"] = it.silent ? "1" : "0";
             g.val[k + "monitor"] = it.monitor.empty() ? "-" : it.monitor; g.val[k + "mode"] = std::to_string(it.mode); g.val[k + "center"] = it.center ? "1" : "0";
-            g.val[k + "size"] = it.size; g.val[k + "opacity"] = std::to_string(it.opacity); g.val[k + "pin"] = it.pin ? "1" : "0";
+            g.val[k + "size"] = it.size; g.val[k + "opacity"] = std::to_string(it.opacity); g.val[k + "pin"] = it.pin ? "1" : "0"; g.val[k + "blur"] = std::to_string(it.blur);
             std::vector<Row> opts = {
                 {Text, k + "class", "App class", "A plain word is the exact class, whatever the capitals (firefox). With regex characters it is a regular expression."},
                 {Text, k + "title", "Title contains", "Optional: only the windows whose title has this text."},
@@ -2503,6 +2505,7 @@ void rebuildRuleRows() {
                 {Text, k + "size", "Size", "For a floating window, as WIDTHxHEIGHT in pixels, like 900x600. Empty for the size it asks for."},
                 {Slider, k + "opacity", "Opacity", "How see-through the window is (100 is solid).", {}, 30, 100, 5, "%"},
                 {Toggle, k + "pin", "Show on every workspace", "A floating window that follows you across workspaces."},
+                {Choice, k + "blur", "Blur", "Blur what is behind this app when it is see-through. Windows that draw their own rounded corners (Settings, Tools) look best without it.", {{"0", "As it comes"}, {"1", "Off"}, {"2", "On"}}},
                 {Info, k + "matches", "Open now", ""},
             };
             const int n = ruleCountOpen(it);
@@ -2523,6 +2526,7 @@ void loadRules() {
         r.id = ruleUnesc(f[0]); r.cls = ruleUnesc(f[1]); r.title = ruleUnesc(f[2]);
         r.workspace = std::atoi(f[3].c_str()); r.silent = f[4] == "1"; r.monitor = ruleUnesc(f[5]); r.mode = std::atoi(f[6].c_str());
         r.center = f[7] == "1"; r.size = ruleUnesc(f[8]); r.opacity = std::clamp(std::atoi(f[9].c_str()), 10, 100); r.pin = f[10] == "1";
+        r.blur = f.size() > 11 ? std::clamp(std::atoi(f[11].c_str()), 0, 2) : 0;
         if (!r.id.empty()) g_rules.push_back(r);
     }
     rebuildRuleRows();
@@ -2573,6 +2577,7 @@ void ruleSend(const std::string& keyIn, const std::string& valueIn) {
         }
         else if (field == "opacity") r.opacity = std::clamp(std::atoi(value.c_str()), 10, 100);
         else if (field == "pin") r.pin = value == "1";
+        else if (field == "blur") r.blur = std::clamp(std::atoi(value.c_str()), 0, 2);
         else return;
         saveRules();
         g_rulesRebuild = true;
