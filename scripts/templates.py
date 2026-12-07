@@ -178,20 +178,48 @@ def write_sequences(term):
         pass
 
 
-def ensure_line(conf, line, marker, purpose, snippet, comment):
-    """Adds `line` to the config file `conf` when no line holds `marker` yet, if integration.guard lets us."""
+# Where the colours used to be written (the end4-pC / illogical-impulse layout). Configs made for it (the installer's kitty.conf and
+# fish config, a hand-written include) still point there; they are moved to the new folder.
+LEGACY_DIR = STATE + "/quickshell/user/generated"
+
+
+def read_text(path):
     try:
-        with open(conf, encoding="utf-8") as f:
-            text = f.read()
+        with open(path, encoding="utf-8") as f:
+            return f.read()
     except OSError:
-        text = ""
-    if marker in text:
+        return None
+
+
+def ensure_line(conf, line, marker, purpose, snippet, comment):
+    """Makes the config file `conf` hold `line`: a line that holds `marker` (the file name) is replaced, else `line` is added.
+    Only when integration.guard lets us write the file."""
+    text = read_text(conf) or ""
+    lines = text.splitlines()
+    if line in lines:
         return
+    old = [i for i, l in enumerate(lines) if marker in l and not l.lstrip().startswith("#")]
     if not integration.guard(conf, purpose, snippet):
         return
+    if old:  # (an include of the old folder, or of a file that moved: point it here)
+        lines[old[0]] = line
+        new = "\n".join(lines) + "\n"
+    else:
+        new = text + ("\n" if text and not text.endswith("\n") else "") + "\n" + comment + "\n" + line + "\n"
     os.makedirs(os.path.dirname(conf), exist_ok=True)
-    with open(conf, "a", encoding="utf-8") as f:
-        f.write(("\n" if text and not text.endswith("\n") else "") + "\n" + comment + "\n" + line + "\n")
+    with open(conf, "w", encoding="utf-8") as f:
+        f.write(new)
+
+
+def move_legacy_paths(conf, purpose):
+    """Points the paths of the old colour folder in `conf` at the new one (e.g. the fish config that prints sequences.txt)."""
+    text = read_text(conf)
+    if not text:
+        return
+    new = text.replace(tilde(LEGACY_DIR) + "/", tilde(GEN) + "/").replace(LEGACY_DIR + "/", GEN + "/")
+    if new != text and integration.guard(conf, purpose):
+        with open(conf, "w", encoding="utf-8") as f:
+            f.write(new)
 
 
 def palette_256(p):
@@ -211,6 +239,7 @@ def apply_kitty(p, dark):
     lines += ["color%-3d              %s" % (n, p[k]) for n, k in palette_256(p)]
     write_text(KITTY_THEME, "\n".join(lines) + "\n")
     write_sequences(term)
+    move_legacy_paths(CONFIG + "/fish/config.fish", "fish: print the shell's terminal colours at start (sequences.txt)")
     include = "include " + tilde(KITTY_THEME)
     ensure_line(KITTY_CONF, include, os.path.basename(KITTY_THEME), "kitty: the shell's colours",
                 "programs.kitty.extraConfig = ''\n  " + include + "\n'';", "# Colours of the shell (bloom-shell > Settings > Appearance > Templates)")
