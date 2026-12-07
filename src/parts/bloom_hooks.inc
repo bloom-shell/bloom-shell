@@ -17,6 +17,9 @@ double bloomIslandRadius(const App& app, double height, double fallback);
 double bloomIslandPad(const App& app, double fallback);
 const char* bloomBarSurface(const App& app);
 double bloomCellMidRadius(const App& app, double fallback);
+double bloomCellHeight(const App& app, double fallback);
+double bloomGroupSpacing(const App& app, double fallback);
+const char* bloomCellColor(const App& app);  // nullptr: the user's group color
 bool bloomPaints(const App& app, const char* module);  // an upstream module our M3E bar draws itself (upstream skips its paint)
 
 // Bar modules of our own: width (-1: not ours), paint, hit test.

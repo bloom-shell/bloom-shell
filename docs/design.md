@@ -51,16 +51,17 @@ Actions fire on release, press feedback is immediate.
 `barStyle` `m3e` ("Expressive" in Settings). Tiers, from the back:
 
 1. The bar: islands as full pills on `surface`, 40 tall (the lowest tier, so everything on it reads).
-2. Groups: the widgets of a zone as a connected group on `surface_container_high`, 30 tall, outer corners full, inner corners 4
+2. Groups: the widgets of a zone as a connected group on `secondary_container` (tinted: a neutral container tier reads as gray on the
+   near-neutral schemes wallpapers give), 32 tall, 4 px from the island's edge, outer corners full, inner corners 8, 6 px apart
    (the M3E bar always groups; the user's group style is kept for the other bar styles).
-3. Accents inside a group, 4 px in (22 tall, so their full corners are concentric with the group's): the one bright thing of a widget,
+3. Accents inside a group, 4 px in (24 tall, so their full corners are concentric with the group's): the one bright thing of a widget,
    from the accent roles (`primary`, `tertiary`; a ring in the usage color for the agents).
 
 Widgets made for it:
 
 - are a segment of their group: hover and press as an animated state layer clipped to the segment, the corners squeezing a little
   while pressed;
-- when they open a card, become the selected segment: fully round, `secondary_container`, filled icon;
+- when they open a card, become the selected segment: fully round, `secondary` (one step brighter than the group), filled icon;
 - mix the accent families (primary, secondary, tertiary) across the bar instead of painting everything one color, and keep color for
   meaning (a limit near its end turns tertiary, then error).
 

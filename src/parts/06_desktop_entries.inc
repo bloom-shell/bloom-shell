@@ -929,11 +929,12 @@ void paintBarShadow(cairo_t* cr, const Bar& bar) {
 void drawGroupCells(cairo_t* cr, const Bar& bar) {
     const App& app = *bar.app;
     if (!groupHasCells(app.cfg)) return;
-    const double h = kQuickBox + 2 * kGroupPad, y = (bar.height - h) / 2.0;
+    const double h = bloomCellHeight(app, kQuickBox + 2 * kGroupPad), y = (bar.height - h) / 2.0;
     for (const GroupSpan& g : bar.groups) {
         if (g.hidden) continue;
         roundedRectCorners(cr, g.x0, y, g.x1 - g.x0, h, g.rl, g.rr, g.rr, g.rl);
-        if (hexColorText(app.cfg.groupColor)) {
+        if (const char* own = bloomCellColor(app)) setSource(cr, app.color(own));
+        else if (hexColorText(app.cfg.groupColor)) {
             unsigned rgb = 0;
             std::sscanf(app.cfg.groupColor.c_str() + 1, "%x", &rgb);
             setSource(cr, Color{((rgb >> 16) & 255) / 255.0, ((rgb >> 8) & 255) / 255.0, (rgb & 255) / 255.0});
