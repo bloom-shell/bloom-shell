@@ -63,9 +63,20 @@ void ccSortAps(std::vector<CcAp>& aps) {
     aps = std::move(uniq);
 }
 
+bool ccDevHasName(const CcDev& dev) {
+    if (dev.name.empty()) return false;
+    // BlueZ uses a hyphenated address as the default alias for an unnamed device.
+    const auto sameAddressChar = [](unsigned char alias, unsigned char mac) {
+        return std::tolower(alias == '-' ? ':' : alias) == std::tolower(mac);
+    };
+    return !std::equal(dev.name.begin(), dev.name.end(), dev.mac.begin(), dev.mac.end(), sameAddressChar);
+}
+
 void ccSortDevs(std::vector<CcDev>& devs) {
     auto rank = [](const std::string& s) { return s == "connected" ? 0 : s == "paired" ? 1 : 2; };
     std::stable_sort(devs.begin(), devs.end(), [&](const CcDev& a, const CcDev& b) {
+        const bool aNamed = ccDevHasName(a), bNamed = ccDevHasName(b);
+        if (aNamed != bNamed) return aNamed;
         if (rank(a.state) != rank(b.state)) return rank(a.state) < rank(b.state);
         return a.name < b.name;
     });
