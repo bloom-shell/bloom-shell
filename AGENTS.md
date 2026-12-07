@@ -89,6 +89,9 @@ The binaries run from `build/` and find `assets/` and `scripts/` relative to the
 Check visual changes by looking at them (a screenshot of the surface), in both light and dark color modes, and with the animations
 on. A change is not done when it only compiles.
 
+Agents: don't commit visual changes until the user has looked at them and confirmed they work and look right. Show the result and
+wait; your own screenshot comparison is not that confirmation.
+
 ## Rules of the code
 
 - English everywhere: identifiers, comments, commit messages, user-facing text. Translations come from `assets/i18n/*.json`: the
