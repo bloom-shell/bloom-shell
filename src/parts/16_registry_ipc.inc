@@ -103,6 +103,9 @@ void onGlobal(void* d, wl_registry* registry, uint32_t name, const char* interfa
         app->seat = static_cast<wl_seat*>(wl_registry_bind(registry, name, &wl_seat_interface, std::min(version, 5u)));
         wl_seat_add_listener(app->seat, &kSeatListener, app);
         tabletInit(*app);
+    } else if (std::strcmp(interface, zwp_virtual_keyboard_manager_v1_interface.name) == 0) {
+        app->oskManagerName = name;
+        app->oskManager = static_cast<zwp_virtual_keyboard_manager_v1*>(wl_registry_bind(registry, name, &zwp_virtual_keyboard_manager_v1_interface, 1));
     } else if (std::strcmp(interface, zwp_tablet_manager_v2_interface.name) == 0) {
         app->tabletManagerName = name;
         app->tabletManager = static_cast<zwp_tablet_manager_v2*>(wl_registry_bind(registry, name, &zwp_tablet_manager_v2_interface, 1));
@@ -144,6 +147,10 @@ void onGlobal(void* d, wl_registry* registry, uint32_t name, const char* interfa
 
 void onGlobalRemove(void* d, wl_registry*, uint32_t name) {
     auto* app = static_cast<App*>(d);
+    if (name == app->oskManagerName || name == app->tabletSeatName) {
+        const bool removeManager = name == app->oskManagerName;
+        oskInputShutdown(*app, removeManager);
+    }
     if (name == app->tabletManagerName || name == app->tabletSeatName) {
         const bool seatRemoved = name == app->tabletSeatName;
         // A seat may reappear without the optional manager being reannounced.
@@ -834,10 +841,13 @@ bool readWmEvents(App& app, int fd, std::string& pending, std::string& hyprActiv
                 A.titleDue = std::chrono::steady_clock::now() + std::chrono::milliseconds(250);
         }
     }
-    if (ev.keyboard && kbdRead(app)) {
+    if (ev.keyboard) {
+        const bool keyboardChanged = kbdRead(app);
         oskSync(app);
-        changed = true;
-        if (app.clockP.open() && app.clockP.kind == 5) drawClockPanel(app);
+        if (keyboardChanged) {
+            changed = true;
+            if (app.clockP.open() && app.clockP.kind == 5) drawClockPanel(app);
+        }
     }
     if (changed) drawAll(app);
     return true;

@@ -2068,6 +2068,13 @@ struct App {
     bool onLauncher = false;
     xkb_context* xkbCtx = nullptr;
     xkb_keymap* xkbMap = nullptr;
+    // Independent of the overlay surface: destroying a keyboard changes the seat's active device.
+    zwp_virtual_keyboard_manager_v1* oskManager = nullptr;
+    uint32_t oskManagerName = 0;
+    zwp_virtual_keyboard_v1* oskKeyboard = nullptr;
+    xkb_keymap* oskMap = nullptr;
+    std::string oskMapText;
+    wl_callback* oskKeymapSync = nullptr;
     xkb_state* xkbState = nullptr;
     // Key repeat: the compositor only tells us rate and delay (wl_keyboard.repeat_info); repeating is our job.
     int kbRate = 25, kbDelay = 600;
