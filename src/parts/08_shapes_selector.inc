@@ -1446,6 +1446,7 @@ void drawSelector(App& app) {
 void closeSelector(App& app) {
     Selector& sel = app.sel;
     if (!sel.open()) return;
+    inputSurfaceDestroyed(app, sel.surface);
     if (sel.layer) zwlr_layer_surface_v1_destroy(sel.layer);
     releaseBlurSurface(sel.blur);
     hidpi::detach(sel.scale);

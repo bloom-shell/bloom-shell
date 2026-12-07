@@ -846,6 +846,7 @@ void drawNotifPopup(App& app) {
 void closeNotifPopup(App& app) {
     NotifPopup& np = app.np;
     if (!np.open()) return;
+    inputSurfaceDestroyed(app, np.surface);
     if (np.layer) zwlr_layer_surface_v1_destroy(np.layer);
     releaseBlurSurface(np.blur);
     hidpi::detach(np.scale);

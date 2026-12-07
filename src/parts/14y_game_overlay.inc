@@ -600,6 +600,7 @@ void openCrosshair(App& app) {
 void closeGameNow(App& app) {
     GameOverlay& G = app.game;
     if (!G.surface) return;
+    inputSurfaceDestroyed(app, G.surface);
     if (G.layer) zwlr_layer_surface_v1_destroy(G.layer);
     hidpi::detach(G.scale);
     wl_surface_destroy(G.surface);

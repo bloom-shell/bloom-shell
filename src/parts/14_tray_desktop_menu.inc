@@ -253,6 +253,7 @@ void drawTrayMenu(App& app) {
 void closeTrayMenu(App& app) {
     TrayMenu& T = app.tmenu;
     if (!T.open()) return;
+    inputSurfaceDestroyed(app, T.surface);
     if (T.layer) zwlr_layer_surface_v1_destroy(T.layer);
     releaseBlurSurface(T.blur);
     hidpi::detach(T.scale);
@@ -915,6 +916,7 @@ bool dmStep(App& app) {
 void closeDesktopMenu(App& app) {
     DesktopMenu& D = app.dmenu;
     if (!D.open()) return;
+    inputSurfaceDestroyed(app, D.surface);
     if (D.layer) zwlr_layer_surface_v1_destroy(D.layer);
     releaseBlurSurface(D.blur);
     hidpi::detach(D.scale);
@@ -1148,7 +1150,7 @@ void dmenuScroll(App& app, int dir) {
 bool clickable(Hit h) { return (h >= kHitDtp && h < kHitDtp + 100) || h == HitClock || h == HitKeyboard || h == HitWeather || (h >= kHitAi && h < kHitAi + 2) || (h >= kHitRes && h < kHitRes + 5) || h == HitNotif || h == HitVolume || h == HitBluetooth || h == HitDrives || h == HitPrev || h == HitPlay || h == HitNext || h == HitMedia || h == HitSettings || h == HitLauncher || h == HitPower || h == HitTools || h == HitUpdates || h == HitAvatar || h == HitTray || (h >= kHitStatus && h < kHitStatus + 2) || h == kHitStatus + 3 || h >= kHitWs; }
 
 void updateCursor(App& app) {
-    if (!app.cursorMgr || !app.pointer) return;
+    if (app.inputTool || !app.cursorMgr || !app.pointer) return;
     if (!app.cursorDev) app.cursorDev = wp_cursor_shape_manager_v1_get_pointer(app.cursorMgr, app.pointer);
     const Hit h = app.hoverBar ? hitTest(*app.hoverBar, app.pointerX, app.pointerY) : HitNone;
     const bool overSelectorItem = (app.onSelector && (app.sel.hoverTile >= 0 || app.sel.hoverChip >= 0 || app.sel.hoverMode >= 0 || app.sel.hoverNav >= 0 || app.sel.hoverBtn >= 0)) ||

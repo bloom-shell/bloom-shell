@@ -89,6 +89,7 @@
 #undef namespace
 #include "xdg-shell-client-protocol.h"
 #include "cursor-shape-v1-client-protocol.h"
+#include "tablet-v2-client-protocol.h"
 #include "idle-inhibit-unstable-v1-client-protocol.h"
 #include "ext-background-effect-v1-client-protocol.h"
 #include "ext-foreign-toplevel-list-v1-client-protocol.h"
@@ -182,6 +183,7 @@ namespace {
 #include "parts/14z_desk_viz.inc"
 #include "parts/14zb_text_widget.inc"
 #include "parts/15_input.inc"
+#include "parts/15a_tablet.inc"
 #include "parts/16_registry_ipc.inc"
 }
 
@@ -1104,6 +1106,7 @@ int main(int argc, char** argv) {
         if (fds[0].revents & (POLLERR | POLLHUP)) break;
     }
 
+    tabletShutdown(app);
     if (app.recording) stopRecording(app);
     closeDock(app);
     closeControlCenter(app);

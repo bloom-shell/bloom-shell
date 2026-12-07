@@ -41,6 +41,7 @@ void syncCatcher(App& app) {
         zwlr_layer_surface_v1_add_listener(app.catLayer, &kCatcherListener, &app);
         wl_surface_commit(app.catSurface);
     } else if (!want && app.catSurface) {
+        inputSurfaceDestroyed(app, app.catSurface);
         zwlr_layer_surface_v1_destroy(app.catLayer);
         wl_surface_destroy(app.catSurface);
         app.catLayer = nullptr;
@@ -80,7 +81,7 @@ void hotCornerAct(App& app, int corner, const std::string& output) {
     else if (act == "tasks") toggleTasks();
 }
 
-void onPointerEnter(void* d, wl_pointer*, uint32_t serial, wl_surface* surface, wl_fixed_t x, wl_fixed_t y) {
+void dispatchEnter(void* d, wl_pointer*, uint32_t serial, wl_surface* surface, wl_fixed_t x, wl_fixed_t y) {
     auto* app = static_cast<App*>(d);
     app->enterSerial = serial;
     app->cursorShape = -1;
@@ -164,7 +165,7 @@ void onPointerEnter(void* d, wl_pointer*, uint32_t serial, wl_surface* surface, 
     updateCursor(*app);
 }
 
-void onPointerLeave(void* d, wl_pointer*, uint32_t, wl_surface*) {
+void dispatchLeave(void* d, wl_pointer*, uint32_t, wl_surface*) {
     auto* app = static_cast<App*>(d);
     if (app->osk.dragging) return;  // (the drag goes on with whatever surface comes next: see onPointerEnter)
     Bar* bar = app->hoverBar;
@@ -259,7 +260,7 @@ void onPointerLeave(void* d, wl_pointer*, uint32_t, wl_surface*) {
     }
 }
 
-void onPointerMotion(void* d, wl_pointer*, uint32_t, wl_fixed_t x, wl_fixed_t y) {
+void dispatchMotion(void* d, wl_pointer*, uint32_t, wl_fixed_t x, wl_fixed_t y) {
     auto* app = static_cast<App*>(d);
     if (app->osk.dragging && app->osk.onOther) { oskDragOther(*app, wl_fixed_to_double(x), wl_fixed_to_double(y)); return; }
     if (app->onCap) {
@@ -467,7 +468,7 @@ const char* hitModule(Hit h) {
     return nullptr;
 }
 
-void onPointerButton(void* d, wl_pointer*, uint32_t, uint32_t, uint32_t button, uint32_t state) {
+void dispatchButton(void* d, wl_pointer*, uint32_t, uint32_t, uint32_t button, uint32_t state) {
     auto* app = static_cast<App*>(d);
     constexpr uint32_t kBtnLeft = 0x110, kBtnRight = 0x111;
     if (app->osk.dragging && button == kBtnLeft && state == WL_POINTER_BUTTON_STATE_RELEASED) { oskButton(*app, button, false); return; }  // (wherever the pointer is now)
@@ -676,8 +677,17 @@ void onPointerAxis(void* d, wl_pointer*, uint32_t, uint32_t axis, wl_fixed_t val
     if (axis == WL_POINTER_AXIS_VERTICAL_SCROLL) app->axisPending += wl_fixed_to_double(value);
     else if (axis == WL_POINTER_AXIS_HORIZONTAL_SCROLL) app->axisPendingH += wl_fixed_to_double(value);
 }
+bool acquireInput(App&, TabletTool*, wl_surface*, wl_fixed_t, wl_fixed_t);
 void onPointerFrame(void* d, wl_pointer*) {
     auto* app = static_cast<App*>(d);
+    const double pending = app->axisPending, pendingH = app->axisPendingH;
+    const uint32_t pendingSource = app->axisSource;
+    if ((app->axisPending != 0 || app->axisPendingH != 0) &&
+        (!app->mouseSurface || !acquireInput(*app, nullptr, app->mouseSurface, app->mouseX, app->mouseY))) {
+        app->axisPending = app->axisPendingH = 0;
+        return;
+    }
+    app->axisPending = pending; app->axisPendingH = pendingH; app->axisSource = pendingSource;
     // The desktop menu's wallpaper strip runs sideways: a horizontal swipe (or tilt) moves it too.
     // Elsewhere only vertical scrolling counts, as before.
     const double v = app->axisPending + (app->onDmenu ? app->axisPendingH : 0);
@@ -704,6 +714,83 @@ void onPointerAxisStop(void* d, wl_pointer*, uint32_t, uint32_t axis) {
 }
 void onPointerAxisDiscrete(void*, wl_pointer*, uint32_t, int32_t) {}
 
+void cancelInput(App& app, bool redraw = true) {
+    // Cancellation, not a synthetic click/release (which may activate a widget).
+    app.inputButtons.clear();
+    app.osk.dragging = false;
+    app.osk.movePending = false;
+    app.osk.pressed = -1;
+    app.cc.drag = app.media.drag = 0;
+    app.media.eqDrag = app.amenu.drag = -1;
+    app.game.dragW = -1;
+    app.game.volDrag = false;
+    app.launcher.selDrag = app.sel.qDrag = false;
+    app.dv.dragging = false;
+    if (app.onDesk) {
+        app.onDesk->drag = app.onDesk->pending = app.onDesk->pressed = false;
+    }
+    app.dock.pressIdx = app.dtp.pressIdx = -1;
+    app.dock.dragging = app.dtp.dragging = false;
+    app.game.mixDrag = -1;
+    app.game.rsMode = 0;
+    g_gn.selDrag = false;
+    app.clockP.sliding = false;
+    app.cap.mode = 0;
+    app.amenu.pressed = app.btMenu.pressed = app.drivesMenu.pressed = app.ic.pressed = -1;
+    app.ov.pressedCorner = -1;
+    app.ov.pressWin = -1;
+    app.ov.dragArmed = false;
+    app.ov.carrying = false;
+    app.ov.dragWin.clear();
+    if (redraw) dispatchLeave(&app, nullptr, 0, nullptr);
+    app.hoverBar = app.wallBar = nullptr;
+    app.onDesk = nullptr;
+    app.onSw = app.onPk = app.onCap = app.onSelector = app.onLauncher = false;
+    app.onPower = app.onCatcher = app.onCc = app.onMedia = app.onClockP = false;
+    app.onTmenu = app.onAmenu = app.onIsland = app.onQr = app.onCf = app.onFq = false;
+    app.onOv = app.onConfirm = app.onGame = app.onOsk = app.onBtMenu = false;
+    app.onDrives = app.onDock = app.onViz = app.onDmenu = app.onPanel = app.onNotif = false;
+    app.inputSurface = nullptr;
+    app.axisPending = app.axisPendingH = app.axisCarry = 0;
+}
+bool acquireInput(App& app, TabletTool* tool, wl_surface* surface, wl_fixed_t x, wl_fixed_t y) {
+    if (!surface) return false;
+    if (app.inputTool != tool || !app.inputSurface) {
+        if (!app.inputButtons.empty()) return false;
+        cancelInput(app);
+        app.inputTool = tool;
+        app.inputSurface = surface;
+        dispatchEnter(&app, nullptr, tool ? 0 : app.mouseSerial, surface, x, y);
+    } else if (app.inputSurface != surface) {
+        app.inputSurface = surface;
+        dispatchEnter(&app, nullptr, tool ? 0 : app.mouseSerial, surface, x, y);
+    }
+    app.inputSurface = surface;
+    return true;
+}
+void onPointerEnter(void* d, wl_pointer*, uint32_t serial, wl_surface* s, wl_fixed_t x, wl_fixed_t y) {
+    auto& a = *static_cast<App*>(d);
+    a.mouseSurface = s; a.mouseX = x; a.mouseY = y; a.mouseSerial = serial;
+    const bool same = !a.inputTool && a.inputSurface == s;
+    if (acquireInput(a, nullptr, s, x, y) && same) dispatchEnter(d, nullptr, serial, s, x, y);
+}
+void onPointerLeave(void* d, wl_pointer*, uint32_t serial, wl_surface* s) {
+    auto& a = *static_cast<App*>(d);
+    a.mouseSurface = nullptr;
+    if (!a.inputTool) dispatchLeave(d, nullptr, serial, s);
+}
+void onPointerMotion(void* d, wl_pointer*, uint32_t time, wl_fixed_t x, wl_fixed_t y) {
+    auto& a = *static_cast<App*>(d); a.mouseX = x; a.mouseY = y;
+    if (a.mouseSurface && acquireInput(a, nullptr, a.mouseSurface, x, y)) dispatchMotion(d, nullptr, time, x, y);
+}
+void onPointerButton(void* d, wl_pointer*, uint32_t serial, uint32_t time, uint32_t button, uint32_t state) {
+    auto& a = *static_cast<App*>(d);
+    if (!a.mouseSurface || !acquireInput(a, nullptr, a.mouseSurface, a.mouseX, a.mouseY)) return;
+    if (state) {
+        if (!a.inputButtons.insert(button).second) return;
+    } else if (!a.inputButtons.erase(button)) return;
+    dispatchButton(d, nullptr, serial, time, button, state);
+}
 const wl_pointer_listener kPointerListener = {
     onPointerEnter, onPointerLeave, onPointerMotion, onPointerButton, onPointerAxis,
     onPointerFrame, onPointerAxisSource, onPointerAxisStop, onPointerAxisDiscrete};
@@ -846,6 +933,12 @@ void onSeatCapabilities(void* d, wl_seat* seat, uint32_t caps) {
         app->pointer = wl_seat_get_pointer(seat);
         wl_pointer_add_listener(app->pointer, &kPointerListener, app);
     } else if (!hasPointer && app->pointer) {
+        app->mouseSurface = nullptr;
+        app->mouseSerial = 0;
+        if (!app->inputTool) cancelInput(*app);
+        if (app->cursorDev) wp_cursor_shape_device_v1_destroy(app->cursorDev);
+        app->cursorDev = nullptr;
+        app->cursorShape = -1;
         wl_pointer_release(app->pointer);
         app->pointer = nullptr;
     }

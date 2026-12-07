@@ -115,6 +115,7 @@ int capStyleAt(const Capture& c, double x, double y) {
 void closeCapture(App& app) {
     Capture& c = app.cap;
     if (!c.open()) return;
+    inputSurfaceDestroyed(app, c.surface);
     capStopWindow(c);
     if (c.frame) wl_callback_destroy(c.frame);
     if (c.layer) zwlr_layer_surface_v1_destroy(c.layer);

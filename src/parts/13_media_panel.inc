@@ -927,6 +927,7 @@ void resetMediaPanel(MediaPanel& M) {
 void closeMediaPanel(App& app) {
     MediaPanel& M = app.media;
     if (!M.open()) return;
+    inputSurfaceDestroyed(app, M.surface);
     stopCava(app);
     if (M.layer) zwlr_layer_surface_v1_destroy(M.layer);
     hidpi::detach(M.scale);

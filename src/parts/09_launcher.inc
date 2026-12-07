@@ -1604,6 +1604,7 @@ void drawLauncher(App& app) {
 void closeLauncher(App& app) {
     Launcher& L = app.launcher;
     if (!L.open()) return;
+    inputSurfaceDestroyed(app, L.surface);
     if (L.mathPid > 0) kill(L.mathPid, SIGKILL);
     if (L.mathFd >= 0) close(L.mathFd);
     if (L.filePid > 0) kill(L.filePid, SIGKILL);

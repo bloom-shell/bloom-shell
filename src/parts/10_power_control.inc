@@ -87,6 +87,7 @@ void drawPowerMenu(App& app) {
 void closePowerMenu(App& app) {
     PowerMenu& P = app.power;
     if (!P.open()) return;
+    inputSurfaceDestroyed(app, P.surface);
     if (P.layer) zwlr_layer_surface_v1_destroy(P.layer);
     releaseBlurSurface(P.blur);
     hidpi::detach(P.scale);
@@ -739,6 +740,7 @@ void drawControlCenter(App& app) {
 void closeControlCenter(App& app) {
     ControlCenter& C = app.cc;
     if (!C.open()) return;
+    inputSurfaceDestroyed(app, C.surface);
     if (C.frameCallback) wl_callback_destroy(C.frameCallback);
 #ifdef END4PC_HAVE_WALLPAPER_EGL
     C.gpu.reset();

@@ -372,6 +372,7 @@ void drawDrivesMenu(App& app) {
 void closeDrivesMenu(App& app) {
     DrivesMenu& M = app.drivesMenu;
     if (!M.open()) return;
+    inputSurfaceDestroyed(app, M.surface);
     if (M.layer) zwlr_layer_surface_v1_destroy(M.layer);
     releaseBlurSurface(M.blur);
     hidpi::detach(M.scale);

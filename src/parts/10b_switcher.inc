@@ -230,6 +230,7 @@ void drawSwitcher(App& app) {
 void closeSwitcher(App& app) {
     Switcher& S = app.sw;
     if (!S.open()) return;
+    inputSurfaceDestroyed(app, S.surface);
     swLiveStop(app);
     if (S.layer) zwlr_layer_surface_v1_destroy(S.layer);
     releaseBlurSurface(S.blur);

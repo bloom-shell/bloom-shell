@@ -104,6 +104,7 @@ void drawQrCard(App& app) {
 void closeQrCard(App& app) {
     QrState& S = app.qr;
     if (!S.surface) return;
+    inputSurfaceDestroyed(app, S.surface);
     if (S.layer) zwlr_layer_surface_v1_destroy(S.layer);
     hidpi::detach(S.scale);
     wl_surface_destroy(S.surface);

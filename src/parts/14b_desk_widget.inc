@@ -351,6 +351,7 @@ void onDeskConfigure(void* data, zwlr_layer_surface_v1* layer, uint32_t serial, 
 }
 void onDeskClosed(void* data, zwlr_layer_surface_v1*) {
     auto* d = static_cast<DeskWidget*>(data);
+    if (d->app) inputSurfaceDestroyed(*d->app, d->surface);
     d->layer = nullptr;
     releaseBlurSurface(d->bgBlur);
     hidpi::detach(d->scale);
@@ -466,6 +467,7 @@ void deskOpen(App& app, DeskWidget& d) {
 
 void deskDropSurface(App& app, DeskWidget& d) {
     if (d.open()) {
+        inputSurfaceDestroyed(app, d.surface);
         if (d.layer) zwlr_layer_surface_v1_destroy(d.layer);
         releaseBlurSurface(d.bgBlur);
         hidpi::detach(d.scale);

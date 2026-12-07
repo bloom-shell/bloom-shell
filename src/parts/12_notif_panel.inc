@@ -347,6 +347,7 @@ void drawNotifPanel(App& app) {
 void closeNotifPanel(App& app) {
     NotifPanel& P = app.panel;
     if (!P.open()) return;
+    inputSurfaceDestroyed(app, P.surface);
     if (P.layer) zwlr_layer_surface_v1_destroy(P.layer);
     releaseBlurSurface(P.blur);
     hidpi::detach(P.scale);

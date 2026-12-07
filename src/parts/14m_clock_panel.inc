@@ -1675,6 +1675,7 @@ void drawClockPanel(App& app) {
 void closeClockPanel(App& app) {
     ClockPanel& P = app.clockP;
     if (!P.open()) return;
+    inputSurfaceDestroyed(app, P.surface);
     if (P.layer) zwlr_layer_surface_v1_destroy(P.layer);
     releaseBlurSurface(P.blur);
     hidpi::detach(P.scale);

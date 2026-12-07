@@ -501,6 +501,7 @@ void ovFreeSlots(OverviewState& O) {
 void destroyOverview(App& app) {
     OverviewState& O = app.ov;
     if (!O.surface) return;
+    inputSurfaceDestroyed(app, O.surface);
     ovRestoreGaps(app);
     const bool withLauncher = O.withLauncher;
     O.withLauncher = false;

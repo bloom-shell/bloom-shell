@@ -342,6 +342,7 @@ void drawBtMenu(App& app) {
 void closeBtMenu(App& app) {
     BtMenu& M = app.btMenu;
     if (!M.open()) return;
+    inputSurfaceDestroyed(app, M.surface);
     if (M.layer) zwlr_layer_surface_v1_destroy(M.layer);
     releaseBlurSurface(M.blur);
     hidpi::detach(M.scale);
