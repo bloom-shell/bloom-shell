@@ -557,11 +557,9 @@ int run(int argc, char** argv) {
     std::string lang;
     const std::string cfg = readFile(configPath());
     jsonValue(cfg, "language", lang);
-    std::string mat, style, scale;
+    std::string scale;
     matsym::assetsDir() = assetsDir();
-    matsym::enabled() = jsonValue(cfg, "materialIcons", mat) && mat == "1";
     if (jsonValue(cfg, "iconScale", scale) && !scale.empty()) g_iconScale = std::clamp(std::atoi(scale.c_str()), 60, 150);
-    if (jsonValue(cfg, "iconStyle", style) && !style.empty()) g_iconStyle = style;
     i18n::load(lang, assetsDir(), dataDir() + "/i18n");
     applyShellFont(fontFamilyFromConfig(dataDir() + "/config.json"), fontWeightFromConfig(dataDir() + "/config.json", "fontWeightText", 450), fontWeightFromConfig(dataDir() + "/config.json", "fontWeightTitle", 550));
     loadColors();

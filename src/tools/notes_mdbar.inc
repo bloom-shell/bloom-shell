@@ -26,29 +26,6 @@ constexpr MdTool kMdTools[] = {
 constexpr int kMdGroups[] = {4, 1, 4, 3};
 constexpr int kMdToolCount = static_cast<int>(sizeof kMdTools / sizeof kMdTools[0]);
 
-void listGlyph(cairo_t* cr, double cx, double cy, bool numbered, const Color& ink) {
-    cairo_save(cr);
-    src(cr, ink);
-    cairo_set_line_width(cr, 1.8);
-    cairo_set_line_cap(cr, CAIRO_LINE_CAP_ROUND);
-    for (int i = 0; i < 3; i++) {
-        const double y = cy + (i - 1) * 6.2;
-        cairo_move_to(cr, cx - 1.5, y);
-        cairo_line_to(cr, cx + 8.5, y);
-        cairo_stroke(cr);
-        if (numbered) {
-            const std::string d = std::to_string(i + 1);
-            double tw = 0, th = 0;
-            measure(d, 8.5, true, 0, tw, th);
-            text(cr, d, cx - 9.5 + (4.5 - tw) / 2, y - th / 2 + 0.5, 8.5, true, ink);
-        } else {
-            cairo_arc(cr, cx - 6.5, y, 1.7, 0, 2 * M_PI);
-            cairo_fill(cr);
-        }
-    }
-    cairo_restore(cr);
-}
-
 struct MdBar {
     struct Btn { int tool; Rect r; };
     std::vector<Btn> btns;
@@ -110,15 +87,7 @@ struct MdBar {
                 cairo_fill(cr);
             }
             const Color ink = active ? g.color("on_primary") : fg;
-            if (t.act == MdAct::Quote && !matsym::enabled()) {
-                double tw = 0, th = 0;
-                measure("\xE2\x80\x9C", 30, true, 0, tw, th);
-                text(cr, "\xE2\x80\x9C", r.x + (r.w - tw) / 2, r.y + (r.h - th) / 2 + 6, 30, true, ink);
-            } else if ((t.act == MdAct::Bullet || t.act == MdAct::Numbered) && !matsym::enabled()) {
-                listGlyph(cr, r.x + r.w / 2, r.y + r.h / 2, t.act == MdAct::Numbered, ink);
-            } else {
-                icon(cr, t.icon, r.x + (r.w - 20) / 2, r.y + (r.h - 20) / 2, 20, ink, active);
-            }
+            icon(cr, t.icon, r.x + (r.w - 20) / 2, r.y + (r.h - 20) / 2, 20, ink, active);
         }
     }
 };

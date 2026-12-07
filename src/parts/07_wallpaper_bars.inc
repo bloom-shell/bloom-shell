@@ -888,15 +888,6 @@ void applyConfig(App& app) {
             if (!first) deskRedrawAll(app);
         }
     }
-    {
-        static std::string lastIcons = "?";
-        const std::string now = std::to_string(app.cfg.materialIcons) + app.cfg.iconStyle;
-        if (now != lastIcons) {
-            const bool first = lastIcons == "?";
-            lastIcons = now;
-            if (!first) deskRedrawAll(app);
-        }
-    }
     dockApply(app);
     weatherSvcConfigure(app);
     placeNotifSurface(app);

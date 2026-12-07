@@ -14,12 +14,11 @@ bool hotIn(const Rect& r, const Rect& visible, int id, int arg = 0) {
     return hot({x0, y0, x1 - x0, y1 - y0}, id, arg);
 }
 
-// A heart: solid (the bold icon, whatever the icon style is) when the song is a favorite, the line of the chosen style when it is not.
+// A heart: filled when the song is a favorite, the outline when it is not.
 void heart(cairo_t* cr, double x, double y, int size, bool solid, const Color& c) {
-    const std::string style = g_iconStyle;
-    if (solid) g_iconStyle = "bold";
+    g_iconFilled = solid;
     icon(cr, "heart", x, y, size, c);
-    g_iconStyle = style;
+    g_iconFilled = false;
 }
 
 // An empty tab: a Material shape with an icon in it and what it says under it (every empty state of the programs looks like this).

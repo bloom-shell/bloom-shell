@@ -8,6 +8,7 @@ alarm	alarm	e190
 alarm-add	alarm_add	e193
 album	album	e019
 align-bottom	vertical_align_bottom	e258
+align-vertical-spacing	density_medium	eb9e
 alt-arrow-down	keyboard_arrow_down	e313
 alt-arrow-left	keyboard_arrow_left	e314
 alt-arrow-right	keyboard_arrow_right	e315
@@ -37,6 +38,7 @@ bell	notifications	e7f4
 bell-off	notifications_off	e7f6
 bill-check	task_alt	e2e6
 bill-list	receipt_long	ef6e
+block	block	e033
 bluetooth	bluetooth	e1a7
 bolt	bolt	ea0b
 bomb-minimalistic	dangerous	e99a
@@ -46,6 +48,7 @@ boombox	speaker	e32d
 boombox/lyrics	lyrics	ec0b
 box	inventory_2	e1a1
 box-minimalistic	inventory_2	e1a1
+branching-paths-up	alt_route	f184
 brightness_6	brightness_6	e3ab
 build	build	e869
 calculate	calculate	ea5f
@@ -73,9 +76,11 @@ close	close	e14c
 close-circle	cancel	e5c9
 cloud	cloud	e2bd
 cloud-bolt	thunderstorm	ebdb
+cloud-download	cloud_download	e2c0
 cloud-rain	rainy	f176
 cloud-snowfall	weather_snowy	e2cd
 cloud-sun	partly_cloudy_day	f172
+cloud-upload	cloud_upload	e2c3
 cloudy-moon	partly_cloudy_night	ea46
 code	code	e86f
 code-file	code	e86f
@@ -244,6 +249,7 @@ power	power_settings_new	e8ac
 preview	preview	f1c5
 print	print	e555
 priority_high	priority_high	e645
+programming	terminal	eb8e
 pulse	monitor_heart	eaa2
 push_pin	push_pin	f10d
 qr-code	qr_code_2	e00a
@@ -298,6 +304,7 @@ smile-circle	mood	e24e
 sort	sort	e164
 sort-from-bottom-to-top	north	f1e0
 sort-from-top-to-bottom	south	f1e3
+sort-vertical	swap_vert	e0c3
 soundwave	graphic_eq	e1b8
 speaker	speaker	e32d
 speed	speed	e9e4
@@ -325,6 +332,7 @@ text-field	text_fields	e262
 text-italic	format_italic	e23f
 text-selection	select_all	e162
 thermometer	device_thermostat	e1ff
+ticket	confirmation_number	e638
 timer	timer	e425
 title	title	e264
 transfer-horizontal	swap_horiz	e8d4
@@ -343,6 +351,7 @@ upload	upload	e2c6
 usb	usb	e1e0
 user	person	e7fd
 user-circle	account_circle	e853
+users-group-rounded	group	e7ef
 video-frame	movie	e02c
 video-frame-cut	movie_edit	f840
 video-frame-replace	video_settings	ea75

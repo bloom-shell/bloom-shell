@@ -157,7 +157,6 @@ constexpr const char* kPrefixDefaults = "/>;:=$?<.";
 char* const kPrefixSlots[kPrefixCount] = {&kPfxAction, &kPfxApp, &kPfxClipboard, &kPfxEmoji, &kPfxMath, &kPfxShell, &kPfxWeb, &kPfxKeybind, &kPfxTranslate};
 int g_animEnabled = 1, g_animSpeed = 100;
 std::string g_animStyle = "boing";
-std::string g_iconStyle = "broken";
 int g_iconScale = 100;  // % of the size every icon is asked for (Settings > Appearance > Font & Icons)
 
 const std::vector<std::string> kSchemes = {"scheme-tonal-spot", "scheme-neutral", "scheme-content", "scheme-expressive", "scheme-fidelity",
@@ -464,8 +463,6 @@ struct Config {
     std::string notificationShape = "Cookie9Sided";
     std::string selectorShape = "Cookie9Sided";
     std::string fontFamily;
-    std::string iconStyle = "broken";
-    int materialIcons = 0;
     int iconScale = 100;
     int fontWeightText = 450, fontWeightTitle = 550;  // wght of a variable font: normal text and bold/titles (Settings > Appearance > Font & Icons)
     int launcherFiles = 0;  // the launcher also searches files (off by default)

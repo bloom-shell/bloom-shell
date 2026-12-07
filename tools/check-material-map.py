@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Coverage of the optional Material Symbols icon set: which icon names the code can draw have no entry in assets/icons/material-map.tsv
-(those keep the built-in icon at run time). No font needed; exits 1 when something is missing.
+"""Coverage of the Material Symbols icon set: which icon names the code can draw have no entry in assets/icons/material-map.tsv
+(those draw nothing). No font needed; exits 1 when something is missing.
 
   python3 tools/check-material-map.py
 
@@ -24,5 +24,5 @@ with open(os.path.join(ROOT, "assets", "icons", "material-map.tsv"), encoding="u
 missing = [n for n in used if n not in mapped]
 print(f"icon names used by the code: {len(used)}; mapped to Material Symbols: {len(used) - len(missing)}")
 if missing:
-    print("not mapped (built-in icon):", ", ".join(missing))
+    print("not mapped (drawn as nothing):", ", ".join(missing))
 sys.exit(1 if missing else 0)

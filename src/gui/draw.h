@@ -60,7 +60,7 @@ bool jsonValue(const std::string& text, const std::string& key, std::string& out
 }
 
 std::map<std::string, Color> g_colors;
-std::string g_iconStyle = "outline";
+bool g_iconFilled = false;  // icon() draws the filled Material Symbols glyph
 int g_iconScale = 100;  // % of the size every icon is drawn at (Settings > Appearance > Font & Icons of the shell)
 time_t g_colorsStamp = 0;
 Color color(const char* n) {
@@ -159,23 +159,9 @@ cairo_t* mkcr(cairo_surface_t* s) {
 
 cairo_surface_t* iconMask(const std::string& name, int size) {
     static std::map<std::string, cairo_surface_t*> cache;
-    const std::string key = g_iconStyle + "/" + name + "/" + std::to_string(size) + (matsym::enabled() ? "|m" : "");
+    const std::string key = (g_iconFilled ? "f/" : "") + name + "/" + std::to_string(size);
     if (auto it = cache.find(key); it != cache.end()) return it->second;
-    cairo_surface_t* mask = matsym::makeMask(name, false, size);
-    for (const std::string& style : {g_iconStyle, std::string("outline"), std::string("bold")}) {
-        if (mask) break;
-        const std::string path = assetsDir() + "/icons/" + style + "/" + matsym::baseName(name) + ".svg";
-        if (access(path.c_str(), R_OK) != 0) continue;
-        RsvgHandle* h = rsvg_handle_new_from_file(path.c_str(), nullptr);
-        if (!h) continue;
-        mask = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, size, size);
-        cairo_t* cr = mkcr(mask);
-        RsvgRectangle vp = {0, 0, double(size), double(size)};
-        rsvg_handle_render_document(h, cr, &vp, nullptr);
-        cairo_destroy(cr);
-        g_object_unref(h);
-        break;
-    }
+    cairo_surface_t* mask = matsym::makeMask(name, g_iconFilled, size);
     cache[key] = mask;
     return mask;
 }

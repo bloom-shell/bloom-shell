@@ -17,7 +17,6 @@ constexpr const char* kFamilyOutline = "End4pC Material Symbols";
 constexpr const char* kFamilyFill = "End4pC Material Symbols Fill";
 constexpr double kScale = 1.0;
 
-inline bool& enabled() { static bool on = false; return on; }
 inline std::string& assetsDir() { static std::string d; return d; }
 inline bool& fontsAdded() { static bool done = false; return done; }
 inline bool& fontsOk() { static bool ok = false; return ok; }
@@ -63,7 +62,7 @@ inline std::string utf8(unsigned cp) {
 }
 
 inline cairo_surface_t* makeMask(const std::string& name, bool filled, int size) {
-    if (!enabled() || assetsDir().empty() || size <= 0) return nullptr;
+    if (assetsDir().empty() || size <= 0) return nullptr;
     if (!fontsAdded()) addFontFiles();
     if (!fontsOk()) return nullptr;
     const auto& t = table();
