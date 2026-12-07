@@ -177,7 +177,9 @@ void dockLeave(App& app) {
 void dockFocus(const std::string& addr) { wmFocusWindow(addr); }
 
 void dockLaunch(const DockItem& it) {
-    runDetached({"gtk-launch", (it.entryId.empty() ? it.key : it.entryId).c_str()});
+    // An id that came from an entry goes with its ".desktop": org.telegram.desktop alone is taken for the file extension.
+    const std::string target = it.entryId.empty() ? it.key : it.entryId + ".desktop";
+    runDetached({"gtk-launch", target.c_str()});
 }
 
 void dockNewInstance(App& app, const DockItem& it) {
