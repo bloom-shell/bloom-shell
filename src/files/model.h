@@ -567,10 +567,89 @@ std::string entryType(const Entry& entry) {
     return label;
 }
 
+// Runs a program (never through a shell) and returns what it wrote, with a time limit and a size limit; the program also gets a CPU limit.
+std::string runPreviewTool(const std::vector<std::string>& argv, int timeoutMs, size_t maxBytes) {
+    std::vector<char*> args;
+    for (const std::string& a : argv) args.push_back(const_cast<char*>(a.c_str()));
+    args.push_back(nullptr);
+    int out[2];
+    if (pipe2(out, O_CLOEXEC) != 0) return "";
+    const pid_t pid = fork();
+    if (pid < 0) { close(out[0]); close(out[1]); return ""; }
+    if (pid == 0) {
+        dup2(out[1], 1);
+        const int null = open("/dev/null", O_RDWR);
+        if (null >= 0) { dup2(null, 0); dup2(null, 2); if (null > 2) close(null); }
+        close(out[0]);
+        close(out[1]);
+        rlimit cpu{20, 20};
+        setrlimit(RLIMIT_CPU, &cpu);
+        execvp(args[0], args.data());
+        _exit(127);
+    }
+    close(out[1]);
+    std::string result;
+    const auto began = Clock::now();
+    char buf[8192];
+    while (true) {
+        const int left = timeoutMs - static_cast<int>(std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - began).count());
+        if (left <= 0) { kill(pid, SIGKILL); result.clear(); break; }
+        pollfd p{out[0], POLLIN, 0};
+        const int r = poll(&p, 1, left);
+        if (r < 0 && errno == EINTR) continue;
+        if (r <= 0) { kill(pid, SIGKILL); result.clear(); break; }
+        const ssize_t n = read(out[0], buf, sizeof buf);
+        if (n < 0 && errno == EINTR) continue;
+        if (n <= 0) break;
+        result.append(buf, static_cast<size_t>(n));
+        if (result.size() > maxBytes) { kill(pid, SIGKILL); result.clear(); break; }
+    }
+    close(out[0]);
+    int status = 0;
+    pid_t waited;
+    do { waited = waitpid(pid, &status, 0); } while (waited < 0 && errno == EINTR);
+    if (waited != pid || !(WIFEXITED(status) && WEXITSTATUS(status) == 0)) result.clear();
+    return result;
+}
+
+GdkPixbuf* pixbufFromImageBytes(const std::string& bytes) {
+    if (bytes.size() < 16) return nullptr;
+    GdkPixbufLoader* loader = gdk_pixbuf_loader_new();
+    const bool written = gdk_pixbuf_loader_write(loader, reinterpret_cast<const guchar*>(bytes.data()), bytes.size(), nullptr);
+    const bool closed = gdk_pixbuf_loader_close(loader, nullptr);
+    GdkPixbuf* image = written && closed ? gdk_pixbuf_loader_get_pixbuf(loader) : nullptr;
+    if (image) g_object_ref(image);
+    g_object_unref(loader);
+    return image;
+}
+
 // ---- thumbnails ------------------------------------------------------------------------------------------------------------------------
 constexpr int kThumbPx = 256;      // the size of the thumbnails on disk ("large" of the freedesktop spec)
 constexpr int kMemoryPx = 192;     // what is kept in memory: the biggest tile (96 px) at a scale of 2
 constexpr size_t kMemoryMax = 400; // thumbnails kept in memory (about 60 MB at the most); the disk cache has the rest
+bool haveTool(const std::string& name);
+
+bool canThumbnail(const Entry& e) {
+    return e.regular && (e.kind == Kind::Video ? e.size > 0 : e.kind == Kind::Image && e.size < 80u * 1024 * 1024);
+}
+
+GdkPixbuf* videoThumbnail(const std::string& path) {
+    static const bool hasFfmpeg = haveTool("ffmpeg");
+    if (!hasFfmpeg) return nullptr;
+    const std::string edge = std::to_string(kThumbPx);
+    const std::string scale = "scale=" + edge + ":" + edge + ":force_original_aspect_ratio=decrease";
+    // Skip opening frames when possible, but also handle clips shorter than a second.
+    for (const char* at : {"1", "0"}) {
+        const std::string png = runPreviewTool(
+            {"ffmpeg", "-nostdin", "-v", "error", "-protocol_whitelist", "file", "-threads", "1",
+             "-max_pixels", "120000000", "-ss", at, "-i", path, "-map", "0:V:0", "-filter_threads", "1",
+             "-vf", scale, "-frames:v", "1", "-threads", "1", "-c:v", "png", "-f", "image2pipe", "-"},
+            2500, 512u * 1024);
+        if (GdkPixbuf* image = pixbufFromImageBytes(png)) return image;
+    }
+    return nullptr;
+}
+
 struct Thumb { cairo_surface_t* surface = nullptr; bool failed = false; uint64_t used = 0; };
 
 cairo_surface_t* surfaceFromPixbuf(GdkPixbuf* pb) {
@@ -705,7 +784,10 @@ struct Thumbnailer {
             if (stat(path.c_str(), &st) == 0 && S_ISREG(st.st_mode)) {
                 const ThumbKey key = thumbKey(path);
                 pb = readCachedThumb(key, st.st_mtime);  // made before (by us or by another file manager): no decoding of the picture itself
-                if (!pb) {
+                if (!pb && kindOf(path, false) == Kind::Video) {
+                    pb = videoThumbnail(path);
+                    if (pb) writeCachedThumb(pb, key, st.st_mtime, path);
+                } else if (!pb) {
                     // Pictures come from anywhere: only regular files, only the formats gdk-pixbuf knows, nothing with a huge canvas (a decompression bomb).
                     int iw = 0, ih = 0;
                     if (gdk_pixbuf_get_file_info(path.c_str(), &iw, &ih) && iw > 0 && ih > 0 && static_cast<int64_t>(iw) * ih <= 120'000'000)

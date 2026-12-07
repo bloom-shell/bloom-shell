@@ -16,59 +16,12 @@ int previewKindOf(const Entry& e) {
     }
 }
 
-// Runs a program (never through a shell) and returns what it wrote, with a time limit and a size limit; the program also gets a CPU limit.
-std::string runPreviewTool(const std::vector<std::string>& argv, int timeoutMs, size_t maxBytes) {
-    int out[2];
-    if (pipe(out) != 0) return "";
-    const pid_t pid = fork();
-    if (pid < 0) { close(out[0]); close(out[1]); return ""; }
-    if (pid == 0) {
-        dup2(out[1], 1);
-        const int null = open("/dev/null", O_RDWR);
-        if (null >= 0) { dup2(null, 0); dup2(null, 2); }
-        close(out[0]);
-        close(out[1]);
-        rlimit cpu{20, 20};
-        setrlimit(RLIMIT_CPU, &cpu);
-        std::vector<char*> args;
-        for (const std::string& a : argv) args.push_back(const_cast<char*>(a.c_str()));
-        args.push_back(nullptr);
-        execvp(args[0], args.data());
-        _exit(127);
-    }
-    close(out[1]);
-    std::string result;
-    const auto began = Clock::now();
-    char buf[8192];
-    while (true) {
-        const int left = timeoutMs - static_cast<int>(std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - began).count());
-        if (left <= 0) { kill(pid, SIGKILL); result.clear(); break; }
-        pollfd p{out[0], POLLIN, 0};
-        const int r = poll(&p, 1, left);
-        if (r < 0 && errno == EINTR) continue;
-        if (r <= 0) { kill(pid, SIGKILL); result.clear(); break; }
-        const ssize_t n = read(out[0], buf, sizeof buf);
-        if (n <= 0) break;
-        result.append(buf, static_cast<size_t>(n));
-        if (result.size() > maxBytes) { kill(pid, SIGKILL); result.clear(); break; }
-    }
-    close(out[0]);
-    int status = 0;
-    waitpid(pid, &status, 0);
-    if (!(WIFEXITED(status) && WEXITSTATUS(status) == 0)) result.clear();
-    return result;
-}
-
 cairo_surface_t* surfaceFromImageBytes(const std::string& bytes) {
-    if (bytes.size() < 16) return nullptr;
-    GdkPixbufLoader* loader = gdk_pixbuf_loader_new();
-    GError* err = nullptr;
-    const bool ok = gdk_pixbuf_loader_write(loader, reinterpret_cast<const guchar*>(bytes.data()), bytes.size(), &err) && gdk_pixbuf_loader_close(loader, &err == nullptr ? nullptr : nullptr);
-    if (err) g_error_free(err);
-    GdkPixbuf* pb = ok ? gdk_pixbuf_loader_get_pixbuf(loader) : nullptr;
-    cairo_surface_t* s = pb ? surfaceFromPixbuf(pb) : nullptr;
-    g_object_unref(loader);
-    return s;
+    GdkPixbuf* pb = pixbufFromImageBytes(bytes);
+    if (!pb) return nullptr;
+    cairo_surface_t* surface = surfaceFromPixbuf(pb);
+    g_object_unref(pb);
+    return surface;
 }
 
 std::string humanSize(uint64_t bytes) {

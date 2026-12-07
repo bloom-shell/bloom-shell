@@ -720,14 +720,14 @@ void drawIllustration(cairo_t* cr, const Entry& e, double x, double y, double si
     }
 }
 
-// The picture of a file in a square: its thumbnail (images), or a coloured tile with the icon of its kind.
+// The picture of a file in a square: its image or video thumbnail, or a coloured tile with the icon of its kind.
 constexpr double kHiddenInk = 0.48;
 void drawTile(cairo_t* cr, const Entry& e, double x, double y, double size, double radius, bool selectedNow) {
     (void)selectedNow;  // (the drawings stand out from the highlight of a selected cell by themselves)
     const double opacity = e.hidden ? kHiddenInk : 1.0;
-    const auto [bgName, fgName] = tileColors(e.kind);
-    const bool isPicture = e.kind == Kind::Image && e.regular && e.size < 80u * 1024 * 1024;
-    cairo_surface_t* th = isPicture ? g.thumbs.get(e.path) : nullptr;
+    const bool thumbnail = canThumbnail(e);
+    const bool isPicture = thumbnail && e.kind == Kind::Image;
+    cairo_surface_t* th = thumbnail ? g.thumbs.get(e.path) : nullptr;
     double alpha = 1;
     if (th) {  // the picture is there: if the tile was drawn without it a moment ago, it fades in
         auto fade = pane().fadingThumbs.find(e.path);
@@ -737,7 +737,7 @@ void drawTile(cairo_t* cr, const Entry& e, double x, double y, double size, doub
             if (alpha >= 1) { alpha = 1; pane().fadingThumbs.erase(fade); }
             else g.animating = true;
         }
-    } else if (isPicture) {
+    } else if (thumbnail) {
         if (pane().waitingThumbs.size() > 2000) pane().waitingThumbs.clear();
         pane().waitingThumbs.insert(e.path);
     }
@@ -766,6 +766,16 @@ void drawTile(cairo_t* cr, const Entry& e, double x, double y, double size, doub
         cairo_paint_with_alpha(cr, alpha * opacity);
         cairo_restore(cr);
     }
+    if (th && e.kind == Kind::Video) {
+        const double badge = std::clamp(size * 0.35, 10.0, 23.0);
+        const double bx = x + 2, by = y + size - badge - 2;
+        src(cr, color("surface"), 0.9 * alpha * opacity);
+        cairo_arc(cr, bx + badge / 2, by + badge / 2, badge / 2, 0, 2 * M_PI);
+        cairo_fill(cr);
+        const int glyph = static_cast<int>(badge * 0.64);
+        icon(cr, "play", bx + (badge - glyph) / 2, by + (badge - glyph) / 2, glyph,
+             color("on_surface"), alpha * opacity);
+    }
     // A corner emblem makes links recognizable even when they use the same
     // folder tile as their destination.
     if (e.link) {
@@ -786,7 +796,7 @@ void prefetchThumbs(double itemH, int perRow, double off, double viewH) {
     const int total = static_cast<int>(pane().view.size());
     const int firstVisible = std::max(0, static_cast<int>(off / itemH)) * perRow, lastVisible = std::min(total, (static_cast<int>((off + viewH) / itemH) + 1) * perRow);
     const int reach = std::max(1, static_cast<int>(viewH / itemH * 1.5)) * perRow;
-    auto ask = [&](int i) { const Entry& e = entryAt(i); if (e.kind == Kind::Image && e.regular && e.size < 80u * 1024 * 1024) g.thumbs.get(e.path); };
+    auto ask = [&](int i) { const Entry& e = entryAt(i); if (canThumbnail(e)) g.thumbs.get(e.path); };
     for (int d = reach; d > 0; d -= 1) {  // farthest first
         if (lastVisible - 1 + d < total) ask(lastVisible - 1 + d);
         if (firstVisible - d >= 0) ask(firstVisible - d);
