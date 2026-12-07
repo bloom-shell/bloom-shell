@@ -644,7 +644,7 @@ std::vector<Rect> islandRects(const Bar& bar) {
             x0 = std::min(x0, slotX(bar, key.c_str()) - cellInsetL(app, m));
             x1 = std::max(x1, slotX(bar, key.c_str()) + moduleWidth(app, bar, m) + cellInsetR(app, m));
         }
-        if (x0 < x1) { const double ip = groupHasCells(app.cfg) ? bodyPad(app) : kIslandPad; out.push_back({x0 - ip, 0, x1 - x0 + 2 * ip, double(bar.height)}); }
+        if (x0 < x1) { const double ip = bloomIslandPad(app, groupHasCells(app.cfg) ? bodyPad(app) : kIslandPad); out.push_back({x0 - ip, 0, x1 - x0 + 2 * ip, double(bar.height)}); }
     }
     return out;
 }
@@ -755,7 +755,7 @@ void paintBarBody(cairo_t* cr, const Bar& bar) {
     const double W = bar.width, H = bar.height;
     const std::string& style = app.cfg.barStyle;
     if (app.cfg.barFollowsFrame) setSource(cr, frameColorOf(app));
-    else setSource(cr, app.color("surface"), app.cfg.barOpacity / 100.0);
+    else setSource(cr, app.color(bloomBarSurface(app)), app.cfg.barOpacity / 100.0);
     if (style == "float") {
         roundedRect(cr, 0, 0, W, H, kFloatRadius);
         cairo_fill(cr);
@@ -769,7 +769,7 @@ void paintBarBody(cairo_t* cr, const Bar& bar) {
             if (isIsland) {
                 roundedRect(cr, r.x, r.y, r.w, r.h, r.h / 2.0);
             } else
-                roundedRect(cr, r.x, r.y, r.w, r.h, r.h * app.cfg.islandRounding / 100.0);
+                roundedRect(cr, r.x, r.y, r.w, r.h, bloomIslandRadius(app, r.h, r.h * app.cfg.islandRounding / 100.0));
             cairo_fill(cr);
         }
     } else if (style == "hug") {
@@ -3229,6 +3229,7 @@ void draw(Bar& bar) {
     if (hasSlot(bar, "updates")) { updatesBarPaint(cr, app, layout, slotX(bar, "updates"), bar.height / 2.0, hotNow == HitUpdates); pango_layout_set_font_description(layout, font); }
     if (hasSlot(bar, "activewindow")) { awinPaint(cr, app, layout, slotX(bar, "activewindow"), (bar.height - kQuickBox) / 2.0, awinBarW(app), kQuickBox, false); pango_layout_set_font_description(layout, font); }
     if (hasSlot(bar, "keyboard") && !app.kbd.list.empty()) { kbdPaint(cr, app, layout, slotX(bar, "keyboard"), (bar.height - kQuickBox) / 2.0, kbdBarW(app), kQuickBox, false, app.hoverBar == &bar && hitTest(bar, app.pointerX, app.pointerY) == HitKeyboard); pango_layout_set_font_description(layout, font); }
+    bloomBarPaint(cr, app, bar);
     if (hasSlot(bar, "aiusage")) { aiBarPaint(cr, app, layout, slotX(bar, "aiusage"), bar.height / 2.0, hotNow >= kHitAi && hotNow < kHitAi + 2 ? hotNow - kHitAi : -1); pango_layout_set_font_description(layout, font); }
     for (int k = 0;; k++) {
         const std::string dv = "divider#" + std::to_string(k);

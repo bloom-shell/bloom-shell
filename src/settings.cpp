@@ -399,7 +399,7 @@ std::vector<Page> makePages() {
     }});
     p.push_back({"Bar", "slider-minimalistic-horizontal", {
         {Choice, "barPosition", "Position", "Which edge of the screen the bar sits on.", {{"top", "Top"}, {"bottom", "Bottom"}, {"left", "Left"}, {"right", "Right"}}},
-        {Choice, "barStyle", "Style", "Shape of the bar.", {{"panel", "Panel"}, {"float", "Float"}, {"island", "Island"}, {"hug", "Hug"}, {"notch", "Notch"}, {"split", "Split hug"}}},
+        {Choice, "barStyle", "Style", "Shape of the bar. Expressive: islands as pills, Material 3 Expressive.", {{"m3e", "Expressive"}, {"panel", "Panel"}, {"float", "Float"}, {"island", "Island"}, {"hug", "Hug"}, {"notch", "Notch"}, {"split", "Split hug"}}},
         {Slider, "notchWidth", "Notch width", "How wide the Notch bar is, as a share of the screen. 0 makes it only as wide as its widgets need.", {}, 0, 100, 5, "%"},
         {Slider, "islandRounding", "Island rounding", "How round the corners of each island are, as a share of its height. 50 makes them fully round.", {}, 0, 50, 1, "%"},
         {Toggle, "dynamicIsland", "Dynamic island", "A small island in the middle of the bar that replaces the avatar, the clock and the media widget: the avatar and the time, or the cover and a visualizer while music plays. Island and Split hug bars only.", {}},
@@ -472,6 +472,8 @@ std::vector<Page> makePages() {
         {Choice, "aiCodexPercent", "Codex percentage", "Show the percentage left or used for Codex.", {{"available", "Remaining"}, {"used", "Used"}}},
         {Choice, "aiCodexResetFormat", "Codex reset time format", "Show how long until each limit resets, or show the local reset time with a date for the weekly limit.", {{"countdown", "Countdown"}, {"local", "Local time"}}},
         {Choice, "aiCodexWindow", "Codex bar limit", "Choose which Codex limit the bar displays.", {{"5h", "5h"}, {"weekly", "Weekly"}}},
+        {Choice, "agentsWindow", "Limit on the bar", "Which limit the bar shows. An agent without it shows its longest one.", {{"weekly", "Weekly"}, {"session", "5 hours"}}},
+        {Choice, "agentsOrder", "Agent on the bar", "The bar shows this agent, or the next one with data: Claude Code, Codex, Antigravity in the order picked.", {{"claude,codex,antigravity", "Claude Code"}, {"codex,claude,antigravity", "Codex"}, {"antigravity,claude,codex", "Antigravity"}}},
     }});
     p.push_back({"Interface", "layers-minimalistic", {
         {Toggle, "animEnabled", "Animations", "Popups, menus, the launcher and the wallpaper picker grow and settle with a motion. Off: they appear and go at once.", {}},
@@ -686,7 +688,7 @@ std::vector<Page> makePages() {
     for (auto& pg : p) {
         if (pg.name == "General") sections(pg, {{"language", "Language"}, {"preferredPlayer", "Apps"}, {"clock24", "Time"}, {"volumeMax", "Audio"}, {"batteryLow", "Battery"}});
         else if (pg.name == "Appearance") sections(pg, {{"colorMode", "Colors"}, {"fontFamily", "Font & Icons"}, {"theme", "Themes"}, {"presetSave", "Presets"}, {"templateKitty", "Templates"}});
-        else if (pg.name == "Bar") sections(pg, {{"barPosition", "Position & Style"}, {"layoutFor", "Widgets"}, {"workspaceStyle", "Workspaces"}, {"networkAlways", "Network"}, {"mediaHorizontalStyle", "Player"}, {"notificationPanelPosition", "Notifications"}, {"privacyAlways", "Privacy"}, {"quick:picker", "Quick actions"}, {"trayPinDefault", "Tray"}, {"batteryPercent", "Battery"}, {"resCpu", "Resources"}, {"aiClaude", "AI usage"}});
+        else if (pg.name == "Bar") sections(pg, {{"barPosition", "Position & Style"}, {"layoutFor", "Widgets"}, {"workspaceStyle", "Workspaces"}, {"networkAlways", "Network"}, {"mediaHorizontalStyle", "Player"}, {"notificationPanelPosition", "Notifications"}, {"privacyAlways", "Privacy"}, {"quick:picker", "Quick actions"}, {"trayPinDefault", "Tray"}, {"batteryPercent", "Battery"}, {"resCpu", "Resources"}, {"aiClaude", "AI usage"}, {"agentsWindow", "Agent limits"}});
         else if (pg.name == "Hyprland") sections(pg, {{"hyprStatus", "Config"}, {"mon:map", "Displays"}, {"hypr:general:layout", "Layout"}, {"hypr:input:kb_layout", "Keyboard"}, {"hypr:input:sensitivity", "Mouse"}, {"hypr:input:touchpad:natural_scroll", "Touchpad"}, {"idle:lock", "Idle"}, {"hypr:decoration:rounding", "Look"}, {"borderColor", "Borders"}, {"hypr:animations:enabled", "Animations"}, {"hypr:general:resize_on_border", "Windows"}, {"hypr:misc:focus_on_activate", "Misc"}, {"rule:add", "Rules"}});
         else if (pg.name == "Niri") sections(pg, {{"niri:gaps", "Layout"}, {"niri:radius", "Windows"}, {"niri:follow", "Behavior"}, {"niri:repeatDelay", "Input"}, {"niriReset", "Reset"}});
         else if (pg.name == "Desktop") sections(pg, {{"wallpaperTransition", "Wallpaper"}, {"centeredWallpaper", "Centered wallpaper"}, {"collageMonitor", "Multiple wallpapers"}, {"wcards", "Widgets"}, {"cookieSides", "Cookie clock"}, {"visualizerFps", "Visualizer"}, {"customTextFont", "Text"}});
@@ -714,7 +716,7 @@ struct ModInfo { const char* id; const char* label; const char* icon; };
 const ModInfo kMods[] = {{"workspaces", "Workspaces", "widget-4"}, {"media", "Player", "music-note"}, {"quickactions", "Quick actions", "bolt"},
                          {"network", "Network", "wi-fi-router"}, {"volume", "Volume", "volume-loud"}, {"bluetooth", "Bluetooth", "bluetooth"}, {"drives", "Removable drives", "flash-drive"}, {"privacy", "Privacy indicators", "shield-check"}, {"clock", "Clock", "clock-circle"},
                          {"notifications", "Notifications", "bell"}, {"settings", "Settings", "settings"}, {"avatar", "Avatar", "user-circle"}, {"battery", "Battery", "battery-full"}, {"systray", "System tray", "widget-2"}, {"resources", "Resources", "cpu"}, {"launcher", "Launcher", "magnifer"}, {"power", "Power", "power"}, {"tools", "Tools", "ruler-pen/list"}, {"updates", "Updates", "download-square"},
-                         {"weather", "Weather", "cloud-sun"}, {"aiusage", "AI usage", "magic-stick-3"}, {"keyboard", "Keyboard layout", "keyboard"}, {"activewindow", "Active window", "window-frame"}, {"divider", "Divider", "menu-dots"},
+                         {"weather", "Weather", "cloud-sun"}, {"aiusage", "AI usage", "magic-stick-3"}, {"agents", "Agent limits", "stars"}, {"keyboard", "Keyboard layout", "keyboard"}, {"activewindow", "Active window", "window-frame"}, {"divider", "Divider", "menu-dots"},
                          {"visualizer", "Visualizer", "soundwave"}, {"docktopanel", "Dock to panel", "layers-minimalistic"}};
 const ModInfo* modInfo(const std::string& id) {
     for (const auto& m : kMods) if (id == m.id) return &m;
@@ -1070,6 +1072,8 @@ void loadConfig() {
     g.val.insert({"lockAnimation", "none"});
     g.val.insert({"lockAnimationPace", "snappy"});
     g.val.insert({"barSpacing", "4"});
+    g.val.insert({"agentsWindow", "weekly"});
+    g.val.insert({"agentsOrder", "claude,codex,antigravity"});
     g.val.insert({"barShadow", "0"});
     g.val.insert({"dynamicIsland", "0"});
     g.val.insert({"islandClick", "0"});
@@ -3117,6 +3121,7 @@ bool rowAvailable(const Row& r) {
         if (r.key == k) return moduleUsed("resources");
     if (r.key == "aiCodexWindow" || r.key == "aiCodexResetFormat" || r.key == "aiCodexPercent" || r.key == "aiCodexResets") return moduleUsed("aiusage") && g.val["aiCodex"] == "1";
     if (r.key == "aiClaude" || r.key == "aiCodex" || r.key == "aiTokenLimit") return moduleUsed("aiusage");
+    if (r.key == "agentsWindow" || r.key == "agentsOrder") return moduleUsed("agents");
     return true;
 }
 std::vector<std::string> sectionNames(const Page& pg) {

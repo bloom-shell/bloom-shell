@@ -225,3 +225,6 @@ hl.layer_rule({match = {namespace = "bloom-widget-.*"}, no_anim = true})
 
 -- Unlock is animated by the locker after the session lock is released.
 hl.layer_rule({match = {namespace = "bloom-unlock"}, no_anim = true})
+
+-- Agent limits card (bloom-shell): it grows out of its widget on its own springs, so Hyprland adds no animation of its own.
+hl.layer_rule({match = {namespace = "bloom-agents"}, no_anim = true})

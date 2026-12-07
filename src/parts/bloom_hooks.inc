@@ -1,0 +1,30 @@
+// The calls upstream code makes into the parts of bloom-shell (src/parts/bloom_*.inc, included at the end of main.cpp). Each hook is one
+// line in an upstream file, so merges from upstream stay cheap: the code lives in our files, upstream only gets the call.
+// Part of main.cpp: included right after 01_types.inc, inside its anonymous namespace.
+
+#include "../m3e/m3e.h"
+
+// Config keys of our own, kept in config.json next to upstream's (04_theme_config.inc reads, writes and sets them through these).
+void bloomConfigRead(const std::string& text, Config& next);
+std::string bloomConfigJson(const App& app);
+bool bloomConfigSet(App& app, const std::string& key, const std::string& value, std::string& error);
+std::string bloomBarStyleName(const Config& cfg);
+
+// The Material 3 Expressive bar (barStyle "m3e": the island layout, drawn by the M3E rules).
+bool bloomM3eBar(const App& app);
+double bloomIslandRadius(const App& app, double height, double fallback);
+double bloomIslandPad(const App& app, double fallback);
+const char* bloomBarSurface(const App& app);
+
+// Bar modules of our own: width (-1: not ours), paint, hit test.
+double bloomModuleWidth(const App& app, const std::string& module);
+void bloomBarPaint(cairo_t* cr, App& app, Bar& bar);
+Hit bloomHitTest(const Bar& bar, double x);
+
+// Input and the main loop.
+void bloomPointerEnter(App& app, wl_surface* surface);
+void bloomPointerLeave(App& app, wl_surface* surface);
+bool bloomPointerMotion(App& app, double x, double y);
+bool bloomPointerButton(App& app, uint32_t button, bool pressed);
+bool bloomIpc(App& app, const std::string& cmd, std::string& reply);  // commands of our own parts (`bloom '<cmd>'`)
+void bloomTick(App& app, std::chrono::steady_clock::time_point now, int& timeoutMs);

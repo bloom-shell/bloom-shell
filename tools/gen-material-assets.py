@@ -105,6 +105,8 @@ MAP = {
     # Fil3s git dashboard, Play3r, desktop widget, clock panel
     "align-vertical-spacing": "density_medium", "branching-paths-up": "alt_route", "cloud-download": "cloud_download", "cloud-upload": "cloud_upload",
     "programming": "terminal", "sort-vertical": "swap_vert", "ticket": "confirmation_number", "users-group-rounded": "group",
+    # Agent limits (src/parts/bloom_agents.inc)
+    "rocket_launch": "rocket_launch",
 }
 
 

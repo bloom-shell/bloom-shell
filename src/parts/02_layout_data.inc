@@ -260,6 +260,7 @@ std::vector<std::string> centerModules(const App& app) {
     return app.cfg.layoutCenter;
 }
 double moduleWidth(const App& app, const Bar& bar, const std::string& m) {
+    if (const double own = bloomModuleWidth(app, m); own >= 0) return own;
     if (m == "island") return islandActive(app) ? islandW(app) : 0;
     if (m == "workspaces") return wsPlacement(bar, wsTotalW(app, bar), false).total;
     if (m == "media") return !mediaBarVisible(app) ? 0 : mediaHorizontalCompact(app) ? kMediaCompactWidth : musicW(app);
@@ -448,6 +449,7 @@ Hit hitTestSide(const Bar& bar, double x, double y);
 Hit hitTest(const Bar& bar, double x, double y) {
     if (sideBar(*bar.app)) return hitTestSide(bar, x, y);
     if (y < kButtonMargin || y >= bar.height - kButtonMargin) return HitNone;
+    if (const Hit own = bloomHitTest(bar, x); own != HitNone) return own;
     const App& app = *bar.app;
     if (hasSlot(bar, "island")) {
         const double ix = slotX(bar, "island"), iw = islandW(app);

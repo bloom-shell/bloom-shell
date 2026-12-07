@@ -217,7 +217,8 @@ void handleClient(App& app, int listenFd) {
     while (!cmd.empty() && (cmd.back() == '\n' || cmd.back() == '\r')) cmd.pop_back();
 
     std::string reply;
-    if (cmd == "ping") reply = "pong";
+    if (bloomIpc(app, cmd, reply)) {}
+    else if (cmd == "ping") reply = "pong";
     else if (cmd == "volume" || cmd.rfind("volume ", 0) == 0) {
         // volume [get|up|down|set N|mute|unmute|toggle]: the default speakers; the reply is the volume it ends at
         const std::string a = cmd.size() > 7 ? cmd.substr(7) : "get";

@@ -121,6 +121,7 @@ extern char** environ;
 
 namespace {
 #include "parts/01_types.inc"
+#include "parts/bloom_hooks.inc"
 #include "parts/02_layout_data.inc"
 #include "parts/02b_blur_region.inc"
 #include "parts/13b_pop_reveal.inc"
@@ -185,6 +186,9 @@ namespace {
 #include "parts/15_input.inc"
 #include "parts/15a_tablet.inc"
 #include "parts/16_registry_ipc.inc"
+#include "parts/bloom_config.inc"
+#include "parts/bloom_m3e_bar.inc"
+#include "parts/bloom_agents.inc"
 }
 
 int runShellDetached() {
@@ -705,6 +709,7 @@ int main(int argc, char** argv) {
             }
             if (moving) { timeoutMs = 16; drawAll(app); }
         }
+        bloomTick(app, before, timeoutMs);
         if (app.trayDirty) timeoutMs = timeoutMs < 0 ? 300 : std::min(timeoutMs, 300);
         if (app.cc.open()) {
             ControlCenter& C = app.cc;
