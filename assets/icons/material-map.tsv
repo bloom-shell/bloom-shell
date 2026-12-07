@@ -40,6 +40,8 @@ bill-check	task_alt	e2e6
 bill-list	receipt_long	ef6e
 block	block	e033
 bluetooth	bluetooth	e1a7
+bluetooth_connected	bluetooth_connected	e1a8
+bluetooth_disabled	bluetooth_disabled	e1a9
 bolt	bolt	ea0b
 bomb-minimalistic	dangerous	e99a
 bonfire	local_fire_department	ea05
@@ -171,6 +173,7 @@ keep_off	keep_off	e017
 key	key	e73c
 keyboard	keyboard	e312
 keyboard_command_key	keyboard_command_key	eae7
+lan	lan	eb2f
 laptop	laptop	e30a
 layers	layers	e53b
 layers-minimalistic	layers	e53b

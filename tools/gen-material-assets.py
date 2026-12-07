@@ -107,6 +107,8 @@ MAP = {
     "programming": "terminal", "sort-vertical": "swap_vert", "ticket": "confirmation_number", "users-group-rounded": "group",
     # Agent limits (src/parts/bloom_agents.inc)
     "rocket_launch": "rocket_launch",
+    # the status icons of the Expressive bar (src/parts/bloom_m3e_bar.inc)
+    "bluetooth_connected": "bluetooth_connected", "bluetooth_disabled": "bluetooth_disabled", "lan": "lan",
 }
 
 
