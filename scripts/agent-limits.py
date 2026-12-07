@@ -17,15 +17,23 @@ Three agents, three completely different ways of asking:
 One failing agent never takes the others down: every provider returns its own
 state and the report always lists all three.
 
+Besides the plan limits, what upstream's ai-usage.py reads (its functions are used, not copied): the Claude Code sessions open now and
+the tokens of its current 5 hour window, and with --reset-credits the usage resets available on the Codex account (asked through the
+`codex` CLI, read only, at most every 5 minutes).
+
 Output (stdout, one JSON object; --tsv prints the same as tab-separated lines for the shell:
-`P id name state installed stale capturedAt plan message` and `W id kind label usedPct resetsAt`):
+`P id name state installed stale capturedAt plan message`, `W id kind label usedPct resetsAt` and `X id key value`):
 
     {"generatedAt": 1757430000,
      "providers": [{"id": "claude", "name": "Claude Code", "state": "ok",
                     "plan": "max",
                     "installed": true,
                     "windows": [{"id": "session", "kind": "session", "label": "Session",
-                                 "usedPct": 62, "resetsAt": 1757438000}]}]}
+                                 "usedPct": 62, "resetsAt": 1757438000}],
+                    "extras": {"sessions": 2, "tokens": 1830000}}]}
+
+`extras`: claude has sessions and tokens; codex has resets (a count) and resetExpiries (comma-separated unix seconds, 0 for none, -1
+unknown) when --reset-credits is given and the account answered.
 
 `state` is one of ok | unavailable | error; `kind` is session (the short window, 5h on
 the paid plans) | weekly | other; `installed` says whether the agent is on this PC; `resetsAt` is unix seconds, 0 when
@@ -34,6 +42,7 @@ the endpoint did not say. Tokens are never printed, not even on error.
 
 import base64
 import fcntl
+import importlib.util
 import json
 import os
 import re
@@ -66,6 +75,14 @@ ANTIGRAVITY_KEYRING_USER = "antigravity"
 # whole before json even sees it.
 MAX_CREDS_BYTES = 256 * 1024
 MAX_RESP_BYTES = 2 * 1024 * 1024
+
+
+def upstream_usage():
+    """Upstream's scripts/ai-usage.py as a module (its file name is not importable as is)."""
+    spec = importlib.util.spec_from_file_location("ai_usage", os.path.join(os.path.dirname(os.path.abspath(__file__)), "ai-usage.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
 
 
 def cache_dir():
@@ -172,6 +189,7 @@ def provider(pid, name, state, *, message="", plan="", windows=None):
         # rather than fetched.
         "stale": False,
         "capturedAt": 0,
+        "extras": {},
     }
 
 
@@ -585,6 +603,13 @@ def collect():
                 result["capturedAt"] = remembered["capturedAt"]
 
         result["installed"] = installed(result["id"]) or result["state"] == "ok"
+        if result["id"] == "claude" and result["installed"]:
+            try:
+                local = upstream_usage().claude()
+                if local.get("available"):
+                    result["extras"] = {"sessions": int(local.get("sessions") or 0), "tokens": int(local.get("tokens") or 0)}
+            except Exception:
+                pass
         providers.append(result)
 
     temp = snapshot_path() + ".tmp"
@@ -596,6 +621,45 @@ def collect():
         pass
 
     return {"generatedAt": int(time.time()), "providers": providers}
+
+
+RESETS_TTL = 300  # seconds between two questions to the Codex account
+
+
+def codex_resets():
+    """The usage resets available on the Codex account: (count, [expiry, ...]) or None. Cached for RESETS_TTL."""
+    path = os.path.join(cache_dir(), "codex-resets.json")
+    try:
+        if time.time() - os.path.getmtime(path) < RESETS_TTL:
+            stored = read_json(path)
+            return (stored["count"], stored["expiries"]) if stored else None
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+    balance = None
+    try:
+        usage = upstream_usage()
+        balance = usage.codex_reset_balance(usage.codex_account_limits())
+    except Exception:
+        balance = None
+    try:
+        with open(path + ".tmp", "w") as handle:
+            json.dump({"count": balance[0], "expiries": balance[1]} if balance else {}, handle)
+        os.replace(path + ".tmp", path)
+    except OSError:
+        pass
+    return balance
+
+
+def add_resets(text):
+    """The report with the Codex account's resets added (they are not in the cached report: they have their own pace)."""
+    report = json.loads(text)
+    balance = codex_resets()
+    if balance is not None:
+        for p in report.get("providers") or []:
+            if p.get("id") == "codex":
+                p.setdefault("extras", {})["resets"] = balance[0]
+                p["extras"]["resetExpiries"] = ",".join(str(int(e)) for e in balance[1])
+    return json.dumps(report)
 
 
 def clean(value):
@@ -612,10 +676,14 @@ def tsv(report):
         for w in p.get("windows") or []:
             lines.append("\t".join(["W", clean(p.get("id", "")), clean(w.get("kind", "other")), clean(w.get("label", "")),
                                     str(int(w.get("usedPct") or 0)), str(int(w.get("resetsAt") or 0))]))
+        for key, value in (p.get("extras") or {}).items():
+            lines.append("\t".join(["X", clean(p.get("id", "")), clean(key), clean(value)]))
     return "\n".join(lines) + "\n"
 
 
 def emit(text):
+    if "--reset-credits" in sys.argv[1:]:
+        text = add_resets(text)
     sys.stdout.write(tsv(json.loads(text)) if "--tsv" in sys.argv[1:] else text)
 
 
