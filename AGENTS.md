@@ -23,7 +23,7 @@ bloom-shell.
   motion and consistency come before new features. When you touch a surface, leave it closer to M3E than you found it.
 - **New work is built on `src/m3e/m3e.h`** (tokens, springs, interaction state, type roles, primitives) and follows
   `docs/design.md`, which holds the values and the patterns. Old surfaces are not patched toward M3E: they are rebuilt on it, one at a
-  time. The M3E bar is `barStyle` `m3e`; the agent limits widget (`src/parts/bloom_agents.inc`) is the reference widget.
+  time. The M3E bar is `barStyle` `m3e`; the AI usage widget (`src/parts/bloom_agents.inc`) is the reference widget.
 - Colors are matugen roles (`app.color("role")`), library shapes come from `assets/shapes.txt` (`shapePath`), icons via `drawIcon` / `icon`.
 - Icons are Material Symbols only (a subset font in `assets/fonts/`). A new icon name must be added to `MAP` in
   `tools/gen-material-assets.py`, then the font is regenerated with that script (it needs python-fonttools and the Material Symbols

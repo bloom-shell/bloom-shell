@@ -465,15 +465,11 @@ std::vector<Page> makePages() {
         {Slider, "resWarnCpu", "CPU warning", "It turns red at this load.", {}, 50, 100, 5, "%"},
         {Slider, "resWarnMem", "RAM warning", "It turns red at this use.", {}, 50, 100, 5, "%"},
         {Slider, "resWarnSwap", "Swap warning", "It turns red at this use.", {}, 50, 100, 5, "%"},
-        {Toggle, "aiClaude", "Claude Code", "The tokens used in the current 5 hour window, as a percentage. It shows only while Claude Code has left data on this machine.", {}},
-        {Slider, "aiTokenLimit", "Claude limit", "How many thousands of tokens count as 100 % of the window. Anthropic does not publish the number of your plan, so set the one you reach.", {}, 100, 5000, 100, "k"},
-        {Toggle, "aiCodex", "Codex", "The usage limit Codex reports. It shows only while Codex has left data on this machine.", {}},
         {Toggle, "aiCodexResets", "Codex resets", "Show the usage resets available on your account, as a number on the icon and a list in the popup. To know them it asks Codex over the network with your own login, every 5 minutes (read only). Off unless you switch it on.", {}},
-        {Choice, "aiCodexPercent", "Codex percentage", "Show the percentage left or used for Codex.", {{"available", "Remaining"}, {"used", "Used"}}},
-        {Choice, "aiCodexResetFormat", "Codex reset time format", "Show how long until each limit resets, or show the local reset time with a date for the weekly limit.", {{"countdown", "Countdown"}, {"local", "Local time"}}},
-        {Choice, "aiCodexWindow", "Codex bar limit", "Choose which Codex limit the bar displays.", {{"5h", "5h"}, {"weekly", "Weekly"}}},
-        {Choice, "agentsWindow", "Limit on the bar", "Which limit the bar shows. An agent without it shows its longest one.", {{"weekly", "Weekly"}, {"session", "5 hours"}}},
-        {Choice, "agentsOrder", "Agent on the bar", "The bar shows this agent, or the next one with data: Claude Code, Codex, Antigravity in the order picked.", {{"claude,codex,antigravity", "Claude Code"}, {"codex,claude,antigravity", "Codex"}, {"antigravity,claude,codex", "Antigravity"}}},
+        {Choice, "aiCodexPercent", "Percentage", "Show the percentage left or used.", {{"available", "Remaining"}, {"used", "Used"}}},
+        {Choice, "aiCodexResetFormat", "Reset time format", "Show how long until each limit resets, or show the local reset time with a date for the weekly limit.", {{"countdown", "Countdown"}, {"local", "Local time"}}},
+        {Choice, "aiMain", "Agent on the bar", "The bar shows this agent, or the first other one with data. The popup shows every agent on this PC.", {{"claude", "Claude Code"}, {"codex", "Codex"}, {"antigravity", "Antigravity"}}},
+        {Choice, "aiWindow", "Limit on the bar", "Which limit the bar shows. An agent without it shows its longest one.", {{"weekly", "Weekly"}, {"session", "5 hours"}}},
     }});
     p.push_back({"Interface", "layers-minimalistic", {
         {Toggle, "animEnabled", "Animations", "Popups, menus, the launcher and the wallpaper picker grow and settle with a motion. Off: they appear and go at once.", {}},
@@ -716,7 +712,7 @@ struct ModInfo { const char* id; const char* label; const char* icon; };
 const ModInfo kMods[] = {{"workspaces", "Workspaces", "widget-4"}, {"media", "Player", "music-note"}, {"quickactions", "Quick actions", "bolt"},
                          {"network", "Network", "wi-fi-router"}, {"volume", "Volume", "volume-loud"}, {"bluetooth", "Bluetooth", "bluetooth"}, {"drives", "Removable drives", "flash-drive"}, {"privacy", "Privacy indicators", "shield-check"}, {"clock", "Clock", "clock-circle"},
                          {"notifications", "Notifications", "bell"}, {"settings", "Settings", "settings"}, {"avatar", "Avatar", "user-circle"}, {"battery", "Battery", "battery-full"}, {"systray", "System tray", "widget-2"}, {"resources", "Resources", "cpu"}, {"launcher", "Launcher", "magnifer"}, {"power", "Power", "power"}, {"tools", "Tools", "ruler-pen/list"}, {"updates", "Updates", "download-square"},
-                         {"weather", "Weather", "cloud-sun"}, {"aiusage", "AI usage", "magic-stick-3"}, {"agents", "Agent limits", "stars"}, {"keyboard", "Keyboard layout", "keyboard"}, {"activewindow", "Active window", "window-frame"}, {"divider", "Divider", "menu-dots"},
+                         {"weather", "Weather", "cloud-sun"}, {"aiusage", "AI usage", "magic-stick-3"}, {"keyboard", "Keyboard layout", "keyboard"}, {"activewindow", "Active window", "window-frame"}, {"divider", "Divider", "menu-dots"},
                          {"visualizer", "Visualizer", "soundwave"}, {"docktopanel", "Dock to panel", "layers-minimalistic"}};
 const ModInfo* modInfo(const std::string& id) {
     for (const auto& m : kMods) if (id == m.id) return &m;
@@ -1072,8 +1068,8 @@ void loadConfig() {
     g.val.insert({"lockAnimation", "none"});
     g.val.insert({"lockAnimationPace", "snappy"});
     g.val.insert({"barSpacing", "4"});
-    g.val.insert({"agentsWindow", "weekly"});
-    g.val.insert({"agentsOrder", "claude,codex,antigravity"});
+    g.val.insert({"aiMain", "claude"});
+    g.val.insert({"aiWindow", "weekly"});
     g.val.insert({"barShadow", "0"});
     g.val.insert({"dynamicIsland", "0"});
     g.val.insert({"islandClick", "0"});
@@ -3119,9 +3115,9 @@ bool rowAvailable(const Row& r) {
     }
     for (const char* k : {"resCpu", "resRam", "resTemp", "resDisk", "resSwap", "resValue", "resInterval", "resWarnCpu", "resWarnMem", "resWarnSwap"})
         if (r.key == k) return moduleUsed("resources");
-    if (r.key == "aiCodexWindow" || r.key == "aiCodexResetFormat" || r.key == "aiCodexPercent" || r.key == "aiCodexResets") return moduleUsed("aiusage") && g.val["aiCodex"] == "1";
+    if (r.key == "aiCodexWindow" || r.key == "aiCodexResetFormat" || r.key == "aiCodexPercent" || r.key == "aiCodexResets") return moduleUsed("aiusage");
     if (r.key == "aiClaude" || r.key == "aiCodex" || r.key == "aiTokenLimit") return moduleUsed("aiusage");
-    if (r.key == "agentsWindow" || r.key == "agentsOrder") return moduleUsed("agents");
+    if (r.key == "aiMain" || r.key == "aiWindow") return moduleUsed("aiusage");
     return true;
 }
 std::vector<std::string> sectionNames(const Page& pg) {

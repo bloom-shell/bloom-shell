@@ -1,7 +1,9 @@
-// Agent limits: how much of their plan the AI coding agents have used (Claude Code, Codex, Antigravity). The bar widget shows one number,
-// the weekly window (or the 5 hour one, Settings) of the first agent in the chosen order that has data; hovering it opens a card with
-// every window of every agent installed on this PC. scripts/agent-limits.py asks the agents' own accounts.
-// The first widget written on the M3E foundation (src/m3e/m3e.h, docs/design.md). Part of main.cpp: included at the end.
+// AI usage: how much of their plan the AI coding agents have used (Claude Code, Codex, Antigravity). In the M3E bar it takes over
+// upstream's "aiusage" widget, with upstream's look (the agent's icon and its number) and the real limits of the accounts: one agent, the one
+// picked in Settings (or the first other with data), its weekly or 5 hour window (Settings). Hovering it opens a card with every agent on
+// this PC at once: its limits, and what upstream's widget knew besides (Claude Code's open sessions and tokens, the resets on the Codex
+// account). scripts/agent-limits.py asks the agents' accounts and borrows upstream's ai-usage.py for the rest. Built on the M3E foundation
+// (src/m3e/m3e.h, docs/design.md). Part of main.cpp: included at the end.
 
 // ---------------------------------------------------------------------------------------------------------------------------------------
 // Data
@@ -16,12 +18,13 @@ struct Agent {
     bool installed = false, stale = false;
     long long capturedAt = 0;
     std::vector<AgentWindow> windows;
+    std::map<std::string, std::string> extras;  // claude: sessions, tokens; codex: resets, resetExpiries
 };
 
 std::mutex g_agentsMx;
 std::string g_agentsText;                // the script's last answer (under g_agentsMx)
 std::atomic<uint64_t> g_agentsVersion{0};
-std::atomic<bool> g_agentsWanted{false}, g_agentsForce{false}, g_agentsStarted{false};
+std::atomic<bool> g_agentsWanted{false}, g_agentsForce{false}, g_agentsStarted{false}, g_agentsResets{false};
 ServiceWake& g_agentsWake = *new ServiceWake;
 
 void agentsLoop(std::string script) {
@@ -32,7 +35,8 @@ void agentsLoop(std::string script) {
         const bool force = g_agentsForce.exchange(false);
         if (g_agentsWanted.load() && (force || Clock::now() >= next)) {
             std::string out;
-            if (FILE* p = popen(("python3 '" + script + "' --tsv" + (force ? " --force" : "") + " 2>/dev/null").c_str(), "r")) {
+            const std::string args = std::string(" --tsv") + (force ? " --force" : "") + (g_agentsResets.load() ? " --reset-credits" : "");
+            if (FILE* p = popen(("python3 '" + script + "'" + args + " 2>/dev/null").c_str(), "r")) {
                 char buf[1024];
                 for (size_t n; (n = fread(buf, 1, sizeof buf, p)) > 0;) out.append(buf, n);
                 pclose(p);
@@ -48,13 +52,16 @@ void agentsLoop(std::string script) {
     }
 }
 
-void agentsWant(bool want, bool force = false) {
+// `resets`: also ask the Codex account for its resets (upstream's aiCodexResets: over the network, so only when switched on).
+void agentsWant(bool want, bool force = false, bool resets = false) {
+    if (g_agentsResets.exchange(resets) != resets && want) force = true;
     if (force) g_agentsForce = true;
     if (g_agentsWanted.exchange(want) != want || force) g_agentsWake.signal();
     if (want && !g_agentsStarted.exchange(true)) std::thread(agentsLoop, assetsDir() + "/../scripts/agent-limits.py").detach();
 }
 
-// Lines of tab-separated fields: `P id name state installed stale capturedAt plan message`, `W id kind label usedPct resetsAt`.
+// Lines of tab-separated fields: `P id name state installed stale capturedAt plan message`, `W id kind label usedPct resetsAt`,
+// `X id key value`.
 std::vector<Agent> agentsParse(const std::string& text) {
     std::vector<Agent> out;
     std::stringstream lines(text);
@@ -72,6 +79,9 @@ std::vector<Agent> agentsParse(const std::string& text) {
         } else if (f.size() >= 6 && f[0] == "W") {
             for (Agent& a : out)
                 if (a.id == f[1]) a.windows.push_back({f[2], f[3], std::clamp(std::atoi(f[4].c_str()), 0, 100), std::atoll(f[5].c_str())});
+        } else if (f.size() >= 3 && f[0] == "X") {
+            for (Agent& a : out)
+                if (a.id == f[1]) a.extras[f[2]] = f.size() > 3 ? f[3] : "";
         }
     }
     return out;
@@ -84,12 +94,7 @@ struct AgentsView {
 };
 AgentsView g_agents;
 
-std::vector<std::string> agentsOrder() {
-    std::vector<std::string> out;
-    std::stringstream ss(bloomGet("agentsOrder"));
-    for (std::string id; std::getline(ss, id, ',');) out.push_back(id);
-    return out;
-}
+const std::vector<std::string> kAgentIds = {"claude", "codex", "antigravity"};
 
 const Agent* agentById(const std::string& id) {
     for (const Agent& a : g_agents.agents)
@@ -99,7 +104,7 @@ const Agent* agentById(const std::string& id) {
 
 // The window the bar shows for `a`: the kind chosen in Settings, else the agent's longest one (Codex's free plan has only a monthly window).
 const AgentWindow* agentWindow(const Agent& a) {
-    const std::string& want = bloomGet("agentsWindow");
+    const std::string& want = bloomGet("aiWindow");
     for (const AgentWindow& w : a.windows)
         if (w.kind == want) return &w;
     for (const char* kind : {"weekly", "other", "session"})
@@ -108,18 +113,34 @@ const AgentWindow* agentWindow(const Agent& a) {
     return nullptr;
 }
 
-// The agent of the bar: the first one in the chosen order that has a number to show.
+// The agent of the bar: the one picked in Settings, or the first other one with a number to show.
 const Agent* barAgent() {
-    for (const std::string& id : agentsOrder())
+    if (const Agent* a = agentById(bloomGet("aiMain")); a && agentWindow(*a)) return a;
+    for (const std::string& id : kAgentIds)
         if (const Agent* a = agentById(id); a && agentWindow(*a)) return a;
     return nullptr;
 }
 
-const char* agentIcon(const std::string& id) { return id == "claude" ? "stars" : id == "codex" ? "terminal" : id == "antigravity" ? "rocket_launch" : "openai"; }
+// The agents of the card: every one on this PC, the bar's first.
+std::vector<const Agent*> cardAgents() {
+    std::vector<const Agent*> out;
+    const Agent* top = barAgent();
+    if (top && top->installed) out.push_back(top);
+    for (const std::string& id : kAgentIds)
+        if (const Agent* a = agentById(id); a && a->installed && a != top) out.push_back(a);
+    return out;
+}
+
+const char* agentIcon(const std::string& id) { return id == "claude" ? "claude" : id == "codex" ? "openai" : "rocket_launch"; }
 const char* agentShape(const std::string& id) { return id == "claude" ? "Clover4Leaf" : id == "codex" ? "Cookie7Sided" : id == "antigravity" ? "Gem" : "Circle"; }
 
 // How close to the limit: the accent while there is room, tertiary from 75 %, error from 90 %.
 const char* usageRole(int used) { return used >= 90 ? "error" : used >= 75 ? "tertiary" : "primary"; }
+
+// The percentage as Settings wants it (upstream's aiCodexPercent, now for every agent): used, or left.
+bool showLeft(const App& app) { return app.cfg.aiCodexPercent == "available"; }
+int shownPct(const App& app, int used) { return showLeft(app) ? 100 - used : used; }
+std::string pctText(const App& app, int used) { return std::to_string(shownPct(app, used)) + "%"; }
 
 std::string untilText(long long at) {
     if (at <= 0) return "";
@@ -136,92 +157,113 @@ std::string agoText(long long at) {
     return m < 60 ? std::to_string(m) + "m" : h < 24 ? std::to_string(h) + "h" : std::to_string(h / 24) + "d";
 }
 
+// When a window starts over, as Settings wants it (upstream's aiCodexResetFormat): a countdown, or the local time (with the date when it
+// is not today).
+std::string resetText(const App& app, long long at) {
+    if (at <= std::time(nullptr)) return "";
+    if (app.cfg.aiCodexResetFormat != "local") return std::string(i18n::tr("resets in")) + " " + untilText(at);
+    const std::time_t t = static_cast<std::time_t>(at), now = std::time(nullptr);
+    std::tm local{}, today{};
+    if (!localtime_r(&t, &local) || !localtime_r(&now, &today)) return "";
+    char clock[32]{}, date[32]{};
+    std::strftime(clock, sizeof clock, app.cfg.clock24 ? "%H:%M" : "%l:%M %p", &local);
+    std::string label = std::string(i18n::tr("resets at")) + " " + trimmed(clock);
+    if (local.tm_yday != today.tm_yday || local.tm_year != today.tm_year) {
+        std::strftime(date, sizeof date, "%b %e", &local);
+        label += " " + std::string(i18n::tr("on")) + " " + trimmed(date);
+    }
+    return label;
+}
+
+std::string tokensText(long long n) {
+    char buf[32];
+    if (n >= 1000000) std::snprintf(buf, sizeof buf, "%.1fM", n / 1e6);
+    else if (n >= 1000) std::snprintf(buf, sizeof buf, "%lldk", n / 1000);
+    else std::snprintf(buf, sizeof buf, "%lld", n);
+    return buf;
+}
+
+long long extraNum(const Agent& a, const char* key, long long fallback = -1) {
+    const auto it = a.extras.find(key);
+    return it == a.extras.end() || it->second.empty() ? fallback : std::atoll(it->second.c_str());
+}
 
 // ---------------------------------------------------------------------------------------------------------------------------------------
-// The bar widget, in a pill of its own: a ring that fills as the limit is used, and the number. It stays selected while its card is open.
+// The bar widget, in a pill of its own: upstream's look, the agent's icon and its number. It stays selected while its card is open.
 
-constexpr double kRingD = kM3eAccentH - 4, kRingStroke = 3, kAgentsGap = 6, kAgentsTrail = 6;
-const m3e::TextStyle& kAgentsLabel = kM3eBarStrong;
+constexpr double kAiIcon = 18, kAiLead = 8, kAiGap = 6, kAiTrail = 8;
+const m3e::TextStyle kAiLabel{{15, 18, 0, 500, 600}, false, true};
 
-BarControl g_agentsBtn;
+BarControl g_aiBtn;
 
-std::string agentsBarText() {
+std::string aiBarText(const App& app) {
     const Agent* a = barAgent();
     const AgentWindow* w = a ? agentWindow(*a) : nullptr;
-    return w ? std::to_string(w->used) + "%" : "—";
+    return w ? pctText(app, w->used) : "—";
 }
 
-double agentsBarWidth() {
-    return 2 + kRingD + kAgentsGap + m3e::textWidth(measureLayout(), agentsBarText(), kAgentsLabel) + kAgentsTrail;
+double aiBarWidth(const App& app) {
+    return kAiLead + kAiIcon + kAiGap + m3e::textWidth(measureLayout(), aiBarText(app), kAiLabel) + kAiTrail;
 }
 
-// A circular progress indicator (M3): the active arc from the top, clockwise, a gap, then the track.
-void usageRing(cairo_t* cr, double cx, double cy, double d, double fraction, const m3e::Rgb& active, const m3e::Rgb& track) {
-    const double r = (d - kRingStroke) / 2, start = -M_PI / 2, gap = fraction > 0 && fraction < 1 ? 0.35 : 0;
-    const double end = start + 2 * M_PI * std::clamp(fraction, 0.0, 1.0);
-    cairo_set_line_width(cr, kRingStroke);
-    cairo_set_line_cap(cr, CAIRO_LINE_CAP_ROUND);
-    if (fraction < 1) {
-        cairo_new_sub_path(cr);
-        cairo_arc(cr, cx, cy, r, end + gap, start + 2 * M_PI - gap);
-        m3e::source(cr, track);
-        cairo_stroke(cr);
-    }
-    if (fraction > 0) {
-        cairo_new_sub_path(cr);
-        cairo_arc(cr, cx, cy, r, start, std::max(start + 0.05, end));
-        m3e::source(cr, active);
-        cairo_stroke(cr);
-    }
-}
-
-void agentsBarPaint(cairo_t* cr, App& app, Bar& bar) {
-    BarControl& c = g_agentsBtn;
-    placeControl(c, bar, slotX(bar, "agents"), agentsBarWidth(), "agents");
+void aiBarPaint(cairo_t* cr, App& app, Bar& bar) {
+    BarControl& c = g_aiBtn;
+    placeControl(c, bar, slotX(bar, "aiusage"), aiBarWidth(app), "aiusage");
     const m3e::Rgb content = paintControl(cr, app, c);
     const Agent* a = barAgent();
     const AgentWindow* w = a ? agentWindow(*a) : nullptr;
-    const double cy = c.box.y + c.box.h / 2, rx = c.box.x + kM3ePillPad + 2 + kRingD / 2;
     const int used = w ? w->used : 0;
-    usageRing(cr, rx, cy, kRingD, used / 100.0, role(app, usageRole(used)), m3e::mix(content, role(app, pillRole(c.group)), 0.7));
-    const m3e::Rgb ink = used >= 75 ? m3e::mix(role(app, usageRole(used)), content, c.ia.select.value) : content;
+    const m3e::Rgb ink = !w ? m3e::mix(content, role(app, pillRole(c.group)), 0.4) : used >= 75 ? m3e::mix(role(app, usageRole(used)), content, c.ia.select.value) : content;
+    const double cy = c.box.y + c.box.h / 2, ix = c.box.x + kM3ePillPad + kAiLead;
+    drawIcon(cr, agentIcon(a ? a->id : bloomGet("aiMain")), ix, cy - kAiIcon / 2, static_cast<int>(kAiIcon), toColor(ink), true);
+    if (a && a->id == "codex" && extraNum(*a, "resets", 0) > 0) {  // (the resets on the account: upstream's badge, as a dot on the icon)
+        cairo_new_sub_path(cr);
+        cairo_arc(cr, ix + kAiIcon - 1, cy - kAiIcon / 2 + 2, m3e::size::badgeDot / 2, 0, 2 * M_PI);
+        m3e::source(cr, role(app, "error"));
+        cairo_fill(cr);
+    }
     PangoLayout* layout = pango_cairo_create_layout(cr);
-    m3e::text(cr, layout, agentsBarText(), kAgentsLabel, c.box.x + kM3ePillPad + 2 + kRingD + kAgentsGap, cy, ink);
+    m3e::text(cr, layout, aiBarText(app), kAiLabel, ix + kAiIcon + kAiGap, cy, ink);
     g_object_unref(layout);
 }
 
+bool aiInBar(const App& app) { return bloomM3eBar(app) && inBarLayout(app, "aiusage"); }
+
 double bloomModuleWidth(const App& app, const std::string& module) {
-    if (module == "agents") return sideBar(app) ? 0 : agentsBarWidth();
+    if (module == "aiusage" && bloomM3eBar(app)) return g_agents.ready && cardAgents().empty() ? 0 : aiBarWidth(app);
     return m3eModuleWidth(app, module);
 }
 
 Hit bloomHitTest(const Bar& bar, double x) {
     constexpr Hit kHitAgents = 5000;
-    if (hasSlot(bar, "agents")) {
-        const double sx = slotX(bar, "agents");
-        if (x >= sx && x < sx + agentsBarWidth()) return kHitAgents;
+    if (bloomM3eBar(*bar.app) && hasSlot(bar, "aiusage")) {
+        const double sx = slotX(bar, "aiusage");
+        if (x >= sx - kM3ePillPad && x < sx + aiBarWidth(*bar.app) + kM3ePillPad) return kHitAgents;
     }
     return m3eHitTest(bar, x);
 }
 
 void bloomBarPaint(cairo_t* cr, App& app, Bar& bar) {
     m3eBarPaint(cr, app, bar);
-    if (hasSlot(bar, "agents")) agentsBarPaint(cr, app, bar);
+    if (bloomM3eBar(app) && hasSlot(bar, "aiusage")) aiBarPaint(cr, app, bar);
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------------------
-// The card: a surface-container card under the widget, grown out of it on a fast spatial spring, its content fading in on an effects one.
+// The card: a surface-container-low card (the tiers of the QML shell: card low, blocks container, tiles high) under the widget, grown out of it on a fast spatial spring, its content fading in on an effects one.
+// Every agent is a block of a segmented list: its mark, name and plan; its two main windows (5 hours and weekly) as tiles with the number
+// big; its other windows (per model, per group) as rows; then what else is known (sessions and tokens, account resets).
 
-constexpr double kCardW = 400, kCardPad = 16, kCardRadius = m3e::corner::xl, kCardShadow = 16, kCardGapFromBar = 8;
-constexpr double kBlockPad = 12, kBlockShape = 40, kRowH = 24, kHeaderH = 48;
+constexpr double kCardW = 420, kCardPad = 16, kCardRadius = m3e::corner::xl, kCardShadow = 16, kCardGapFromBar = 8;
+constexpr double kBlockPad = 12, kBlockShape = 40, kRowH = 24, kHeaderH = 48, kAgentTileH = 92, kAgentTileGap = 8;
 constexpr double kBlockOuter = kCardRadius - kCardPad, kBlockInner = m3e::corner::xs;  // (segmented: concentric outside, tight inside)
+constexpr int kMaxResetRows = 5;
 
 struct AgentsCard {
     wl_surface* surface = nullptr;
     zwlr_layer_surface_v1* layer = nullptr;
     hidpi::SurfaceScale scale;
     bool configured = false, onCard = false, wanted = false;
-    bool pinned = false;        // opened by `bloom agents open`: stays until closed the same way or by a click on the widget
+    bool pinned = false;        // opened by `bloom ai open`: stays until closed the same way or by a click on the widget
     bool suppressed = false;    // closed by a click: the hover does not open it again until the pointer has left the widget
     bool up = false;            // the bar is at the bottom: the card grows upwards
     int surfW = 0, surfH = 0;
@@ -232,76 +274,161 @@ struct AgentsCard {
 };
 AgentsCard g_card;
 
-std::vector<const Agent*> cardAgents() {
-    std::vector<const Agent*> out;
-    for (const std::string& id : agentsOrder())
-        if (const Agent* a = agentById(id); a && a->installed) out.push_back(a);
-    return out;
+// What a block holds, decided once for its height and its paint.
+struct AgentBlock {
+    std::vector<const AgentWindow*> tiles, rows;
+    std::vector<std::pair<const char*, std::string>> extras;  // icon, text
+    std::vector<long long> resets;                            // expiry of each reset on the account (shown under its line)
+    std::string status;
+};
+
+AgentBlock agentBlock(const App& app, const Agent& a) {
+    AgentBlock b;
+    int sessions = 0, weekly = 0;
+    for (const AgentWindow& w : a.windows) { sessions += w.kind == "session"; weekly += w.kind == "weekly"; }
+    // Tiles for an agent with one 5 hour and one weekly window (Claude Code, Codex): the 5 hours first. Antigravity has them per group of
+    // models: rows. A lone window (Codex's free plan) is a tile too.
+    if (sessions <= 1 && weekly <= 1) {
+        for (const char* kind : {"session", "weekly"})
+            for (const AgentWindow& w : a.windows)
+                if (w.kind == kind) b.tiles.push_back(&w);
+        if (b.tiles.empty() && a.windows.size() == 1) b.tiles.push_back(&a.windows[0]);
+    }
+    for (const AgentWindow& w : a.windows)
+        if (std::find(b.tiles.begin(), b.tiles.end(), &w) == b.tiles.end()) b.rows.push_back(&w);
+    if (const long long n = extraNum(a, "sessions"); n >= 0) {
+        std::string t = std::to_string(n) + " " + i18n::tr(n == 1 ? "session open" : "sessions open");
+        if (const long long tokens = extraNum(a, "tokens"); tokens >= 0) t += " · " + tokensText(tokens) + " " + i18n::tr("tokens in the 5 hour window");
+        b.extras.push_back({"programming", t});
+    }
+    if (const long long n = extraNum(a, "resets"); n >= 0 && app.cfg.aiCodexResets) {
+        b.extras.push_back({"ticket", std::to_string(n) + " " + i18n::tr(n == 1 ? "reset available" : "resets available")});
+        std::stringstream ss(a.extras.at("resetExpiries"));
+        for (std::string v; std::getline(ss, v, ',') && static_cast<int>(b.resets.size()) < kMaxResetRows;)
+            if (!v.empty()) b.resets.push_back(std::atoll(v.c_str()));
+    }
+    std::vector<std::string> parts;
+    if (&a == barAgent()) parts.push_back(i18n::tr("On the bar"));
+    if (a.stale) parts.push_back(std::string(i18n::tr("Last known")) + " " + agoText(a.capturedAt));
+    if ((a.state != "ok" || a.stale) && !a.message.empty()) parts.push_back(a.message);
+    else if (a.windows.empty() && a.message.empty()) parts.push_back(i18n::tr("No data"));
+    for (size_t i = 0; i < parts.size(); i++) b.status += (i ? " · " : "") + parts[i];
+    return b;
 }
 
-double blockHeight(const Agent& a) {
-    double h = 20;  // the name
-    if (a.state != "ok" || a.stale) h += 20;
-    h += a.windows.size() * kRowH;
-    return kBlockPad + std::max(kBlockShape, h) + kBlockPad;
+double blockHeight(const App& app, const Agent& a) {
+    const AgentBlock b = agentBlock(app, a);
+    double h = kBlockPad + kBlockShape;
+    if (!b.tiles.empty()) h += kBlockPad + kAgentTileH;
+    if (!b.rows.empty()) h += m3e::space::x2 + b.rows.size() * kRowH;
+    if (!b.extras.empty()) h += m3e::space::x2 + (b.extras.size() + b.resets.size()) * kRowH;
+    return h + kBlockPad;
 }
 
-double cardHeight() {
+double cardHeight(const App& app) {
     double h = kCardPad + kHeaderH + m3e::space::x2;
     const auto list = cardAgents();
     if (!g_agents.ready || list.empty()) h += 56;
-    for (size_t i = 0; i < list.size(); i++) h += blockHeight(*list[i]) + (i ? 2 : 0);
+    for (size_t i = 0; i < list.size(); i++) h += blockHeight(app, *list[i]) + (i ? 2 : 0);
     return h + kCardPad;
 }
 
 void agentsCardBufferRelease(void*, wl_buffer* b) { wl_buffer_destroy(b); }
 const wl_buffer_listener kAgentsCardBuffer = {agentsCardBufferRelease};
 
+// A main window: its name, the number big (used or left), the progress, and when it starts over.
+void paintAgentTile(cairo_t* cr, PangoLayout* L, const App& app, const AgentWindow& w, const m3e::Box& t) {
+    m3e::fill(cr, t, m3e::corner::s, role(app, "surface_container_high"));
+    const double x = t.x + kBlockPad, iw = t.w - 2 * kBlockPad;
+    const std::string label = w.kind == "session" ? i18n::tr("5 hours") : w.kind == "weekly" ? i18n::tr("Weekly") : w.label;
+    m3e::text(cr, L, label, {m3e::type::labelMedium}, x, t.y + 18, role(app, "on_surface_variant"));
+    const m3e::TextStyle big{m3e::type::headlineSmall, true, true};
+    const std::string pct = pctText(app, w.used);
+    const double pw = m3e::text(cr, L, pct, big, x, t.y + 44, role(app, w.used >= 75 ? usageRole(w.used) : "on_surface"));
+    m3e::text(cr, L, i18n::tr(showLeft(app) ? "left" : "used"), {m3e::type::bodySmall}, x + pw + m3e::space::x1, t.y + 47, role(app, "on_surface_variant"));
+    m3e::linearProgress(cr, {x, t.y + 62, iw, 4}, shownPct(app, w.used) / 100.0, role(app, usageRole(w.used)), role(app, "secondary_container"));
+    const std::string reset = resetText(app, w.resetsAt);
+    if (!reset.empty()) {
+        cairo_save(cr);
+        cairo_rectangle(cr, x, t.y, iw, t.h);
+        cairo_clip(cr);
+        m3e::text(cr, L, reset, {m3e::type::bodySmall}, x, t.y + 78, role(app, "on_surface_variant"));
+        cairo_restore(cr);
+    }
+}
+
 void paintAgentBlock(cairo_t* cr, PangoLayout* L, const App& app, const Agent& a, const m3e::Box& b, bool first, bool last) {
     const double top = first ? kBlockOuter : kBlockInner, bottom = last ? kBlockOuter : kBlockInner;
     m3e::path(cr, b, top, top, bottom, bottom);
-    m3e::source(cr, role(app, "surface_container_high"));
+    m3e::source(cr, role(app, "surface_container"));
     cairo_fill(cr);
+    const AgentBlock k = agentBlock(app, a);
     const bool ok = !a.windows.empty();
     int worst = 0;
     for (const AgentWindow& w : a.windows) worst = std::max(worst, w.used);
-    // The agent's mark: its icon cut into its own library shape.
+    // The agent's mark: its icon cut into its own library shape, then its name, plan and state.
     const double sx = b.x + kBlockPad, sy = b.y + kBlockPad;
     shapePath(cr, agentShape(a.id), sx, sy, kBlockShape);
-    m3e::source(cr, role(app, ok ? "primary_container" : "surface_container_highest"));
+    m3e::source(cr, role(app, ok ? "primary_container" : "surface_container_high"));
     cairo_fill(cr);
     drawIcon(cr, agentIcon(a.id), sx + (kBlockShape - 24) / 2, sy + (kBlockShape - 24) / 2, 24,
              toColor(role(app, ok ? (worst >= 75 ? usageRole(worst) : "on_primary_container") : "on_surface_variant")), true);
     const double tx = sx + kBlockShape + kBlockPad, tw = b.x + b.w - kBlockPad - tx;
-    double y = b.y + kBlockPad + 10;
-    const double nameW = m3e::text(cr, L, a.name, {m3e::type::titleSmall, true}, tx, y, role(app, "on_surface"));
+    const double nameY = k.status.empty() ? sy + kBlockShape / 2 : sy + 11;
+    const double nameW = m3e::text(cr, L, a.name, {m3e::type::titleSmall, true}, tx, nameY, role(app, "on_surface"));
     if (!a.plan.empty()) {
         std::string plan = a.plan;
         plan[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(plan[0])));
-        m3e::text(cr, L, plan, {m3e::type::labelMedium}, tx + nameW + 8, y, role(app, "on_surface_variant"));
+        m3e::text(cr, L, plan, {m3e::type::labelMedium}, tx + nameW + m3e::space::x2, nameY, role(app, "on_surface_variant"));
     }
-    y += 10;
-    if (a.state != "ok" || a.stale) {
-        std::string why = a.message.empty() ? i18n::tr("No data") : a.message;
-        if (a.stale) why = std::string(i18n::tr("Last known")) + " · " + agoText(a.capturedAt) + (a.message.empty() ? "" : " · " + a.message);
-        m3e::text(cr, L, why, {m3e::type::bodySmall}, tx, y + 10, role(app, a.state == "error" && !a.stale ? "error" : "on_surface_variant"));
-        y += 20;
-    }
-    constexpr double labelW = 92, pctW = 40, resetW = 58;
-    for (const AgentWindow& w : a.windows) {
-        const double cy = y + kRowH / 2;
+    if (!k.status.empty()) {
         cairo_save(cr);
-        cairo_rectangle(cr, tx, y, labelW - 8, kRowH);
+        cairo_rectangle(cr, tx, sy, tw, kBlockShape);
         cairo_clip(cr);
-        m3e::text(cr, L, w.label, {m3e::type::bodySmall}, tx, cy, role(app, "on_surface"));
+        m3e::text(cr, L, k.status, {m3e::type::bodySmall}, tx, sy + 30, role(app, a.state == "error" && !a.stale ? "error" : "on_surface_variant"));
         cairo_restore(cr);
-        const double px = tx + labelW, pw = tw - labelW - pctW - resetW - 8;
-        m3e::linearProgress(cr, {px, cy - 2, pw, 4}, w.used / 100.0, role(app, usageRole(w.used)), role(app, "secondary_container"));
-        const std::string pct = std::to_string(w.used) + "%";
-        const m3e::TextStyle pctStyle{m3e::type::labelMedium, true, true};
-        m3e::text(cr, L, pct, pctStyle, px + pw + pctW - m3e::textWidth(L, pct, pctStyle), cy, role(app, w.used >= 75 ? usageRole(w.used) : "on_surface"));
-        if (w.resetsAt > 0) m3e::text(cr, L, untilText(w.resetsAt), {m3e::type::labelSmall, false, true}, px + pw + pctW + 8, cy, role(app, "on_surface_variant"));
-        y += kRowH;
+    }
+    double y = sy + kBlockShape;
+    const double iw = b.w - 2 * kBlockPad;
+    if (!k.tiles.empty()) {
+        y += kBlockPad;
+        const double n = static_cast<double>(k.tiles.size()), w = (iw - (n - 1) * kAgentTileGap) / n;
+        for (size_t i = 0; i < k.tiles.size(); i++) paintAgentTile(cr, L, app, *k.tiles[i], {sx + i * (w + kAgentTileGap), y, w, kAgentTileH});
+        y += kAgentTileH;
+    }
+    if (!k.rows.empty()) {
+        y += m3e::space::x2;
+        constexpr double labelW = 128, pctW = 40, resetW = 58;
+        for (const AgentWindow* w : k.rows) {
+            const double cy = y + kRowH / 2;
+            cairo_save(cr);
+            cairo_rectangle(cr, sx, y, labelW - 8, kRowH);
+            cairo_clip(cr);
+            m3e::text(cr, L, w->label, {m3e::type::bodySmall}, sx, cy, role(app, "on_surface"));
+            cairo_restore(cr);
+            const double px = sx + labelW, pw = iw - labelW - pctW - resetW - 8;
+            m3e::linearProgress(cr, {px, cy - 2, pw, 4}, shownPct(app, w->used) / 100.0, role(app, usageRole(w->used)), role(app, "secondary_container"));
+            const std::string pct = pctText(app, w->used);
+            const m3e::TextStyle pctStyle{m3e::type::labelMedium, true, true};
+            m3e::text(cr, L, pct, pctStyle, px + pw + pctW - m3e::textWidth(L, pct, pctStyle), cy, role(app, w->used >= 75 ? usageRole(w->used) : "on_surface"));
+            if (w->resetsAt > 0) m3e::text(cr, L, untilText(w->resetsAt), {m3e::type::labelSmall, false, true}, px + pw + pctW + 8, cy, role(app, "on_surface_variant"));
+            y += kRowH;
+        }
+    }
+    if (!k.extras.empty()) {
+        y += m3e::space::x2;
+        for (const auto& [icon, text] : k.extras) {
+            const double cy = y + kRowH / 2;
+            drawIcon(cr, icon, sx, cy - 9, 18, toColor(role(app, "on_surface_variant")), false);
+            m3e::text(cr, L, text, {m3e::type::bodySmall}, sx + 18 + m3e::space::x2, cy, role(app, "on_surface"));
+            y += kRowH;
+            if (std::string(icon) == "ticket")
+                for (size_t i = 0; i < k.resets.size(); i++, y += kRowH) {
+                    const double ry = y + kRowH / 2, rx = sx + 18 + m3e::space::x2;
+                    m3e::text(cr, L, std::string(i18n::tr("Reset")) + " " + std::to_string(i + 1), {m3e::type::bodySmall}, rx, ry, role(app, "on_surface_variant"));
+                    m3e::text(cr, L, clkCodexExpiry(app, k.resets[i]), {m3e::type::labelMedium, false, true}, rx + 72, ry, role(app, "on_surface"));
+                }
+        }
     }
 }
 
@@ -321,7 +448,7 @@ void drawAgentsCard(App& app) {
     if (shownH > 1) {
         // Elevation level 2: a soft shadow, only because the card floats over the desktop.
         for (int i = 6; i >= 1; i--) m3e::fill(cr, {card.x - i, card.y - i + 2, card.w + 2 * i, card.h + 2 * i}, kCardRadius + i, {0, 0, 0}, 0.025 * fade);
-        m3e::fill(cr, card, kCardRadius, role(app, "surface_container"), 0.98 * fade + 0.02);
+        m3e::fill(cr, card, kCardRadius, role(app, "surface_container_low"), 0.98 * fade + 0.02);
         cairo_save(cr);
         m3e::path(cr, card, kCardRadius);
         cairo_clip(cr);
@@ -333,14 +460,14 @@ void drawAgentsCard(App& app) {
         const Agent* top = barAgent();
         const AgentWindow* tw = top ? agentWindow(*top) : nullptr;
         const double hy = kCardPad + kHeaderH / 2;
-        m3e::text(cr, L, i18n::tr("Agent limits"), {m3e::type::titleLarge, true}, kCardPad, hy - 8, role(app, "on_surface"));
+        m3e::text(cr, L, i18n::tr("AI usage"), {m3e::type::titleLarge, true}, kCardPad, hy - 8, role(app, "on_surface"));
         if (tw) m3e::text(cr, L, top->name + " · " + tw->label, {m3e::type::bodySmall}, kCardPad, hy + 14, role(app, "on_surface_variant"));
         C.refresh.box = {kCardW - kCardPad - kM3eControl, hy - kM3eControl / 2, kM3eControl, kM3eControl};
         const m3e::Rgb onVar = role(app, "on_surface_variant");
         m3e::fill(cr, C.refresh.box, C.refresh.ia.corner(kM3eControl), onVar, C.refresh.ia.layer());
         drawIcon(cr, "refresh", C.refresh.box.x + 6, C.refresh.box.y + 6, 20, toColor(onVar));
         if (tw) {
-            const std::string pct = std::to_string(tw->used) + "%";
+            const std::string pct = pctText(app, tw->used);
             const m3e::TextStyle big{m3e::type::headlineSmall, true, true};
             const double pw = m3e::textWidth(L, pct, big);
             m3e::text(cr, L, pct, big, C.refresh.box.x - m3e::space::x2 - pw, hy, role(app, usageRole(tw->used)));
@@ -348,11 +475,11 @@ void drawAgentsCard(App& app) {
         double y = kCardPad + kHeaderH + m3e::space::x2;
         const auto list = cardAgents();
         if (!g_agents.ready || list.empty()) {
-            m3e::fill(cr, {kCardPad, y, kCardW - 2 * kCardPad, 56}, kBlockOuter, role(app, "surface_container_high"));
+            m3e::fill(cr, {kCardPad, y, kCardW - 2 * kCardPad, 56}, kBlockOuter, role(app, "surface_container"));
             m3e::text(cr, L, g_agents.ready ? i18n::tr("No agents on this PC") : i18n::tr("Loading…"), {m3e::type::bodyMedium}, kCardPad + kBlockPad, y + 28, role(app, "on_surface_variant"));
         }
         for (size_t i = 0; i < list.size(); i++) {
-            const double h = blockHeight(*list[i]);
+            const double h = blockHeight(app, *list[i]);
             paintAgentBlock(cr, L, app, *list[i], {kCardPad, y, kCardW - 2 * kCardPad, h}, i == 0, i + 1 == list.size());
             y += h + 2;
         }
@@ -401,11 +528,11 @@ void openAgentsCard(App& app) {
     C.reveal.spec = m3e::springs::fastSpatial;
     C.reveal.to(1);
     C.fade.to(1);
-    if (C.surface || !app.compositor || !app.layerShell || !g_agentsBtn.bar) return;
-    Bar* bar = const_cast<Bar*>(g_agentsBtn.bar);
-    const BarPopupAnchor anchor = barPopupAnchor(app, bar, "widget", [](const Bar& b, bool) { return slotX(b, "agents") + agentsBarWidth() / 2; });
+    if (C.surface || !app.compositor || !app.layerShell || !g_aiBtn.bar) return;
+    Bar* bar = const_cast<Bar*>(g_aiBtn.bar);
+    const BarPopupAnchor anchor = barPopupAnchor(app, bar, "widget", [](const Bar& b, bool) { return slotX(b, "aiusage") + aiBarWidth(*b.app) / 2; });
     C.up = barAtEnd(app);
-    C.cardH = cardHeight();
+    C.cardH = cardHeight(app);
     C.surfW = static_cast<int>(kCardW + 2 * kCardShadow);
     C.surfH = static_cast<int>(std::ceil(C.cardH + 2 * kCardShadow));
     const double left = std::clamp(anchor.position - C.surfW / 2.0, 0.0, std::max(0.0, anchor.length - C.surfW));
@@ -457,16 +584,16 @@ bool bloomPointerButton(App& app, uint32_t button, bool pressed) {
         if (button == kLeft) {
             const bool over = r.ia.hover.target > 0.5;
             if (pressed && over) r.pressed = true;
-            if (!pressed && r.pressed && over) agentsWant(true, true);
+            if (!pressed && r.pressed && over) agentsWant(true, true, app.cfg.aiCodexResets);
             if (!pressed) r.pressed = false;
             r.ia.update(over, r.pressed);
         }
         return true;
     }
-    BarControl& b = g_agentsBtn;
+    BarControl& b = g_aiBtn;
     if (!b.hovered(app)) return false;
     if (button == kMiddle) {
-        if (pressed) agentsWant(true, true);
+        if (pressed) agentsWant(true, true, app.cfg.aiCodexResets);
         return true;
     }
     if (button != kLeft) return false;
@@ -485,8 +612,8 @@ void bloomTick(App& app, std::chrono::steady_clock::time_point now, int& timeout
     m3e::reducedMotion() = !g_animEnabled;
     auto soon = [&](int ms) { timeoutMs = timeoutMs < 0 ? ms : std::min(timeoutMs, ms); };
 
-    const bool inLayout = inBarLayout(app, "agents") && !sideBar(app);
-    agentsWant(inLayout || g_card.surface);
+    const bool inLayout = aiInBar(app);
+    agentsWant(inLayout || g_card.surface, false, app.cfg.aiCodexResets);
     if (const uint64_t v = g_agentsVersion.load(); v != g_agents.version) {
         std::string text;
         { std::lock_guard<std::mutex> lk(g_agentsMx); text = g_agentsText; }
@@ -494,7 +621,7 @@ void bloomTick(App& app, std::chrono::steady_clock::time_point now, int& timeout
         g_agents.ready = true;
         g_agents.version = v;
         drawAll(app);  // (the widget's width may have changed)
-        if (g_card.surface && std::abs(cardHeight() - g_card.cardH) > 0.5) { destroyAgentsCard(app); if (g_card.wanted) openAgentsCard(app); }
+        if (g_card.surface && std::abs(cardHeight(app) - g_card.cardH) > 0.5) { destroyAgentsCard(app); if (g_card.wanted) openAgentsCard(app); }
         else drawAgentsCard(app);
     }
     if (!inLayout) {
@@ -506,7 +633,7 @@ void bloomTick(App& app, std::chrono::steady_clock::time_point now, int& timeout
     }
 
     // Hover intent: the card opens after the pointer has rested on the widget for 150 ms and closes 300 ms after it has left both.
-    BarControl& b = g_agentsBtn;
+    BarControl& b = g_aiBtn;
     const bool over = b.hovered(app);
     AgentsCard& C = g_card;
     if (over || C.onCard) {
@@ -541,17 +668,17 @@ void bloomTick(App& app, std::chrono::steady_clock::time_point now, int& timeout
     else clock.rest();
 }
 
-// `bloom 'agents open|close|toggle|refresh'`
+// `bloom 'ai open|close|toggle|refresh'`
 bool bloomIpc(App& app, const std::string& cmd, std::string& reply) {
-    if (cmd.rfind("agents", 0) != 0 || (cmd.size() > 6 && cmd[6] != ' ')) return false;
-    const std::string a = cmd.size() > 7 ? cmd.substr(7) : "toggle";
-    if (a == "refresh") agentsWant(true, true);
+    if (cmd.rfind("ai", 0) != 0 || (cmd.size() > 2 && cmd[2] != ' ')) return false;
+    const std::string a = cmd.size() > 3 ? cmd.substr(3) : "toggle";
+    if (a == "refresh") agentsWant(true, true, app.cfg.aiCodexResets);
     else if (a == "open" || (a == "toggle" && !g_card.wanted)) {
-        if (!g_agentsBtn.bar) { reply = "add the agents widget to the bar first"; return true; }
+        if (!g_aiBtn.bar) { reply = "add the AI usage widget to the Expressive bar first"; return true; }
         g_card.pinned = true;
         openAgentsCard(app);
     } else if (a == "close" || a == "toggle") closeAgentsCard();
-    else { reply = "usage: agents [open|close|toggle|refresh]"; return true; }
+    else { reply = "usage: ai [open|close|toggle|refresh]"; return true; }
     reply = "ok";
     return true;
 }

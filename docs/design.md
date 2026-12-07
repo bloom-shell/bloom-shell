@@ -68,12 +68,12 @@ Widgets made for it:
 - when they open something, their pill turns `primary` until it closes;
 - keep color for meaning (a limit near its end turns tertiary, then error).
 
-Rebuilt so far: workspaces, clock, power, the status icons, agent limits. The other upstream widgets keep their frameless look inside
+Rebuilt so far: workspaces, clock, power, the status icons, AI usage. The other upstream widgets keep their frameless look inside
 their pills until they are rebuilt.
 
 ## Building a widget
 
-The agent limits widget (`src/parts/bloom_agents.inc`) is the reference. The pattern:
+The AI usage widget (`src/parts/bloom_agents.inc`) is the reference. The pattern:
 
 1. Data in a background thread (a script's output, `ServiceWake` to wake it), copied to the main thread in `bloomTick`.
 2. The bar part: a `BarControl` (box + `m3e::Interaction`), painted with `paintStandardToggle` and the type roles, its width from
