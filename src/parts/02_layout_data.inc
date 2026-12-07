@@ -311,7 +311,6 @@ double cellInsetL(const App& app, const std::string& m) { return m == "network" 
 
 // The gap between two widgets keeps the visible space between their shapes: a cell reaches kGroupPad beyond the widget on each side.
 double moduleGap(const App& app, const std::string& a, const std::string& b) {
-    if (const double own = bloomModuleGap(app, a, b); own >= 0) return own;
     const double base = isDivider(a) || isDivider(b) ? std::max(isDivider(a) ? dividerSpacingOf(app.cfg, dividerIndex(a)) : 0, isDivider(b) ? dividerSpacingOf(app.cfg, dividerIndex(b)) : 0) : app.cfg.barSpacing;
     if (!groupHasCells(app.cfg)) return base;
     const bool ca = hasGroupCell(app.cfg, a), cb = hasGroupCell(app.cfg, b);
@@ -366,6 +365,7 @@ void layoutBar(Bar& bar) {
     const App& app = *bar.app;
     bar.slot.clear();
     bar.groups.clear();
+    if (bloomLayoutBar(bar)) return;
     const double W = bar.width;
     auto live = [&](const std::vector<std::string>& v) {
         std::vector<std::string> out;

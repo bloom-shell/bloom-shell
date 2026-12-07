@@ -19,7 +19,7 @@ constexpr double kM3eStatusPad = 12, kM3eStatusIcon = 18;       // the status pi
 constexpr double kM3eControl = m3e::size::buttonXs;            // controls of cards and popups
 
 double bloomIslandRadius(const App& app, double height, double fallback) { return bloomM3eBar(app) ? m3e::corner::full(height) : fallback; }
-double bloomIslandPad(const App& app, double fallback) { return bloomM3eBar(app) ? kM3ePillGap + kM3ePillPad : fallback; }
+constexpr double kM3eIslandMargin = 4;                          // from the bar's ends to the side islands
 
 // The bar is the lowest tier in every style: its pills and controls sit on brighter ones.
 const char* bloomBarSurface(const App&) { return "surface"; }
@@ -63,39 +63,81 @@ struct Pill {
     std::string group;
 };
 
-double bloomModuleGap(const App& app, const std::string& a, const std::string& b) {
-    if (!bloomM3eBar(app) || isDivider(a) || isDivider(b)) return -1;
-    const std::string ga = pillGroup(a), gb = pillGroup(b);
-    if (!ga.empty() && ga == gb) return kM3eInnerGap;
-    return kM3ePillGap + (ga.empty() ? kM3ePillPad : pillPad(ga)) + (gb.empty() ? kM3ePillPad : pillPad(gb));
+// The layout: each zone is a row of units, a pill (one widget, or neighbours sharing one, like the status icons) or a bare widget (it sits
+// as if in a pill of kM3ePillPad, without the fill). A pill is its content plus its own padding; units are kM3ePillGap apart and as far
+// from the island's edge, so the island is its units plus that gap, whatever they are and in whatever order. The side islands keep
+// kM3eIslandMargin from the bar's ends, the centre one is centred.
+struct M3eLayout {
+    std::vector<Pill> pills;
+    std::vector<Rect> islands;
+};
+std::map<const Bar*, M3eLayout> g_m3eLayouts;
+
+// Air upstream keeps around a widget in a cell (text widgets); none for the widgets drawn here.
+double m3eInsetL(const App& app, const std::string& m) { return bloomPaints(app, m.c_str()) ? 0 : cellInsetL(app, m); }
+double m3eInsetR(const App& app, const std::string& m) { return bloomPaints(app, m.c_str()) ? 0 : cellInsetR(app, m); }
+
+bool bloomLayoutBar(Bar& bar) {
+    const App& app = *bar.app;
+    if (!bloomM3eBar(app)) return false;
+    M3eLayout& out = g_m3eLayouts[&bar];
+    out = {};
+    bar.vizMirror.clear();
+    std::map<std::string, int> copies;
+    const double y = (bar.height - kM3ePillH) / 2.0;
+
+    struct Unit {
+        std::string group;  // "" for a bare widget
+        std::vector<std::string> mods;
+        double w = 0;
+    };
+    auto footprint = [&](const std::string& m) { return m3eInsetL(app, m) + moduleWidth(app, bar, m) + m3eInsetR(app, m); };
+    auto padOf = [](const std::string& group) { return group.empty() ? kM3ePillPad : pillPad(group); };
+    auto zone = [&](const std::vector<std::string>& mods, int side) {  // side: -1 left, 0 centre, 1 right
+        std::vector<Unit> units;
+        for (const std::string& m : mods) {
+            if (moduleWidth(app, bar, m) <= 0) continue;
+            const std::string group = isDivider(m) ? "" : pillGroup(m);
+            if (!group.empty() && !units.empty() && units.back().group == group) {
+                units.back().mods.push_back(m);
+                units.back().w += kM3eInnerGap + footprint(m);
+            } else {
+                units.push_back({group, {m}, footprint(m) + 2 * padOf(group)});
+            }
+        }
+        if (units.empty()) return;
+        double w = kM3ePillGap;
+        for (const Unit& u : units) w += u.w + kM3ePillGap;
+        const double x0 = side < 0 ? kM3eIslandMargin : side > 0 ? bar.width - kM3eIslandMargin - w : (bar.width - w) / 2.0;
+        out.islands.push_back({x0, 0, w, double(bar.height)});
+        double x = x0 + kM3ePillGap;
+        int viz = 0;
+        for (const Unit& u : units) {
+            if (!u.group.empty()) out.pills.push_back({{x, y, u.w, kM3ePillH}, u.group});
+            double cx = x + padOf(u.group);
+            for (const std::string& m : u.mods) {
+                bar.slot[repeatable(m) ? m + "#" + std::to_string(copies[m]++) : m] = cx + m3eInsetL(app, m);
+                if (m == "visualizer") bar.vizMirror.push_back(viz++ % 2 == 1);
+                cx += footprint(m) + kM3eInnerGap;
+            }
+            x += u.w + kM3ePillGap;
+        }
+    };
+    int dividerN = 0;
+    const auto left = numberDividers(app.cfg.layoutLeft, dividerN), center = numberDividers(centerModules(app), dividerN), right = numberDividers(app.cfg.layoutRight, dividerN);
+    zone(left, -1);  // (upstream's order, which numbers the repeated widgets)
+    zone(right, 1);
+    zone(center, 0);
+    return true;
 }
 
-// The pills of a bar, from its laid out modules: neighbours of one group share a pill.
-std::vector<Pill> barPills(const Bar& bar) {
-    const App& app = *bar.app;
-    struct Mod {
-        double x0, x1;
-        std::string group;
-    };
-    std::vector<Mod> mods;
-    for (const auto& [key, x] : bar.slot) {
-        const double w = moduleWidth(app, bar, key);
-        const std::string group = pillGroup(key);
-        if (w <= 0 || group.empty()) continue;
-        const std::string m = baseModule(key);
-        mods.push_back({x - cellInsetL(app, m) - pillPad(group), x + w + cellInsetR(app, m) + pillPad(group), group});
-    }
-    std::sort(mods.begin(), mods.end(), [](const Mod& a, const Mod& b) { return a.x0 < b.x0; });
-    std::vector<Pill> out;
-    const double y = (bar.height - kM3ePillH) / 2.0;
-    for (const Mod& m : mods) {
-        if (!out.empty() && out.back().group == m.group && m.x0 < out.back().box.x + out.back().box.w)
-            out.back().box.w = m.x1 - out.back().box.x;
-        else
-            out.push_back({{m.x0, y, m.x1 - m.x0, kM3ePillH}, m.group});
-    }
-    return out;
+bool bloomIslandRects(const Bar& bar, std::vector<Rect>& islands) {
+    if (!bloomM3eBar(*bar.app)) return false;
+    islands = g_m3eLayouts[&bar].islands;
+    return true;
 }
+
+const std::vector<Pill>& barPills(const Bar& bar) { return g_m3eLayouts[&bar].pills; }
 
 bool bloomDrawCells(cairo_t* cr, const Bar& bar) {
     if (!bloomM3eBar(*bar.app)) return false;
