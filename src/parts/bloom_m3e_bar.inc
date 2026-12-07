@@ -144,15 +144,15 @@ PangoLayout* measureLayout() {
     return layout;
 }
 
-// The bar's text, as big as the QML bar's (its 15 px Qt text measures like 13.5 px here); its weight the shell's setting, the time a step
-// heavier.
-const m3e::TextStyle kM3eBarText{{13.5, 18, 0, 400, 500}};
-const m3e::TextStyle kM3eBarStrong{{13.5, 18, 0, 500, 600}, false, true};
+// The bar's text as in the QML bar: 15 px at the shell's text weight; the time in tightened tabular figures, sized and weighted to match
+// what Qt draws for its 13 px bold.
+const m3e::TextStyle kM3eBarText{{15, 18, 0, 450, 550}};
+const m3e::TextStyle kM3eBarStrong{{14, 18, -1, 600, 600}, false, true};
 
 // ---------------------------------------------------------------------------------------------------------------------------------------
 // Clock: the date as text, the time in a primary pill inside the clock's pill.
 
-constexpr double kM3eClockLead = 7, kM3eClockGap = 8, kM3eTimePad = 9;
+constexpr double kM3eClockLead = 7, kM3eClockGap = 8, kM3eTimePad = 8;
 BarControl g_clockBtn;
 
 std::string m3eTimeText(const App& app) {
@@ -245,7 +245,7 @@ void m3ePaintStatus(cairo_t* cr, const App& app, Bar& bar, const std::string& m)
 // next (upstream's bar.wsPill), the app's icon in a cell when the workspace has one, else its number.
 
 constexpr double kM3eWsCell = 30, kM3eWsDot = 26;
-const m3e::TextStyle kM3eWsNumber{{13.5, 18, 0, 500, 600}};
+const m3e::TextStyle kM3eWsNumber{{15, 18, 0, 450, 550}};
 
 double m3eWsWidth(const App& app) { return wsShown(app) * kM3eWsCell; }
 
