@@ -3,6 +3,7 @@ project('bloom', ['c', 'cpp'], default_options: ['cpp_std=c++20', 'warning_level
 
 fs = import('fs')
 add_project_arguments('-DBLOOM_VERSION="' + fs.read('VERSION').strip() + '"', language: ['c', 'cpp'])  # shown by `bloom --version`; the label of the installed version
+add_project_arguments('-DBLOOM_PROJECT_DIR="' + meson.project_source_root() + '"', language: ['c', 'cpp'])  # where assets are found when the binary is not under <project>/build
 cc = meson.get_compiler('c')
 wayland_client = dependency('wayland-client')
 pangocairo = dependency('pangocairo')
@@ -17,18 +18,21 @@ pam = cc.find_library('pam')
 xkb = dependency('xkbcommon')  # turns key codes into text for the launcher's search box
 
 scanner = find_program('wayland-scanner')
-xdg_xml = '/usr/share/wayland-protocols/stable/xdg-shell/xdg-shell.xml'
-layer_xml = '/usr/share/wlr-protocols/unstable/wlr-layer-shell-unstable-v1.xml'
-cursor_xml = '/usr/share/wayland-protocols/staging/cursor-shape/cursor-shape-v1.xml'
-tablet_xml = '/usr/share/wayland-protocols/stable/tablet/tablet-v2.xml'
-lock_xml = '/usr/share/wayland-protocols/staging/ext-session-lock/ext-session-lock-v1.xml'  # cursor-shape refers to its types
-idle_xml = '/usr/share/wayland-protocols/unstable/idle-inhibit/idle-inhibit-unstable-v1.xml'
-ftl_xml = '/usr/share/wayland-protocols/staging/ext-foreign-toplevel-list/ext-foreign-toplevel-list-v1.xml'  # the overview: live windows
-capsrc_xml = '/usr/share/wayland-protocols/staging/ext-image-capture-source/ext-image-capture-source-v1.xml'
-copycap_xml = '/usr/share/wayland-protocols/staging/ext-image-copy-capture/ext-image-copy-capture-v1.xml'
-blur_xml = '/usr/share/wayland-protocols/staging/ext-background-effect/ext-background-effect-v1.xml'  # blur behind translucent shell surfaces (niri)
-fscale_xml = '/usr/share/wayland-protocols/staging/fractional-scale/fractional-scale-v1.xml'  # sharp drawing at fractional scales (src/hidpi.h)
-viewporter_xml = '/usr/share/wayland-protocols/stable/viewporter/viewporter.xml'
+wp_dir = dependency('wayland-protocols', version: '>=1.37').get_variable('pkgdatadir')
+wlr = dependency('wlr-protocols', required: false)
+wlr_dir = wlr.found() ? wlr.get_variable('pkgdatadir') : '/usr/share/wlr-protocols'
+xdg_xml = wp_dir + '/stable/xdg-shell/xdg-shell.xml'
+layer_xml = wlr_dir + '/unstable/wlr-layer-shell-unstable-v1.xml'
+cursor_xml = wp_dir + '/staging/cursor-shape/cursor-shape-v1.xml'
+tablet_xml = wp_dir + '/stable/tablet/tablet-v2.xml'
+lock_xml = wp_dir + '/staging/ext-session-lock/ext-session-lock-v1.xml'  # cursor-shape refers to its types
+idle_xml = wp_dir + '/unstable/idle-inhibit/idle-inhibit-unstable-v1.xml'
+ftl_xml = wp_dir + '/staging/ext-foreign-toplevel-list/ext-foreign-toplevel-list-v1.xml'  # the overview: live windows
+capsrc_xml = wp_dir + '/staging/ext-image-capture-source/ext-image-capture-source-v1.xml'
+copycap_xml = wp_dir + '/staging/ext-image-copy-capture/ext-image-copy-capture-v1.xml'
+blur_xml = wp_dir + '/staging/ext-background-effect/ext-background-effect-v1.xml'  # blur behind translucent shell surfaces (niri)
+fscale_xml = wp_dir + '/staging/fractional-scale/fractional-scale-v1.xml'  # sharp drawing at fractional scales (src/hidpi.h)
+viewporter_xml = wp_dir + '/stable/viewporter/viewporter.xml'
 
 generated = []
 foreach xml : [xdg_xml, layer_xml, cursor_xml, tablet_xml, lock_xml, idle_xml, blur_xml, ftl_xml, capsrc_xml, copycap_xml, fscale_xml, viewporter_xml]
@@ -64,7 +68,7 @@ executable('bloom-settings', 'src/settings.cpp', generated,
   dependencies: [wayland_client, pangocairo, pangoft2, fontconfig, gdkpixbuf, rsvg, xkb],
   install: false)
 
-text_input_xml = '/usr/share/wayland-protocols/unstable/text-input/text-input-unstable-v3.xml'
+text_input_xml = wp_dir + '/unstable/text-input/text-input-unstable-v3.xml'
 text_input = [
   custom_target('text-input-v3-header', input: text_input_xml, output: 'text-input-unstable-v3-client-protocol.h',
     command: [scanner, 'client-header', '@INPUT@', '@OUTPUT@']),
