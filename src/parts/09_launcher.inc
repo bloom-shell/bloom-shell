@@ -1659,9 +1659,10 @@ void openLauncher(App& app) {
     zwlr_layer_surface_v1_set_size(L.layer, kLaunW, kLaunH);
     zwlr_layer_surface_v1_set_exclusive_zone(L.layer, -1);
     // (with the overview open its strip may hold the keyboard: the launcher takes it for itself)
-    zwlr_layer_surface_v1_set_keyboard_interactivity(L.layer, app.ov.surface ? ZWLR_LAYER_SURFACE_V1_KEYBOARD_INTERACTIVITY_EXCLUSIVE : ZWLR_LAYER_SURFACE_V1_KEYBOARD_INTERACTIVITY_ON_DEMAND);
+    zwlr_layer_surface_v1_set_keyboard_interactivity(L.layer, app.ov.surface || bloomFocusGrabs() ? ZWLR_LAYER_SURFACE_V1_KEYBOARD_INTERACTIVITY_EXCLUSIVE : ZWLR_LAYER_SURFACE_V1_KEYBOARD_INTERACTIVITY_ON_DEMAND);
     zwlr_layer_surface_v1_add_listener(L.layer, &kLauncherListener, &app);
     wl_surface_commit(L.surface);
+    bloomFocusGrab(app, L.surface, [](App& a) { retractLauncher(a); }, {app.ov.surface});
 }
 
 void retractLauncher(App& app) {
@@ -1669,6 +1670,7 @@ void retractLauncher(App& app) {
     if (!L.open() || popIsOut(L.anim)) return;
     if (!L.configured) { closeLauncher(app); return; }
     popRetract(L.anim, std::chrono::steady_clock::now());
+    bloomFocusRelease(L.surface);
     L.hover = -1;
     L.btnHover = -1;
     drawLauncher(app);

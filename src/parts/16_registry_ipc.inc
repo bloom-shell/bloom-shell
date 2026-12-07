@@ -89,6 +89,7 @@ const ext_background_effect_manager_v1_listener kBlurManagerListener = {onBlurCa
 
 void onGlobal(void* d, wl_registry* registry, uint32_t name, const char* interface, uint32_t version) {
     auto* app = static_cast<App*>(d);
+    bloomRegistryGlobal(*app, registry, name, interface, version);
     if (std::strcmp(interface, wl_compositor_interface.name) == 0) {
         app->compositor = static_cast<wl_compositor*>(wl_registry_bind(registry, name, &wl_compositor_interface, 4));
     } else if (std::strcmp(interface, wl_shm_interface.name) == 0) {

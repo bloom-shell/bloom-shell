@@ -9,6 +9,7 @@ pkgconf
 wayland
 wayland-protocols
 wlr-protocols
+hyprland-protocols
 cairo
 pango
 gdk-pixbuf2

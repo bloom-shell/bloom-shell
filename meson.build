@@ -59,8 +59,19 @@ else
   wallpaper_egl_deps = []
 endif
 
-executable('bloom', 'src/main.cpp', 'src/notify_dbus.c', 'src/tray_dbus.c', 'src/polkit_dbus.c', generated, wallpaper_egl_sources,
-  cpp_args: wallpaper_egl_args + (udev.found() ? ['-DBLOOM_HAVE_UDEV'] : []),
+# Hyprland's focus grab (src/parts/bloom_focus.inc): optional, the shell builds and runs without it
+hyprland_protocols = dependency('hyprland-protocols', required: false)
+focus_grab = []
+if hyprland_protocols.found()
+  focus_grab_xml = hyprland_protocols.get_variable('pkgdatadir') + '/protocols/hyprland-focus-grab-v1.xml'
+  focus_grab += custom_target('hyprland-focus-grab-v1-header', input: focus_grab_xml, output: 'hyprland-focus-grab-v1-client-protocol.h',
+    command: [scanner, 'client-header', '@INPUT@', '@OUTPUT@'])
+  focus_grab += custom_target('hyprland-focus-grab-v1-code', input: focus_grab_xml, output: 'hyprland-focus-grab-v1-protocol.c',
+    command: [scanner, 'private-code', '@INPUT@', '@OUTPUT@'])
+endif
+
+executable('bloom', 'src/main.cpp', 'src/notify_dbus.c', 'src/tray_dbus.c', 'src/polkit_dbus.c', generated, focus_grab, wallpaper_egl_sources,
+  cpp_args: wallpaper_egl_args + (udev.found() ? ['-DBLOOM_HAVE_UDEV'] : []) + (hyprland_protocols.found() ? ['-DBLOOM_HAVE_FOCUS_GRAB'] : []),
   dependencies: [wayland_client, pangocairo, pangoft2, fontconfig, gdkpixbuf, rsvg, xkb, sdbus, threads, udev] + wallpaper_egl_deps,
   install: false)
 

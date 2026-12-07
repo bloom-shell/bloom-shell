@@ -13,6 +13,7 @@
   wayland,
   wayland-protocols,
   wlr-protocols,
+  hyprland-protocols,
   cairo,
   pango,
   fontconfig,
@@ -52,6 +53,7 @@ stdenv.mkDerivation {
     wayland
     wayland-protocols
     wlr-protocols
+    hyprland-protocols
     cairo
     pango
     fontconfig

@@ -891,6 +891,7 @@ void openCapture(App& app, bool record, int autoAct) {
         [](void* d, zwlr_layer_surface_v1*) { closeCapture(*static_cast<App*>(d)); }};
     zwlr_layer_surface_v1_add_listener(c.layer, &kCaptureListener, &app);
     wl_surface_commit(c.surface);
+    bloomFocusGrab(app, c.surface, [](App& a) { closeCapture(a); });
 }
 
 double capInX(const Capture& c, double x) { return std::clamp(x, c.sx, c.sx + c.sw); }
