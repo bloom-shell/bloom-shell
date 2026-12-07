@@ -1,6 +1,6 @@
 // The on-screen keyboard: an overlay that never takes the keyboard focus, so what a key types goes to the window you were in. It can be dragged by
-// its top bar. The keys are sent with wtype (virtual-keyboard protocol); Shift, Ctrl, Alt and Super stay down for the next key (Shift twice: locked).
-struct OskKey { std::string lv[4], label, sym; double w = 1; int kind = 0; Rect r{}; bool cased = false; };  // lv: the text at base, Shift, AltGr, Shift + AltGr; kind: 0 character, 1 special, 2 modifier, 3 caps
+// its top bar. One native virtual keyboard lives for the seat lifetime, not for each key or overlay opening.
+struct OskKey { std::string lv[4], label, sym; double w = 1; int kind = 0; Rect r{}; bool cased = false; uint32_t evdev = 0; };  // lv: base, Shift, AltGr, Shift + AltGr; kind: character, special, modifier, caps
 constexpr double kOskUnit = 46, kOskGap = 5, kOskPad = 12, kOskHeader = 48, kOskBtn = 32, kOskBtnInset = 14;  // (the top bar: its two buttons are 32 px, 8 px from the top and the bottom of it)
 enum { kOskShift = 1, kOskCtrl = 2, kOskAlt = 4, kOskSuper = 8, kOskAltGr = 16 };
 
@@ -20,12 +20,15 @@ std::string oskKeysymText(xkb_keysym_t s) {
 
 // The keys of a keyboard layout, from its xkb keymap: the same physical keys as a PC keyboard (US shape, or ISO with the extra key beside Shift),
 // with the symbols that layout gives them at the four levels.
-void oskBuildRows(const std::string& layout, const std::string& variant) {
+void oskBuildRows(const std::string& layout, const std::string& variant, xkb_keymap* seatMap = nullptr, xkb_layout_index_t group = 0) {
     static xkb_context* ctx = xkb_context_new(XKB_CONTEXT_NO_FLAGS);
-    const std::string key = layout + ":" + variant;
+    char* serialized = seatMap ? xkb_keymap_get_as_string(seatMap, XKB_KEYMAP_FORMAT_TEXT_V1) : nullptr;
+    const std::string key = layout + ":" + variant + ":" + std::to_string(group) + (serialized ? serialized : "");
+    free(serialized);
     if (key == g_oskLayout && !g_oskRows.empty()) return;
-    xkb_keymap* map = nullptr;
-    if (ctx) {
+    xkb_keymap* map = seatMap ? xkb_keymap_ref(seatMap) : nullptr;
+    if (!map && ctx) {
+        group = 0;
         xkb_rule_names names = {};
         names.layout = layout.c_str();
         names.variant = variant.c_str();
@@ -38,12 +41,13 @@ void oskBuildRows(const std::string& layout, const std::string& variant) {
     bool altGr = false;
     auto ch = [&](int evdev, double w = 1) {
         OskKey k;
+        k.evdev = evdev;
         k.w = w;
         const xkb_keycode_t kc = static_cast<xkb_keycode_t>(evdev + 8);
-        const xkb_level_index_t levels = xkb_keymap_num_levels_for_key(map, kc, 0);
+        const xkb_level_index_t levels = xkb_keymap_num_levels_for_key(map, kc, group);
         for (xkb_level_index_t l = 0; l < 4 && l < levels; l++) {
             const xkb_keysym_t* syms = nullptr;
-            if (xkb_keymap_key_get_syms_by_level(map, kc, 0, l, &syms) > 0) k.lv[l] = oskKeysymText(syms[0]);
+            if (xkb_keymap_key_get_syms_by_level(map, kc, group, l, &syms) > 0) k.lv[l] = oskKeysymText(syms[0]);
             if (l == 0 && syms) {
                 char name[64] = {};
                 xkb_keysym_get_name(syms[0], name, sizeof name);
@@ -134,7 +138,7 @@ void oskSync(App& app) {
         if (i < app.kbd.variants.size()) variant = app.kbd.variants[i];
     }
     const std::string before = g_oskLayout;
-    oskBuildRows(code, variant);
+    oskBuildRows(code, variant, app.oskKeymapSync ? app.oskMap : app.xkbMap, static_cast<xkb_layout_index_t>(std::max(0, app.kbd.active)));
     if (app.osk.surface && app.osk.layer && g_oskLayout != before) {  // the layout changed under an open keyboard: its keys, and maybe its width
         const OskGeom G = oskGeom();
         zwlr_layer_surface_v1_set_size(app.osk.layer, static_cast<uint32_t>(std::ceil(G.w)), static_cast<uint32_t>(std::ceil(G.h)));
@@ -143,40 +147,165 @@ void oskSync(App& app) {
     }
 }
 
-// Sends one key: a character as text (Shift and Caps already applied), anything else as key names with the held modifiers.
-void oskSend(const App& app, const OskKey& k) {
-    const OskState& S = app.osk;
-    const bool shift = (S.mods & kOskShift) != 0;
-    std::vector<std::string> args = {"wtype"};
-    const bool plain = k.kind == 0 && !(S.mods & (kOskCtrl | kOskAlt | kOskSuper)) && !oskKeyText(S, k).empty();
-    if (plain) {  // typed as the text the key shows: the layout is already in it
-        args.push_back("--");
-        args.push_back(oskKeyText(S, k));
-    } else {
-        std::vector<const char*> held;
-        if (S.mods & kOskCtrl) held.push_back("ctrl");
-        if (S.mods & kOskAlt) held.push_back("alt");
-        if (S.mods & kOskSuper) held.push_back("logo");
-        if (shift) held.push_back("shift");
-        for (const char* m : held) { args.push_back("-M"); args.push_back(m); }
-        args.push_back("-k");
-        args.push_back(k.sym);
-        for (auto it = held.rbegin(); it != held.rend(); ++it) { args.push_back("-m"); args.push_back(*it); }
+void oskInputShutdown(App& app, bool manager = true) {
+    if (app.oskKeymapSync) wl_callback_destroy(app.oskKeymapSync);
+    app.oskKeymapSync = nullptr;
+    if (app.oskKeyboard) zwp_virtual_keyboard_v1_destroy(app.oskKeyboard);
+    app.oskKeyboard = nullptr;
+    if (app.oskMap) xkb_keymap_unref(app.oskMap);
+    app.oskMap = nullptr;
+    app.oskMapText.clear();
+    if (manager && app.oskManager) zwp_virtual_keyboard_manager_v1_destroy(app.oskManager);
+    if (manager) { app.oskManager = nullptr; app.oskManagerName = 0; }
+}
+
+bool oskInputReady(App& app) {
+    if (app.oskKeyboard && app.oskKeymapSync) return true;
+    if (!app.oskManager || !app.seat || !app.xkbMap) return false;
+    char* text = xkb_keymap_get_as_string(app.xkbMap, XKB_KEYMAP_FORMAT_TEXT_V1);
+    if (!text) return false;
+    if (app.oskKeyboard && app.oskMapText == text) { free(text); return true; }
+    const std::string mapText(text);
+    const size_t size = std::strlen(text) + 1;
+    const int fd = memfd_create("end4pC-osk-keymap", MFD_CLOEXEC);
+    bool ok = fd >= 0;
+    size_t written = 0;
+    while (ok && written < size) {
+        const ssize_t n = write(fd, text + written, size - written);
+        if (n < 0 && errno == EINTR) continue;
+        if (n <= 0) { ok = false; break; }
+        written += static_cast<size_t>(n);
     }
-    std::vector<const char*> argv;
-    for (const std::string& a : args) argv.push_back(a.c_str());
-    argv.push_back(nullptr);
-    if (fork() == 0) {
-        childSignalReset();
-        setsid();
-        if (const char* home = std::getenv("HOME"); home && *home && chdir(home) != 0) {}
-        execvp(argv[0], const_cast<char* const*>(argv.data()));
-        _exit(127);
+    free(text);
+    if (!ok) { if (fd >= 0) close(fd); return false; }
+    // Take the authoritative seat map before our own keyboard can become the main device.
+    if (app.oskMap) xkb_keymap_unref(app.oskMap);
+    app.oskMap = xkb_keymap_ref(app.xkbMap);
+    app.oskMapText = mapText;
+    if (!app.oskKeyboard) app.oskKeyboard = zwp_virtual_keyboard_manager_v1_create_virtual_keyboard(app.oskManager, app.seat);
+    zwp_virtual_keyboard_v1_keymap(app.oskKeyboard, WL_KEYBOARD_KEYMAP_FORMAT_XKB_V1, fd, static_cast<uint32_t>(size));
+    close(fd);
+    // The creation's temporary default keymap must not replace the uploaded map.
+    // A nonblocking barrier drains those events before we accept another seat map.
+    static const wl_callback_listener synced = {[](void* data, wl_callback* cb, uint32_t) {
+        auto& a = *static_cast<App*>(data);
+        a.oskKeymapSync = nullptr;
+        wl_callback_destroy(cb);
+    }};
+    app.oskKeymapSync = wl_display_sync(app.display);
+    wl_callback_add_listener(app.oskKeymapSync, &synced, &app);
+    return true;
+}
+
+uint32_t oskEvdev(const OskKey& k) {
+    if (k.evdev) return k.evdev;
+    static const std::map<std::string, uint32_t> special = {{"Escape", 1}, {"BackSpace", 14}, {"Tab", 15},
+        {"Return", 28}, {"space", 57}, {"Left", 105}, {"Up", 103}, {"Down", 108}, {"Right", 106}};
+    const auto it = special.find(k.sym);
+    return it == special.end() ? 0 : it->second;
+}
+
+uint32_t oskMask(xkb_keymap* map, const char* name) {
+    const xkb_mod_index_t i = xkb_keymap_mod_get_index(map, name);
+    return i == XKB_MOD_INVALID || i >= 32 ? 0 : uint32_t{1} << i;
+}
+
+struct OskKeyPlan { uint32_t key = 0, depressed = 0, locked = 0, group = 0; };
+OskKeyPlan oskKeyPlan(xkb_keymap* map, const OskState& state, const OskKey& key, int group) {
+    OskKeyPlan p;
+    p.key = oskEvdev(key);
+    p.group = static_cast<uint32_t>(group);
+    if (!map || group < 0 || p.group >= xkb_keymap_num_layouts(map)) { p.key = 0; return p; }
+    // Caps is local to the overlay: express it as per-letter Shift, not a seat-wide lock.
+    const bool shortcut = (state.mods & (kOskCtrl | kOskAlt | kOskSuper)) != 0;
+    if (((state.mods & kOskShift) != 0) != (state.caps && key.cased && !shortcut)) p.depressed |= oskMask(map, XKB_MOD_NAME_SHIFT);
+    if (state.mods & kOskCtrl) p.depressed |= oskMask(map, XKB_MOD_NAME_CTRL);
+    if (state.mods & kOskAlt) p.depressed |= oskMask(map, XKB_MOD_NAME_ALT);
+    if (state.mods & kOskSuper) p.depressed |= oskMask(map, XKB_MOD_NAME_LOGO);
+    if (state.mods & kOskAltGr) {
+        // Ask this map what right Alt actually depresses (usually Mod5/LevelThree).
+        if (xkb_state* s = xkb_state_new(map)) {
+            xkb_state_update_mask(s, 0, 0, 0, 0, 0, p.group);
+            xkb_state_update_key(s, 100 + 8, XKB_KEY_DOWN);
+            p.depressed |= xkb_state_serialize_mods(s, XKB_STATE_MODS_DEPRESSED);
+            xkb_state_unref(s);
+        }
     }
+    return p;
+}
+
+// The request sink keeps the exact production sequence testable without injecting live input.
+template<class Modifiers, class Key>
+void oskEmit(const OskKeyPlan& p, uint32_t time, Modifiers modifiers, Key key) {
+    if (!p.key) return;
+    modifiers(p.depressed, 0, p.locked, p.group);
+    key(time, p.key, WL_KEYBOARD_KEY_STATE_PRESSED);
+    key(time, p.key, WL_KEYBOARD_KEY_STATE_RELEASED);
+    modifiers(0, 0, 0, p.group);
+}
+
+bool oskSend(App& app, const OskKey& k) {
+    if (!oskInputReady(app)) {
+        std::fprintf(stderr, "OSK: virtual keyboard manager, seat or keymap unavailable; key not sent\n");
+        return false;
+    }
+    const OskKeyPlan p = oskKeyPlan(app.oskMap, app.osk, k, app.kbd.active);
+    if (!p.key) {
+        std::fprintf(stderr, "OSK: invalid keyboard group or key; key not sent\n");
+        return false;
+    }
+    const uint32_t time = static_cast<uint32_t>(std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::steady_clock::now().time_since_epoch()).count());
+    oskEmit(p, time,
+        [&](uint32_t d, uint32_t l, uint32_t lock, uint32_t g) { zwp_virtual_keyboard_v1_modifiers(app.oskKeyboard, d, l, lock, g); },
+        [&](uint32_t t, uint32_t key, uint32_t state) { zwp_virtual_keyboard_v1_key(app.oskKeyboard, t, key, state); });
+    return true;
+}
+
+bool oskStroke(App& app, const OskKey& key) {
+    if (!oskSend(app, key)) return false;
+    app.osk.mods &= app.osk.shiftLock ? kOskShift : 0;
+    return true;
 }
 
 int oskModBit(const std::string& sym) {
     return sym == "shift" ? kOskShift : sym == "ctrl" ? kOskCtrl : sym == "alt" ? kOskAlt : sym == "altgr" ? kOskAltGr : sym == "super" ? kOskSuper : 0;
+}
+
+// Sticky buttons do not send physical modifier events. Evaluate their configured
+// XKB group action locally, then use the same compositor path as the language menu.
+int oskModifierGroup(xkb_keymap* map, int group, int held, int bit) {
+    if (!map || group < 0 || static_cast<uint32_t>(group) >= xkb_keymap_num_layouts(map) || !bit || (held & bit)) return -1;
+    xkb_state* state = xkb_state_new(map);
+    if (!state) return -1;
+    xkb_state_update_mask(state, 0, 0, 0, 0, 0, group);
+    const std::pair<int, uint32_t> keys[] = {{kOskShift, 42}, {kOskCtrl, 29},
+        {kOskAlt, 56}, {kOskSuper, 125}, {kOskAltGr, 100}};
+    for (const auto& [mod, code] : keys)
+        if (held & mod) xkb_state_update_key(state, code + 8, XKB_KEY_DOWN);
+    for (const auto& [mod, code] : keys)
+        if (bit == mod) {
+            xkb_state_update_key(state, code + 8, XKB_KEY_DOWN);
+            xkb_state_update_key(state, code + 8, XKB_KEY_UP);
+        }
+    for (const auto& [mod, code] : keys)
+        if (held & mod) xkb_state_update_key(state, code + 8, XKB_KEY_UP);
+    const int next = static_cast<int>(xkb_state_serialize_layout(state, XKB_STATE_LAYOUT_EFFECTIVE));
+    xkb_state_unref(state);
+    return next != group ? next : -1;
+}
+
+template<class Switch>
+void oskModifier(OskState& state, xkb_keymap* map, int group, int bit, Switch switchGroup) {
+    const int next = oskModifierGroup(map, group, state.mods, bit);
+    if (next >= 0 && switchGroup(next)) {
+        state.mods = 0;
+        state.shiftLock = false;
+        return;
+    }
+    if (bit == kOskShift && (state.mods & kOskShift) && !state.shiftLock) state.shiftLock = true;
+    else if (state.mods & bit) { state.mods &= ~bit; if (bit == kOskShift) state.shiftLock = false; }
+    else state.mods |= bit;
 }
 
 void drawOsk(App& app);
@@ -410,6 +539,7 @@ void oskButton(App& app, uint32_t button, bool pressed) {
         else if (wasDrag) drawOsk(app);
         return;
     }
+    oskSync(app);
     const OskGeom G = oskGeom();
     const int k = oskKeyAt(app.pointerX, app.pointerY);
     if (k == -2) { closeOsk(app); return; }
@@ -422,14 +552,17 @@ void oskButton(App& app, uint32_t button, bool pressed) {
     S.pressed = k;
     if (key.kind == 2) {
         const int bit = oskModBit(key.sym);
-        if (bit == kOskShift && (S.mods & kOskShift) && !S.shiftLock) { S.shiftLock = true; }  // twice: locked
-        else if (S.mods & bit) { S.mods &= ~bit; if (bit == kOskShift) S.shiftLock = false; }
-        else S.mods |= bit;
+        oskModifier(S, app.oskKeymapSync ? app.oskMap : app.xkbMap, app.kbd.active, bit, [&](int next) {
+            if (next >= static_cast<int>(app.kbd.list.size()) || app.kbd.device.empty()) return false;
+            kbdSwitch(app, next);
+            oskSync(app);
+            drawAll(app);
+            return true;
+        });
     } else if (key.kind == 3) {
         S.caps = !S.caps;
     } else {
-        oskSend(app, key);
-        S.mods &= S.shiftLock ? kOskShift : 0;  // the held modifiers last for one key (Shift also, when locked)
+        oskStroke(app, key); // Only a successful stroke consumes one-shot modifiers.
     }
     drawOsk(app);
 }

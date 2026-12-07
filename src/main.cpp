@@ -90,6 +90,7 @@
 #include "xdg-shell-client-protocol.h"
 #include "cursor-shape-v1-client-protocol.h"
 #include "tablet-v2-client-protocol.h"
+#include "virtual-keyboard-unstable-v1-client-protocol.h"
 #include "idle-inhibit-unstable-v1-client-protocol.h"
 #include "ext-background-effect-v1-client-protocol.h"
 #include "ext-foreign-toplevel-list-v1-client-protocol.h"
@@ -1116,6 +1117,7 @@ int main(int argc, char** argv) {
         if (fds[0].revents & (POLLERR | POLLHUP)) break;
     }
 
+    oskInputShutdown(app);
     tabletShutdown(app);
     if (app.recording) stopRecording(app);
     closeDock(app);
