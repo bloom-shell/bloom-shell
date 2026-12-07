@@ -210,7 +210,7 @@ void drawHeader(cairo_t* cr, int W) {
     const double right = W - kPad;
     const double closeX = right - h, hiddenX = closeX - 6 - h, styleX = hiddenX - 6 - h, sortX = styleX - 6 - h, viewX = sortX - 6 - h;
     const double splitX = viewX - 6 - h;
-    const bool repo = isRepoRoot(pane().cwd);
+    const bool repo = !g.pick.on && isRepoRoot(pane().cwd);
     const double gitX = splitX - 6 - h, leftEdge = repo ? gitX : splitX;  // a repository has one more button: the dashboard
     const double searchW = g.split ? leftEdge - 12 - x : std::clamp(W * 0.2, 150.0, 260.0);
     const double searchX = leftEdge - 12 - searchW;

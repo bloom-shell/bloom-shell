@@ -10,7 +10,6 @@ struct GitState {
     std::set<std::string> reading;
     std::string running;                              // the action in progress ("pull"...), empty when none
     std::string finished;                             // what to say when it is over, said by the window
-    bool showDashboard = true;                        // the dashboard (true) or the files of the folder
 } g_git;
 
 constexpr int kGitReadMs = 8000, kGitActionMs = 120000;
@@ -113,8 +112,33 @@ void gitRun(const std::string& root, const std::string& label, std::vector<std::
 
 enum class GitAct { Pull, Push, Fetch, NewBranch, Terminal, Web, Files };
 
-// The folder shown is a repository and the dashboard is wanted (a search always shows the files).
-bool dashboardShown(const std::string& cwd, bool searching) { return g_git.showDashboard && !searching && isRepoRoot(cwd); }
+// A marker saves the file-list choice for one canonical folder. Separate files
+// let different Fil3s windows change different folders without overwriting each other.
+fs::path gitFilesPreference(const std::string& cwd) {
+    gchar* key = g_compute_checksum_for_string(G_CHECKSUM_SHA256, cwd.c_str(), -1);
+    const fs::path path = fs::path(dataDir()) / "fil3s-git-files" / key;
+    g_free(key);
+    return path;
+}
+
+bool gitDashboardPreferred(const std::string& cwd) {
+    std::error_code ec;
+    return !fs::exists(gitFilesPreference(cwd), ec);
+}
+
+void setGitDashboard(const std::string& cwd, bool dashboard) {
+    const fs::path pref = gitFilesPreference(cwd);
+    std::error_code ec;
+    if (dashboard) {
+        fs::remove(pref, ec);
+    } else {
+        fs::create_directories(pref.parent_path(), ec);
+        if (!ec && !g_file_set_contents(pref.c_str(), "", 0, nullptr))
+            ec = std::make_error_code(std::errc::io_error);
+    }
+    if (ec) say(i18n::tr("Could not save the Git view preference"));
+    g.dirty = true;
+}
 
 void gitPoll() {
     std::string say_;

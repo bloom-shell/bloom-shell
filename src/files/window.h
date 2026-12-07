@@ -1230,7 +1230,7 @@ void gitDo(GitAct act) {
             if (it != g_git.repos.end() && !it->second.remoteUrl.empty()) launchDetached("xdg-open", it->second.remoteUrl.c_str());
             break;
         }
-        case GitAct::Files: g_git.showDashboard = false; g.dirty = true; break;
+        case GitAct::Files: setGitDashboard(root, false); pane().scroll = 0; break;
     }
 }
 void copyCommit(int index) {
@@ -1384,7 +1384,7 @@ void onClick(uint32_t button) {
         case BtnStyle: openViewMenu(false, true); break;
         case BtnSplit: toggleSplit(); break;
         case BtnHidden: toggleHidden(); break;
-        case BtnGit: g_git.showDashboard = !g_git.showDashboard; pane().scroll = 0; g.dirty = true; break;
+        case BtnGit: setGitDashboard(pane().cwd, !gitDashboardPreferred(pane().cwd)); pane().scroll = 0; break;
         case GitBtn: gitDo(static_cast<GitAct>(g.hoverArg)); break;
         case GitCommit: copyCommit(g.hoverArg); break;
         case BtnCopyPath: copyText({pane().cwd}); break;

@@ -289,7 +289,9 @@ void drawRepoDashboard(cairo_t* cr, const Rect& area);
 #include "git.h"
 
 Pane& pane() { return g.panes[g.hitPane >= 0 ? g.hitPane : g.activePane]; }
-bool dashboardOpen() { return dashboardShown(pane().cwd, !pane().search.s.empty()); }  // a repository shows its dashboard instead of the files
+bool dashboardOpen() {
+    return !g.pick.on && pane().search.s.empty() && isRepoRoot(pane().cwd) && gitDashboardPreferred(pane().cwd);
+}
 bool horizontal() { return pane().mode == ViewMode::Compact && !dashboardOpen(); }
 
 #include "ui.h"
