@@ -30,7 +30,7 @@ inline void applyShellFont(const std::string& family, int textWeight = 450, int 
     if (!family.empty() && validFontFamily(family)) {
         for (const char* alias : {"Sans", "sans-serif", "sans"})
             xml += std::string("<match target=\"pattern\"><test name=\"family\" qual=\"any\"><string>") + alias +
-                   "</string></test><edit name=\"family\" mode=\"prepend\" binding=\"strong\"><string>" + family + "</string>" +
+                   "</string></test><edit name=\"family\" mode=\"prepend_first\" binding=\"strong\"><string>" + family + "</string>" +
                    (family == "Google Sans Flex" ? "<string>Google Sans</string>" : "") + "</edit></match>";  // (Flex has Latin only: Google Sans for the rest)
         // The weights of the variable font (end-4's defaults: 450 for the normal text, 550 for bold and titles; Settings changes them), for the
         // generic text only: whatever asks for the display family or for a script font by its own name keeps its weight. Pattern stage: it sees
