@@ -618,6 +618,7 @@ bool sideModuleAtBottom(const App& app, const char* m, bool fallback) {
 std::vector<Rect> islandRects(const Bar& bar) {
     const App& app = *bar.app;
     std::vector<Rect> out;
+    if (bloomIslandRects(bar, out)) return out;
     if (sideBar(app)) {
         std::vector<std::pair<double, double>> spans;
         sideLayout(bar, &spans);
@@ -644,7 +645,7 @@ std::vector<Rect> islandRects(const Bar& bar) {
             x0 = std::min(x0, slotX(bar, key.c_str()) - cellInsetL(app, m));
             x1 = std::max(x1, slotX(bar, key.c_str()) + moduleWidth(app, bar, m) + cellInsetR(app, m));
         }
-        if (x0 < x1) { const double ip = bloomIslandPad(app, groupHasCells(app.cfg) ? bodyPad(app) : kIslandPad); out.push_back({x0 - ip, 0, x1 - x0 + 2 * ip, double(bar.height)}); }
+        if (x0 < x1) { const double ip = groupHasCells(app.cfg) ? bodyPad(app) : kIslandPad; out.push_back({x0 - ip, 0, x1 - x0 + 2 * ip, double(bar.height)}); }
     }
     return out;
 }

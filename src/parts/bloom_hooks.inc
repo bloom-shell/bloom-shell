@@ -14,9 +14,9 @@ std::string bloomGroupStyleName(const Config& cfg);
 // The Material 3 Expressive bar (barStyle "m3e": the island layout, drawn by the M3E rules).
 bool bloomM3eBar(const App& app);
 double bloomIslandRadius(const App& app, double height, double fallback);
-double bloomIslandPad(const App& app, double fallback);
 const char* bloomBarSurface(const App& app);
-double bloomModuleGap(const App& app, const std::string& a, const std::string& b);  // -1: upstream's gap
+bool bloomLayoutBar(Bar& bar);  // true: our bar laid the widgets out (slots), upstream skips its layout
+bool bloomIslandRects(const Bar& bar, std::vector<Rect>& islands);  // true: the islands of our layout
 bool bloomDrawCells(cairo_t* cr, const Bar& bar);  // true: our bar drew the widgets' backgrounds
 bool bloomPaints(const App& app, const char* module);  // an upstream module our M3E bar draws itself (upstream skips its paint)
 
