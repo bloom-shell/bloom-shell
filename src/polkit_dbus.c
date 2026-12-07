@@ -99,7 +99,7 @@ int polkitd_start(sd_bus** out, const PolkitHandlers* handlers) {
     char* session = NULL;
     const char* env = getenv("XDG_SESSION_ID");
     if (env && *env) session = strdup(env);
-    else if (sd_pid_get_session(getpid(), &session) < 0) session = NULL;
+    else if (sd_pid_get_session(getpid(), &session) < 0 && sd_uid_get_display(getuid(), &session) < 0) session = NULL;  // (a systemd user service is outside the login session: take the user's graphical one)
     if (!session) { r = -ENOENT; goto fail; }
 
     sd_bus_message* call = NULL;
