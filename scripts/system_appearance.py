@@ -21,6 +21,9 @@ import shutil
 import subprocess
 import sys
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import integration  # noqa: E402
+
 HOME = os.path.expanduser("~")
 DATA = os.environ.get("XDG_DATA_HOME", os.path.join(HOME, ".local/share"))
 CONF = os.environ.get("XDG_CONFIG_HOME", os.path.join(HOME, ".config"))
@@ -59,7 +62,7 @@ def sway_cursor(theme, size):
     name = f'"{theme}"' if re.search(r"\s", theme) else theme
     new = re.sub(r"^set \$cursor_theme .*$", lambda m: f"set $cursor_theme {name}", text, flags=re.M)
     new = re.sub(r"^set \$cursor_size .*$", lambda m: f"set $cursor_size {size}", new, flags=re.M)
-    if new != text:
+    if new != text and integration.guard(path, "sway: the cursor theme"):
         with open(path, "w", encoding="utf-8") as f:
             f.write(new)
 
@@ -167,6 +170,8 @@ def ini_set(values):
             cp.add_section("Settings")
         for k, val in values.items():
             cp.set("Settings", k, str(val))
+        if not integration.guard(path, "GTK: theme, icons, cursor and font (settings.ini)", "gtk.enable = true; # and gtk.theme / iconTheme / cursorTheme / font"):
+            continue
         with open(path, "w") as f:
             cp.write(f, space_around_delimiters=False)
 
@@ -191,6 +196,8 @@ def qt_set(section, key, value):
         if not cp.has_section(section):
             cp.add_section(section)
         cp.set(section, key, value)
+        if not integration.guard(path, "Qt: " + app + " settings"):
+            continue
         with open(path, "w") as f:
             cp.write(f, space_around_delimiters=False)
 
@@ -200,9 +207,11 @@ def set_cursor(theme, size):
     gsettings_set("cursor-size", size)
     ini_set({"gtk-cursor-theme-name": theme, "gtk-cursor-theme-size": size})
     d = os.path.join(HOME, ".icons", "default")
-    os.makedirs(d, exist_ok=True)
-    with open(os.path.join(d, "index.theme"), "w") as f:
-        f.write(f"[Icon Theme]\nName=Default\nComment=Default cursor theme (bloom-shell)\nInherits={theme}\n")
+    if integration.guard(os.path.join(d, "index.theme"), "The default cursor theme (~/.icons/default)",
+                         "home.pointerCursor = { name = \"%s\"; size = %s; package = ...; };" % (theme, size)):
+        os.makedirs(d, exist_ok=True)
+        with open(os.path.join(d, "index.theme"), "w") as f:
+            f.write(f"[Icon Theme]\nName=Default\nComment=Default cursor theme (bloom-shell)\nInherits={theme}\n")
     # Qt / KDE apps read kcminputrc
     if shutil.which("kwriteconfig6"):
         run("kwriteconfig6", "--file", "kcminputrc", "--group", "Mouse", "--key", "cursorTheme", theme)

@@ -5,6 +5,7 @@
   hyprconf.py --set KEY VALUE ...        save to the overrides file and apply it right away
   hyprconf.py --reset KEY ...            remove the line again (the option goes back to the default on the next reload)
   hyprconf.py --anim-preset NAME         write the animations file (fast | normal | niri | off)
+  hyprconf.py --overrides-status         loaded=1 when Hyprland's config loads the overrides file, and path=<that file>
   hyprconf.py --restore                  put the files back as they were before the first change made from here
   hyprconf.py --idle-get [FILE]          print lock=SECONDS, screenOff=..., suspend=... (0 = never) from hypridle.conf
   hyprconf.py --idle NAME SECONDS [FILE] set one of lock | screenOff | suspend (0 removes it) and restart hypridle
@@ -23,9 +24,13 @@ import subprocess
 import sys
 import tempfile
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import integration  # noqa: E402
+
 HOME = os.path.expanduser("~")
-OVERRIDES = HOME + "/.config/hypr/hyprland/shellOverrides/main.lua"
-ANIMATIONS = HOME + "/.config/hypr/hyprland/shellOverrides/animations.lua"
+# (each file can be moved with an environment variable, e.g. by the home-manager module, to fit one's own Hyprland layout)
+OVERRIDES = os.environ.get("BLOOM_HYPR_OVERRIDES") or HOME + "/.config/hypr/hyprland/shellOverrides/main.lua"
+ANIMATIONS = os.environ.get("BLOOM_HYPR_ANIMATIONS") or HOME + "/.config/hypr/hyprland/shellOverrides/animations.lua"
 
 BOOL_KEYS = {
     "decoration:blur:enabled", "decoration:shadow:enabled", "decoration:dim_inactive", "animations:enabled",
@@ -126,7 +131,7 @@ def marker(key):  # Text that identifies the line which sets this key, without i
     return (head + " = { " + parts[-1] + " =") if head else (parts[-1] + " =")
 
 
-MONITORS = HOME + "/.config/hypr/monitors.lua"
+MONITORS = os.environ.get("BLOOM_HYPR_MONITORS") or HOME + "/.config/hypr/monitors.lua"
 BASELINE = HOME + "/.local/state/bloom/hypr-baseline"
 
 
@@ -150,10 +155,10 @@ def restore():
         name = os.path.basename(path)
         if os.path.exists(BASELINE + "/" + name):
             with open(BASELINE + "/" + name) as f:
-                write_atomic(path, f.read())
-            if path == HYPRIDLE:
+                saved = write_atomic(path, f.read())
+            if path == HYPRIDLE and saved:
                 idle_restart()
-        elif os.path.exists(BASELINE + "/" + name + ".absent") and os.path.exists(path):  # The file did not exist before, so it is removed again
+        elif os.path.exists(BASELINE + "/" + name + ".absent") and os.path.exists(path) and may_write(path):  # The file did not exist before, so it is removed again
             os.remove(path)
         # A file without a backup copy was never changed here, so it is left as it is
     subprocess.run(["hyprctl", "reload"], capture_output=True)
@@ -161,7 +166,31 @@ def restore():
     time.sleep(0.8)
 
 
+def purpose_of(path):
+    """What a file is for and what to put in one's own config instead (Settings > System > Integrations)."""
+    load = 'pcall(dofile, os.getenv("HOME") .. "%s")' % path.replace(HOME, "", 1)
+    if path == OVERRIDES:
+        return "Hyprland: options changed in Settings", "-- in your Hyprland Lua config:\n" + load
+    if path == ANIMATIONS:
+        return "Hyprland: the animation preset", "-- in your Hyprland Lua config:\n" + load
+    if path == MONITORS:
+        return "Hyprland: displays (Settings > Hyprland > Displays)", "Set your monitors in your Hyprland config, or link this file out of the store"
+    if path == HYPRIDLE:
+        return "hypridle: idle timeouts", "services.hypridle.settings.listener = [ { timeout = 300; on-timeout = \"loginctl lock-session\"; } ];"
+    return "Hyprland", ""
+
+
+def may_write(path):
+    purpose, snippet = purpose_of(path)
+    if integration.guard(path, purpose, snippet):
+        return True
+    print("not saved: %s is managed by Nix (see Settings > System > Integrations)" % path, file=sys.stderr)
+    return False
+
+
 def write_atomic(path, content):
+    if not may_write(path):
+        return False
     folder = os.path.dirname(os.path.abspath(path))
     os.makedirs(folder, exist_ok=True)
     fd, tmp = tempfile.mkstemp(dir=folder)
@@ -170,6 +199,19 @@ def write_atomic(path, content):
     if os.path.exists(path):
         os.chmod(tmp, os.stat(path).st_mode)
     os.replace(tmp, path)
+    return True
+
+
+LOADED_MARK = "bloom_overrides_loaded"
+
+
+def overrides_status():
+    try:
+        got = subprocess.run(["hyprctl", "repl", "return " + LOADED_MARK], capture_output=True, text=True, timeout=3).stdout.strip()
+    except (OSError, subprocess.TimeoutExpired):
+        got = ""
+    print("loaded=%d" % (1 if got == "true" else 0))
+    print("path=" + OVERRIDES)
 
 
 def edit(sets, resets):
@@ -193,9 +235,11 @@ def edit(sets, resets):
     for k, v in sets:
         if k not in done:
             out.append(lua_line(k, v))
-    write_atomic(OVERRIDES, "".join(out))
-    for k, v in sets:  # Apply the values live, without waiting for a reload
+    if not any(l.startswith(LOADED_MARK) for l in out):  # (lets Settings see whether Hyprland's config loads this file)
+        out.insert(0, LOADED_MARK + " = true\n")
+    for k, v in sets:  # Apply the values live, without waiting for a reload (also when the file may not be saved)
         subprocess.run(["hyprctl", "eval", lua_line(k, v).strip()], capture_output=True)
+    write_atomic(OVERRIDES, "".join(out))
 
 
 def dump(keys):
@@ -310,7 +354,7 @@ def monitor_set(name, sets):
 
 # ---------------------------------------------------------------- idle (hypridle.conf)
 
-HYPRIDLE = HOME + "/.config/hypr/hypridle.conf"
+HYPRIDLE = os.environ.get("BLOOM_HYPRIDLE") or HOME + "/.config/hypr/hypridle.conf"
 IDLE_LISTENERS = {
     "lock": {"match": ["lock-session"], "on-timeout": "loginctl lock-session"},
     "screenOff": {"match": ["dpms"], "on-timeout": "hyprctl dispatch 'hl.dsp.dpms({ action = \"disable\" })'",
@@ -381,6 +425,8 @@ def idle_get(path):
 def idle_set(path, name, seconds):
     if name not in IDLE_LISTENERS:
         return
+    if not may_write(path):
+        return False
     if not os.path.exists(path):
         write_atomic(path, idle_default_file())
     lines = open(path).readlines()
@@ -411,7 +457,7 @@ def idle_set(path, name, seconds):
         if "on-resume" in spec:
             block += "    on-resume = %s\n" % spec["on-resume"]
         new.append(block + "}\n")
-    write_atomic(path, "".join(new))
+    return write_atomic(path, "".join(new))
 
 
 def idle_restart():
@@ -440,12 +486,13 @@ def main():
         dump(a[1:])
     elif a[0] == "--restore":
         restore()
+    elif a[0] == "--overrides-status":
+        overrides_status()
     elif a[0] == "--idle-get":
         idle_get(a[1] if len(a) > 1 else HYPRIDLE)
     elif a[0] == "--idle" and len(a) > 2:
         path = a[3] if len(a) > 3 else HYPRIDLE
-        idle_set(path, a[1], int(a[2]))
-        if path == HYPRIDLE:
+        if idle_set(path, a[1], int(a[2])) and path == HYPRIDLE:
             idle_restart()
     elif a[0] == "--monitors":
         monitors_dump()

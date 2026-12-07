@@ -22,6 +22,9 @@ import re
 import subprocess
 import sys
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import integration  # noqa: E402
+
 HOME = os.path.expanduser("~")
 DATA = os.environ.get("XDG_DATA_HOME", os.path.join(HOME, ".local/share"))
 APP_DIRS = [os.path.join(DATA, "applications"), "/usr/local/share/applications", "/usr/share/applications",
@@ -227,6 +230,8 @@ def portals_prefer(path, enabled):
         lines.insert(head + 1, line)
     else:
         return False
+    if not integration.guard(path, "xdg-desktop-portal: the file chooser", "xdg.portal.config.common.\"org.freedesktop.impl.portal.FileChooser\" = ..."):
+        return False
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, "w") as f:
         f.write("\n".join(lines) + "\n")
@@ -240,6 +245,8 @@ def write_if_changed(path, text):
                 return False
     except OSError:
         pass
+    if not integration.guard(path, "A D-Bus or portal service file of the shell"):
+        return False
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, "w") as f:
         f.write(text)
@@ -264,7 +271,7 @@ def firefox_portal(enabled):
             kept = [l for l in lines if l.strip() != FIREFOX_PREF]
             if enabled:
                 kept.append(FIREFOX_PREF)
-            if kept == lines:
+            if kept == lines or not integration.guard(path, "Firefox: use the portal file chooser (user.js)"):
                 continue
             if kept:
                 with open(path, "w") as f:
@@ -338,6 +345,9 @@ def apps_list(kind):
 
 def apps_set(kind, desktop):
     if kind not in KINDS or not desktop.endswith(".desktop"):
+        return
+    mimeapps = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.join(HOME, ".config"), "mimeapps.list")
+    if not integration.guard(mimeapps, "Default apps (mimeapps.list)", 'xdg.mimeApps.defaultApplications."%s" = "%s";' % (KINDS[kind][0][0], desktop)):
         return
     for mime in KINDS[kind][0]:
         run("xdg-mime", "default", desktop, mime)

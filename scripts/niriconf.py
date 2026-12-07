@@ -28,6 +28,9 @@ import subprocess
 import sys
 import tempfile
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import integration  # noqa: E402
+
 HOME = os.path.expanduser("~")
 NIRI_DIR = os.path.join(HOME, ".config", "niri")
 CONFIG = os.path.join(NIRI_DIR, "config.kdl")
@@ -77,6 +80,8 @@ def read(path):
 
 
 def write_atomic(path, text):
+    if not integration.guard(path, "niri: options changed in Settings", 'include "bloom-user.kdl"  // in your niri config.kdl'):
+        raise PermissionError(path + " is managed by Nix (see Settings > System > Integrations)")
     os.makedirs(os.path.dirname(path), exist_ok=True)
     fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path), prefix=".niriconf-")
     with os.fdopen(fd, "w", encoding="utf-8") as f:
