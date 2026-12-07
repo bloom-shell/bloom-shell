@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
-"""Templates: the shell's palette written for other programs (kitty for now).
+"""Templates: the shell's palette written for other programs.
+
+Every template writes its colours into $XDG_STATE_HOME/bloom/generated/ (that is always safe), then hooks that file into the program's own
+config: an include line, an @import... That second step goes through scripts/integration.py, so a config that is declared in Nix is never
+written behind the user's back; Settings > System > Integrations shows what to add to it instead.
 
   templates.py            writes every template that is switched on in Settings -> Appearance -> Templates
   templates.py kitty      writes that one (kitty, gtk or kde), whatever the switch says
@@ -19,6 +23,9 @@ import os
 import signal
 import subprocess
 import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import integration  # noqa: E402
 
 HOME = os.path.expanduser("~")
 DATA = os.environ.get("XDG_DATA_HOME") or HOME + "/.local/share"
@@ -127,25 +134,33 @@ def status_colors(p, dark):
 
 # ---------------------------------------------------------------- kitty
 
-# Where the original end4-pC (Quickshell) setup keeps the kitty colours, and where its kitty.conf includes them from: the same file,
-# so a machine that already has that setup keeps working, and a new one gets the folder and the include line.
-KITTY_THEME = os.environ.get("BLOOM_KITTY_THEME") or STATE + "/quickshell/user/generated/terminal/kitty-theme.conf"
+GEN = STATE + "/bloom/generated"
+TERM_DIR = GEN + "/terminal"
+KITTY_THEME = os.environ.get("BLOOM_KITTY_THEME") or TERM_DIR + "/kitty-theme.conf"
 KITTY_CONF = os.environ.get("BLOOM_KITTY_CONF") or CONFIG + "/kitty/kitty.conf"
-KITTY_SEQUENCES = os.path.join(os.path.dirname(KITTY_THEME), "sequences.txt")  # the colours as escape sequences: the original setup's fish config prints this file at every shell start
-KITTY_INCLUDE = "include ~/.local/state/quickshell/user/generated/terminal/kitty-theme.conf"
+KITTY_SEQUENCES = TERM_DIR + "/sequences.txt"  # the colours as escape sequences: a shell can print this file when it starts
+
+
+def tilde(path):
+    return path.replace(HOME, "~", 1) if path.startswith(HOME + "/") else path
+
+
+def write_text(path, text):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        f.write(text)
+    os.replace(tmp, path)
 
 
 def write_sequences(term):
-    """The same colours as terminal escape sequences (sequences.txt). Shells of the original end4-pC setup print this file when they start, and it
-    would paint the old colours over kitty's own; the open terminals get it at once, as that setup does."""
+    """The same colours as terminal escape sequences (sequences.txt), also sent at once to the terminals that are open."""
     e, st = "\x1b", "\x1b\\"
     seq = "".join("%s]4;%d;%s%s" % (e, i, term[i], st) + ("%s]1;0;%s%s" % (e, term[0], st) if i == 0 else "") for i in range(16))
     seq += "".join("%s]%s%s" % (e, part, st) for part in (
         "10;" + term[7], "11;[100]" + term[0], "12;" + term[7], "13;" + term[7], "17;" + term[7], "19;" + term[0],
         "4;232;" + term[7], "4;256;" + term[7], "708;[100]" + term[0], "11;" + term[0]))
-    os.makedirs(os.path.dirname(KITTY_SEQUENCES), exist_ok=True)
-    with open(KITTY_SEQUENCES, "w", encoding="utf-8") as f:
-        f.write(seq)
+    write_text(KITTY_SEQUENCES, seq)
     try:  # the terminals that are open now (only ours, and never waiting for one that does not read)
         pts = os.path.join("/dev", "pts")
         for name in os.listdir(pts):
@@ -163,6 +178,29 @@ def write_sequences(term):
         pass
 
 
+def ensure_line(conf, line, marker, purpose, snippet, comment):
+    """Adds `line` to the config file `conf` when no line holds `marker` yet, if integration.guard lets us."""
+    try:
+        with open(conf, encoding="utf-8") as f:
+            text = f.read()
+    except OSError:
+        text = ""
+    if marker in text:
+        return
+    if not integration.guard(conf, purpose, snippet):
+        return
+    os.makedirs(os.path.dirname(conf), exist_ok=True)
+    with open(conf, "a", encoding="utf-8") as f:
+        f.write(("\n" if text and not text.endswith("\n") else "") + "\n" + comment + "\n" + line + "\n")
+
+
+def palette_256(p):
+    return [(255, "primary"), (254, "primary_container"), (253, "secondary"), (252, "secondary_container"), (251, "tertiary"),
+            (250, "tertiary_container"), (249, "error"), (248, "error_container"), (232, "on_primary"), (233, "on_primary_container"),
+            (234, "on_secondary"), (235, "on_secondary_container"), (236, "on_tertiary"), (237, "on_tertiary_container"),
+            (238, "on_error"), (239, "on_error_container"), (240, "on_primary"), (243, "primary"), (244, "error"), (245, "outline_variant")]
+
+
 def apply_kitty(p, dark):
     term = terminal_colors(p, dark)
     lines = ["background            " + term[0], ""]
@@ -170,32 +208,14 @@ def apply_kitty(p, dark):
     lines += ["", "cursor                " + term[7], "", "foreground            " + term[7], "",
               "selection_background  " + p["on_secondary_container"], "selection_foreground  " + p["secondary_container"], "",
               "# Colours for programs that use the high part of the 256 palette (starship and friends)"]
-    for n, k in [(255, "primary"), (254, "primary_container"), (253, "secondary"), (252, "secondary_container"), (251, "tertiary"),
-                 (250, "tertiary_container"), (249, "error"), (248, "error_container"), (232, "on_primary"), (233, "on_primary_container"),
-                 (234, "on_secondary"), (235, "on_secondary_container"), (236, "on_tertiary"), (237, "on_tertiary_container"),
-                 (238, "on_error"), (239, "on_error_container"), (240, "on_primary"), (243, "primary"), (244, "error"), (245, "outline_variant")]:
-        lines.append("color%-3d              %s" % (n, p[k]))
-    os.makedirs(os.path.dirname(KITTY_THEME), exist_ok=True)
-    with open(KITTY_THEME, "w", encoding="utf-8") as f:
-        f.write("\n".join(lines) + "\n")
+    lines += ["color%-3d              %s" % (n, p[k]) for n, k in palette_256(p)]
+    write_text(KITTY_THEME, "\n".join(lines) + "\n")
     write_sequences(term)
-    # kitty has to read the file: add the include line when kitty.conf does not have it yet (nothing else in it is touched)
-    os.makedirs(os.path.dirname(KITTY_CONF), exist_ok=True)
-    text = ""
-    try:
-        with open(KITTY_CONF, encoding="utf-8") as f:
-            text = f.read()
-    except OSError:
-        pass
-    if "kitty-theme.conf" not in text:
-        with open(KITTY_CONF, "a", encoding="utf-8") as f:
-            f.write(("\n" if text and not text.endswith("\n") else "") + "\n# Colours of the shell (bloom-shell > Settings > Appearance > Templates)\n" + KITTY_INCLUDE + "\n")
+    include = "include " + tilde(KITTY_THEME)
+    ensure_line(KITTY_CONF, include, os.path.basename(KITTY_THEME), "kitty: the shell's colours",
+                "programs.kitty.extraConfig = ''\n  " + include + "\n'';", "# Colours of the shell (bloom-shell > Settings > Appearance > Templates)")
     # running kitties take the colours at once: through remote control when it is on, else the signal that makes them read their config
-    try:
-        pids = subprocess.run(["pgrep", "-x", "kitty"], capture_output=True, text=True).stdout.split()
-    except OSError:
-        pids = []
-    for pid in pids:
+    for pid in pids_of("kitty"):
         ok = subprocess.run(["kitten", "@", "--to", "unix:@kitty-" + pid, "set-colors", "--all", "--configured", KITTY_THEME],
                             capture_output=True).returncode == 0 if shutil_which("kitten") else False
         if not ok:
@@ -203,6 +223,68 @@ def apply_kitty(p, dark):
                 os.kill(int(pid), signal.SIGUSR1)
             except (OSError, ValueError):
                 pass
+
+
+def pids_of(name):
+    try:
+        return subprocess.run(["pgrep", "-x", name], capture_output=True, text=True).stdout.split()
+    except OSError:
+        return []
+
+
+# ---------------------------------------------------------------- ghostty
+
+GHOSTTY_THEME = TERM_DIR + "/ghostty-theme.conf"
+GHOSTTY_CONF = os.environ.get("BLOOM_GHOSTTY_CONF") or CONFIG + "/ghostty/config"
+
+
+def ghostty_reloads():
+    """Ghostty reloads its config on SIGUSR2 from 1.2 on; before that the signal would end it."""
+    try:
+        out = subprocess.run(["ghostty", "--version"], capture_output=True, text=True, timeout=3).stdout
+        major, minor = (int(x) for x in out.split("Ghostty", 1)[1].split()[0].split(".")[:2])
+        return (major, minor) >= (1, 2)
+    except (OSError, ValueError, IndexError, subprocess.TimeoutExpired):
+        return False
+
+
+def apply_ghostty(p, dark):
+    term = terminal_colors(p, dark)
+    lines = ["# " + MARK + " (scripts/templates.py)", "background = " + term[0], "foreground = " + term[7], "cursor-color = " + term[7],
+             "selection-background = " + p["on_secondary_container"], "selection-foreground = " + p["secondary_container"], ""]
+    lines += ["palette = %d=%s" % (i, term[i]) for i in range(16)]
+    lines += ["palette = %d=%s" % (n, p[k]) for n, k in sorted(palette_256(p))]
+    write_text(GHOSTTY_THEME, "\n".join(lines) + "\n")
+    line = "config-file = ?" + tilde(GHOSTTY_THEME)
+    ensure_line(GHOSTTY_CONF, line, os.path.basename(GHOSTTY_THEME), "Ghostty: the shell's colours",
+                'programs.ghostty.settings.config-file = [ "?${config.xdg.stateHome}/bloom/generated/terminal/ghostty-theme.conf" ];',
+                "# Colours of the shell (bloom-shell > Settings > Appearance > Templates)")
+    pids = pids_of("ghostty")
+    if pids and ghostty_reloads():
+        for pid in pids:
+            try:
+                os.kill(int(pid), signal.SIGUSR2)
+            except (OSError, ValueError):
+                pass
+
+
+# ---------------------------------------------------------------- scss (the palette for anything that reads Sass variables)
+
+SCSS = GEN + "/material_colors.scss"
+
+
+def camel(name):
+    head, *rest = name.split("_")
+    return head + "".join(w.capitalize() for w in rest)
+
+
+def write_scss(p, dark):
+    lines = ["$darkmode: %s;" % ("True" if dark else "False"), "$transparent: False;"]
+    lines += ["$%s: %s;" % (camel(k), v) for k, v in sorted(p.items()) if isinstance(v, str) and v.startswith("#")]
+    good = status_colors(p, dark)[0]
+    lines += ["$success: %s;" % good, "$onSuccess: %s;" % p["on_primary"]]
+    lines += ["$term%d: %s;" % (i, c) for i, c in enumerate(terminal_colors(p, dark))]
+    write_text(SCSS, "\n".join(lines) + "\n")
 
 
 def shutil_which(name):
@@ -217,8 +299,11 @@ def shutil_which(name):
 MARK = "Generated by bloom-shell"  # a file with this line is ours: anything else is backed up once before it is replaced
 
 
-def write_ours(path, text, comment):
-    """Writes `text` to `path`; a file that was not made by this script is first copied to <path>.bloom-backup (only once)."""
+def write_ours(path, text, comment, purpose="", snippet=""):
+    """Writes `text` to `path` if integration.guard lets us; a file that was not made by this script is first copied to
+    <path>.bloom-backup (only once)."""
+    if not integration.guard(path, purpose, snippet):
+        return
     os.makedirs(os.path.dirname(path), exist_ok=True)
     try:
         with open(path, encoding="utf-8") as f:
@@ -234,6 +319,7 @@ def write_ours(path, text, comment):
 
 # ---------------------------------------------------------------- gtk
 
+GTK_GENERATED = GEN + "/gtk.css"
 GTK3_CSS = os.environ.get("BLOOM_GTK3_CSS") or CONFIG + "/gtk-3.0/gtk.css"
 GTK4_CSS = os.environ.get("BLOOM_GTK4_CSS") or CONFIG + "/gtk-4.0/gtk.css"
 
@@ -262,9 +348,12 @@ def apply_gtk(p, dark):
         ("on_surface_variant", p["on_surface_variant"]), ("surface_variant", p["surface_variant"]), ("outline", p["outline"]),
     ]
     body = "".join("@define-color %s %s;\n" % (k, v) for k, v in named)
+    write_text(GTK_GENERATED, "/* " + MARK + " (scripts/templates.py): the shell's palette as GTK named colours. */\n\n" + body)
+    imp = '@import url("file://%s");\n' % GTK_GENERATED
     comment = "/*\n * %s (scripts/templates.py): the shell's palette as GTK named colours.\n */\n\n"
-    for path in (GTK3_CSS, GTK4_CSS):
-        write_ours(path, body, comment)
+    for path, opt in ((GTK3_CSS, "gtk3"), (GTK4_CSS, "gtk4")):
+        write_ours(path, imp, comment, "GTK: the shell's colours",
+                   "gtk.%s.extraCss = ''\n  @import url(\"file://${config.xdg.stateHome}/bloom/generated/gtk.css\");\n'';" % opt)
 
 
 # ---------------------------------------------------------------- kde
@@ -317,6 +406,8 @@ def apply_kde(p, dark):
     text += "[WM]\nactiveBackground=%s\nactiveBlend=%s\nactiveForeground=%s\ninactiveBackground=%s\ninactiveBlend=%s\ninactiveForeground=%s\n" % (
         argb(p["surface_container"]), triple(p["on_surface"]), p["on_surface"], argb(p["surface_container_low"]), triple(p["on_surface_variant"]), p["on_surface_variant"])
     path = KDE_SCHEME_DIR + "/" + name + ".colors"
+    if not integration.guard(path, "KDE: the shell's colour scheme"):
+        return
     os.makedirs(KDE_SCHEME_DIR, exist_ok=True)
     with open(path, "w", encoding="utf-8") as f:  # (the name is ours: a file with this name is always ours, nothing to back up)
         f.write(text)
@@ -329,10 +420,11 @@ def apply_kde(p, dark):
 # What each template is, for Settings and for an installer: id -> (config switch, what it writes, what else it touches).
 MANIFEST = {
     "kitty": {"switch": "templateKitty", "writes": [KITTY_THEME, KITTY_SEQUENCES], "touches": [KITTY_CONF + " (one include line, if missing)", "running kitty windows"]},
-    "gtk": {"switch": "templateGtk", "writes": [GTK3_CSS, GTK4_CSS], "touches": ["the old file, copied once to <file>.bloom-backup"]},
+    "ghostty": {"switch": "templateGhostty", "writes": [GHOSTTY_THEME], "touches": [GHOSTTY_CONF + " (one config-file line, if missing)", "running Ghostty windows (SIGUSR2)"]},
+    "gtk": {"switch": "templateGtk", "writes": [GTK_GENERATED, GTK3_CSS, GTK4_CSS], "touches": ["the old file, copied once to <file>.bloom-backup"]},
     "kde": {"switch": "templateKde", "writes": [KDE_SCHEME_DIR + "/" + KDE_NAME + ".colors", KDE_SCHEME_DIR + "/" + KDE_NAME + "2.colors (they alternate)"], "touches": ["plasma-apply-colorscheme " + KDE_NAME + " / " + KDE_NAME + "2"]},
 }
-TEMPLATES = {"kitty": apply_kitty, "gtk": apply_gtk, "kde": apply_kde}
+TEMPLATES = {"kitty": apply_kitty, "ghostty": apply_ghostty, "gtk": apply_gtk, "kde": apply_kde}
 
 
 
@@ -346,6 +438,7 @@ def main():
     if "primary" not in palette:
         return 1
     dark = cfg.get("colorMode", "dark") != "light"
+    write_scss(palette, dark)  # (always: it only writes into the shell's own folder)
     only = args[0] if args and not args[0].startswith("--") else None
     everything = "--all" in args
     for name, fn in TEMPLATES.items():
