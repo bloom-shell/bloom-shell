@@ -266,13 +266,14 @@ struct TextStyle {
 };
 
 // Sets `layout` up for `text` in `style`, with the shell's font ("Sans"). The weight goes in as a font variation and as a pango weight
-// below "bold", so the shell's own weight rules (they rewrite regular and bold text) leave the role's weight alone.
+// below "bold", so the shell's own weight rules (they rewrite regular and bold text) leave the role's weight alone. The optical size stays at
+// the font's default (18), as in the QML shell: Pango would follow the pixel size, which draws small text wider and flatter.
 inline void setText(PangoLayout* layout, const std::string& text, const TextStyle& style) {
     const int weight = style.emphasized ? style.role.emphasizedWeight : style.role.weight;
     PangoFontDescription* fd = pango_font_description_from_string("Sans");
     pango_font_description_set_absolute_size(fd, style.role.size * PANGO_SCALE);
     pango_font_description_set_weight(fd, weight <= 400 ? PANGO_WEIGHT_NORMAL : weight < 600 ? PANGO_WEIGHT_MEDIUM : PANGO_WEIGHT_SEMIBOLD);
-    pango_font_description_set_variations(fd, ("wght=" + std::to_string(weight)).c_str());
+    pango_font_description_set_variations(fd, ("wght=" + std::to_string(weight) + ",opsz=18").c_str());
     pango_layout_set_font_description(layout, fd);
     pango_font_description_free(fd);
     PangoAttrList* attrs = pango_attr_list_new();
