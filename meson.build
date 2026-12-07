@@ -1,8 +1,8 @@
 # buildtype debugoptimized (-O2 -g): the plain debug build (-O0) made every redraw several times slower
-project('end4pC', ['c', 'cpp'], default_options: ['cpp_std=c++20', 'warning_level=2', 'buildtype=debugoptimized'])
+project('bloom', ['c', 'cpp'], default_options: ['cpp_std=c++20', 'warning_level=2', 'buildtype=debugoptimized'])
 
 fs = import('fs')
-add_project_arguments('-DEND4PC_VERSION="' + fs.read('VERSION').strip() + '"', language: ['c', 'cpp'])  # shown by `end4pC --version`; the label of the installed version
+add_project_arguments('-DBLOOM_VERSION="' + fs.read('VERSION').strip() + '"', language: ['c', 'cpp'])  # shown by `bloom --version`; the label of the installed version
 cc = meson.get_compiler('c')
 wayland_client = dependency('wayland-client')
 pangocairo = dependency('pangocairo')
@@ -49,17 +49,17 @@ wallpaper_egl_sources = []
 wallpaper_egl_args = []
 if wallpaper_egl_deps[0].found() and wallpaper_egl_deps[1].found() and wallpaper_egl_deps[2].found()
   wallpaper_egl_sources = files('src/wallpaper_egl.cpp')
-  wallpaper_egl_args = ['-DEND4PC_HAVE_WALLPAPER_EGL']
+  wallpaper_egl_args = ['-DBLOOM_HAVE_WALLPAPER_EGL']
 else
   wallpaper_egl_deps = []
 endif
 
-executable('end4pC', 'src/main.cpp', 'src/notify_dbus.c', 'src/tray_dbus.c', 'src/polkit_dbus.c', generated, wallpaper_egl_sources,
-  cpp_args: wallpaper_egl_args + (udev.found() ? ['-DEND4PC_HAVE_UDEV'] : []),
+executable('bloom', 'src/main.cpp', 'src/notify_dbus.c', 'src/tray_dbus.c', 'src/polkit_dbus.c', generated, wallpaper_egl_sources,
+  cpp_args: wallpaper_egl_args + (udev.found() ? ['-DBLOOM_HAVE_UDEV'] : []),
   dependencies: [wayland_client, pangocairo, pangoft2, fontconfig, gdkpixbuf, rsvg, xkb, sdbus, threads, udev] + wallpaper_egl_deps,
   install: false)
 
-executable('end4pC-settings', 'src/settings.cpp', generated,
+executable('bloom-settings', 'src/settings.cpp', generated,
   cpp_args: wallpaper_egl_args,
   dependencies: [wayland_client, pangocairo, pangoft2, fontconfig, gdkpixbuf, rsvg, xkb],
   install: false)
@@ -72,16 +72,16 @@ text_input = [
     command: [scanner, 'private-code', '@INPUT@', '@OUTPUT@']),
 ]
 gio = dependency('gio-2.0')
-executable('end4pC-tools', 'src/tools.cpp', generated, text_input,
+executable('bloom-tools', 'src/tools.cpp', generated, text_input,
   dependencies: [wayland_client, pangocairo, pangoft2, fontconfig, gdkpixbuf, rsvg, xkb, threads, gio],
   install: false)
 
-executable('end4pC-lock', 'src/lock.cpp', generated,
+executable('bloom-lock', 'src/lock.cpp', generated,
   dependencies: [wayland_client, pangocairo, pangoft2, fontconfig, gdkpixbuf, rsvg, xkb, pam, threads],
   install: false)
 
 # Test build: unlocks itself after 16 seconds. Never installed or bound to a key.
-executable('end4pC-lock-debug', 'src/lock.cpp', generated,
+executable('bloom-lock-debug', 'src/lock.cpp', generated,
   cpp_args: ['-DLOCK_DEBUG=16'],
   dependencies: [wayland_client, pangocairo, pangoft2, fontconfig, gdkpixbuf, rsvg, xkb, pam, threads],
   install: false)
@@ -137,7 +137,7 @@ taglib = dependency('taglib', required: false)
 if 'play3r' in apps and pipewire.found() and avformat.found() and avcodec.found() and avutil.found() and swresample.found() and taglib.found()
   player_audio = [pipewire, avformat, avcodec, avutil, swresample, taglib, threads]
 
-  executable('end4pC-play3r', 'src/player/player.cpp', 'src/player/engine.cpp', 'src/player/mpris.cpp', generated,
+  executable('bloom-play3r', 'src/player/player.cpp', 'src/player/engine.cpp', 'src/player/mpris.cpp', generated,
     dependencies: [wayland_client, pangocairo, pangoft2, fontconfig, gdkpixbuf, rsvg, xkb, sdbus, player_audio],
     install: false)
 
@@ -152,18 +152,18 @@ endif
 
 if 'fil3s' in apps
   # Fil3s: the file manager (src/files/). Light on purpose: no libraries beyond the ones every window of the shell already uses.
-  executable('end4pC-fil3s', 'src/files/fil3s.cpp', generated,
+  executable('bloom-fil3s', 'src/files/fil3s.cpp', generated,
     dependencies: [wayland_client, pangocairo, pangoft2, fontconfig, gdkpixbuf, rsvg, xkb, threads, gio],
     install: false)
   test('files-git', executable('files-git-test', 'tests/files/test_git.cpp', cpp_args: ['-O1'], install: false), timeout: 30)
 
   # The file chooser of the system (src/portal_chooser.c): xdg-desktop-portal asks it for the dialogs of other programs and it opens Fil3s in --pick mode.
-  executable('end4pC-portal-filechooser', 'src/portal_chooser.c', dependencies: [sdbus], install: false)
+  executable('bloom-portal-filechooser', 'src/portal_chooser.c', dependencies: [sdbus], install: false)
 endif
 
 if 't3xt' in apps
   # T3xt: the text editor (src/editor/). Its own libraries are only the ones every window of the shell uses; the highlighter and the document are tested alone.
-  executable('end4pC-t3xt', 'src/editor/editor.cpp', generated,
+  executable('bloom-t3xt', 'src/editor/editor.cpp', generated,
     dependencies: [wayland_client, pangocairo, pangoft2, fontconfig, gdkpixbuf, rsvg, xkb, threads],
     install: false)
   test('editor', executable('editor-test', 'tests/editor/test_editor.cpp', cpp_args: ['-O1'], install: false), timeout: 30)
@@ -171,7 +171,7 @@ endif
 
 if 'imag3s' in apps
   # Imag3s: the image viewer with annotations (src/images/). The model of the edits (marks, undo, turn and mirror) is tested alone.
-  executable('end4pC-imag3s', 'src/images/images.cpp', generated,
+  executable('bloom-imag3s', 'src/images/images.cpp', generated,
     dependencies: [wayland_client, pangocairo, pangoft2, fontconfig, gdkpixbuf, rsvg, xkb, threads, gio],
     install: false)
   test('images', executable('images-test', 'tests/images/test_images.cpp', cpp_args: ['-O1'], install: false), timeout: 30)
@@ -179,7 +179,7 @@ endif
 
 if 'calculat3' in apps
   # Calculat3: the calculator (src/calc/). The maths (parser, functions, bases, number format) is in engine.h and is tested alone.
-  executable('end4pC-calculat3', 'src/calc/calculat3.cpp', generated,
+  executable('bloom-calculat3', 'src/calc/calculat3.cpp', generated,
     dependencies: [wayland_client, pangocairo, pangoft2, fontconfig, gdkpixbuf, rsvg, xkb, threads],
     install: false)
   test('calc', executable('calc-test', 'tests/calc/test_calc.cpp', cpp_args: ['-O1'], install: false), timeout: 30)
@@ -187,18 +187,18 @@ endif
 
 if 'part3d' in apps
   # Disk Manag3r: the disk manager (src/disks/). `lsblk` is read in a thread of its own; the reading and the rules of what may be written to are tested alone.
-  executable('end4pC-part3d', 'src/disks/part3d.cpp', generated,
+  executable('bloom-part3d', 'src/disks/part3d.cpp', generated,
     dependencies: [wayland_client, pangocairo, pangoft2, fontconfig, gdkpixbuf, rsvg, xkb, threads],
     install: false)
   # The program that runs as root to write an image to a drive (started with pkexec by Disk Manag3r); it checks the drive again by itself.
-  executable('end4pC-part3d-write', 'src/disks/bootwrite.cpp', install: false)
+  executable('bloom-part3d-write', 'src/disks/bootwrite.cpp', install: false)
   test('disks', executable('disks-test', 'tests/disks/test_disks.cpp', cpp_args: ['-O1'], install: false), timeout: 30)
 endif
 
 # View3r: the document viewer (src/pdf/). poppler reads and draws the pages in a thread of its own; where the pages go (zoom, turn, fit) is tested alone.
 poppler_glib = dependency('poppler-glib', required: false)
 if 'view3r' in apps and poppler_glib.found()
-  executable('end4pC-view3r', 'src/pdf/view3r.cpp', generated,
+  executable('bloom-view3r', 'src/pdf/view3r.cpp', generated,
     dependencies: [wayland_client, pangocairo, pangoft2, fontconfig, gdkpixbuf, rsvg, xkb, threads, poppler_glib],
     install: false)
   test('pdf', executable('pdf-test', 'tests/pdf/test_pdf.cpp', cpp_args: ['-O1'], install: false), timeout: 30)
@@ -207,7 +207,7 @@ endif
 # Vid3os: the video player (src/video/). libmpv decodes and renders in software into the shared-memory buffers; the controls are drawn over it.
 mpv_lib = dependency('mpv', required: false)
 if 'vid3os' in apps and mpv_lib.found()
-  executable('end4pC-vid3os', 'src/video/vid3os.cpp', generated,
+  executable('bloom-vid3os', 'src/video/vid3os.cpp', generated,
     dependencies: [wayland_client, pangocairo, pangoft2, fontconfig, gdkpixbuf, rsvg, xkb, threads, mpv_lib],
     install: false)
   test('video', executable('video-test', 'tests/video/test_video.cpp', cpp_args: ['-O1'], install: false), timeout: 30)
@@ -222,7 +222,7 @@ if 'softwar3' in apps
     software_args += ['-DSOFTWAR3_HAVE_JXL']
     software_deps += [software_jxl]
   endif
-  executable('end4pC-softwar3', 'src/software/softwar3.cpp', generated,
+  executable('bloom-softwar3', 'src/software/softwar3.cpp', generated,
     cpp_args: software_args, dependencies: software_deps, install: false)
   test('software', executable('software-test', 'tests/software/test_software.cpp', cpp_args: ['-O1'], install: false), timeout: 30)
 endif

@@ -1,6 +1,6 @@
 // T3xt: the text editor of the shell. A window of its own (a separate program, like Play3r and Fil3s): tabs, a sidebar with the open files and the
 // folder, syntax highlighting for the usual languages in the colours of the shell, find and replace. No terminal, no plugins, no toolkit.
-//   end4pC-t3xt [files...]     without arguments it opens an empty document
+//   bloom-t3xt [files...]     without arguments it opens an empty document
 #include <cairo.h>
 #include <fcntl.h>
 #include <gdk-pixbuf/gdk-pixbuf.h>

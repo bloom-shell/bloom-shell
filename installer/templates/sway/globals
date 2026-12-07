@@ -9,7 +9,7 @@ set {
     $sway $HOME/.config/sway/scripts
 
     # The shell: its command line (launcher, settings, power menu...)
-    $end4pc $HOME/.config/end4pC/build/end4pC
+    $bloom $HOME/Projects/bloom-shell/build/bloom
 
     $screenshots_dir $HOME/Pictures/Screenshots
 
@@ -18,18 +18,18 @@ set {
     $term kitty -1
 
     # Application launcher: the shell's own (rofi stays on $mod+d: $sway/rofi-sway)
-    $menu $end4pc launcher toggle
+    $menu $bloom launcher toggle
 
     # Nightmode: the shell's night light toggle (wlsunset)
-    $cmd_nightmode_toggle $HOME/.config/end4pC/scripts/cc.sh toggle night
+    $cmd_nightmode_toggle $HOME/Projects/bloom-shell/scripts/cc.sh toggle night
 
-    $cmd_volume_lower "$end4pc 'volume down'"
-    $cmd_volume_raise "wpctl set-mute @DEFAULT_AUDIO_SINK@ 0 && $end4pc 'volume up'"
+    $cmd_volume_lower "$bloom 'volume down'"
+    $cmd_volume_raise "wpctl set-mute @DEFAULT_AUDIO_SINK@ 0 && $bloom 'volume up'"
     $cmd_volume_mute "wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle"
     $cmd_microphone_mute "wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle"
 
-    $cmd_brightness_lower "$end4pc 'brightness down'"
-    $cmd_brightness_raise "$end4pc 'brightness up'"
+    $cmd_brightness_lower "$bloom 'brightness down'"
+    $cmd_brightness_raise "$bloom 'brightness up'"
 
     # Move and resize steps
     $move_px 20

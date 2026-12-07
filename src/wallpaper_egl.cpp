@@ -164,7 +164,7 @@ bool EglRenderer::initializeProgram() {
     mode_ = glGetUniformLocation(program_, "mode");
     logicalSize_ = glGetUniformLocation(program_, "logicalSize");
     panelTransform_ = glGetUniformLocation(program_, "panelTransform");
-    std::fprintf(stderr, "end4pC: EGL renderer: %s\n", renderer);
+    std::fprintf(stderr, "bloom: EGL renderer: %s\n", renderer);
     return true;
 }
 

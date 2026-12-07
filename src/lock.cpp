@@ -55,12 +55,12 @@
 namespace {
 struct Color { double r = 0, g = 0, b = 0; };
 
-// END4PC_LOCK_TIMING=1: says on stderr how long after main() began each step of coming up was reached, to see where the time of a lock goes.
+// BLOOM_LOCK_TIMING=1: says on stderr how long after main() began each step of coming up was reached, to see where the time of a lock goes.
 std::chrono::steady_clock::time_point g_t0;
 bool g_timing = false;
 void mark(const char* what) {
     if (!g_timing) return;
-    std::fprintf(stderr, "end4pC-lock: %8.1f ms  %s\n", std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - g_t0).count(), what);
+    std::fprintf(stderr, "bloom-lock: %8.1f ms  %s\n", std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - g_t0).count(), what);
 }
 // What came before main(): the exec and the dynamic linking (from the start time of the process in /proc, which counts in ticks of 10 ms).
 void markBeforeMain() {
@@ -74,17 +74,17 @@ void markBeforeMain() {
     const long hz = sysconf(_SC_CLK_TCK);
     if (p == std::string::npos || hz <= 0 || clock_gettime(CLOCK_BOOTTIME, &ts) != 0) return;
     const double began = std::strtod(s.c_str() + p + 1, nullptr) * 1000.0 / hz;
-    std::fprintf(stderr, "end4pC-lock: %8.0f ms  before main (exec and dynamic linking, to the nearest %ld ms)\n", ts.tv_sec * 1000.0 + ts.tv_nsec / 1e6 - began, 1000 / hz);
+    std::fprintf(stderr, "bloom-lock: %8.0f ms  before main (exec and dynamic linking, to the nearest %ld ms)\n", ts.tv_sec * 1000.0 + ts.tv_nsec / 1e6 - began, 1000 / hz);
 }
 
 std::string homeDir() { const char* h = std::getenv("HOME"); return h ? h : ""; }
 std::string stateDir() {
     const char* d = std::getenv("XDG_STATE_HOME");
-    return (d ? std::string(d) : homeDir() + "/.local/state") + "/end4pC";
+    return (d ? std::string(d) : homeDir() + "/.local/state") + "/bloom";
 }
 std::string cacheDir() {
     const char* d = std::getenv("XDG_CACHE_HOME");
-    return (d ? std::string(d) : homeDir() + "/.cache") + "/end4pC";
+    return (d ? std::string(d) : homeDir() + "/.cache") + "/bloom";
 }
 std::string projectDir() {
     char buf[4096];
@@ -94,7 +94,7 @@ std::string projectDir() {
         p = p.substr(0, p.rfind('/'));
         return p.substr(0, p.rfind('/'));
     }
-    return homeDir() + "/.config/end4pC";
+    return homeDir() + "/Projects/bloom-shell";
 }
 std::string assetsDir() { return projectDir() + "/assets"; }
 std::string configFile() {
@@ -102,9 +102,9 @@ std::string configFile() {
     const char* x = std::getenv("XDG_CONFIG_HOME");
     const std::string data = d && *d ? std::string(d) : homeDir() + "/.local/share";
     const std::string home = x && *x ? std::string(x) : homeDir() + "/.config";
-    const std::string now = data + "/end4pC/config.json";
+    const std::string now = data + "/bloom/config.json";
     if (access(now.c_str(), F_OK) == 0) return now;
-    for (const std::string& old : {home + "/end4pC-user/config.json", home + "/end4pC/config.json"})
+    for (const std::string& old : {home + "/bloom-user/config.json", home + "/bloom/config.json"})
         if (access(old.c_str(), F_OK) == 0) return old;
     return now;
 }
@@ -292,7 +292,7 @@ cairo_surface_t* loadCover(const std::string& path, int w, int h) {
 // Reading the wallpaper (and the avatar) from its PNG or JPEG is most of what a lock waits for before its first frame. So what loadCover() gives is
 // written once to the cache folder, as the very pixels cairo paints, and the next lock reads them back: no decoding, no scaling. The file says which
 // picture it came from (path, time, size), so another wallpaper, or the same file changed, is decoded again. Nothing stays in memory between locks.
-// END4PC_LOCK_NOCACHE=1 turns it off (to compare).
+// BLOOM_LOCK_NOCACHE=1 turns it off (to compare).
 struct PixHeader {
     char magic[8];
     uint32_t version, w, h, stride;
@@ -638,11 +638,11 @@ void unlockKeyring(const std::string& password) {
     if (result == KeyringUnlock::Unavailable && runtime && *runtime)
         result = unlockKeyringAt(std::string(runtime) + "/keyring/control", password);
     if (result != KeyringUnlock::Unavailable && (result != KeyringUnlock::Accepted || !loginKeyringUnlocked()))
-        std::fprintf(stderr, "end4pC-lock: GNOME login keyring could not be unlocked\n");
+        std::fprintf(stderr, "bloom-lock: GNOME login keyring could not be unlocked\n");
 }
 
 bool pamCheck(const std::string& user, std::string password) {
-    const char* service = access("/etc/pam.d/end4pC-lock", R_OK) == 0 ? "end4pC-lock" : access("/etc/pam.d/hyprlock", R_OK) == 0 ? "hyprlock" : "login";
+    const char* service = access("/etc/pam.d/bloom-lock", R_OK) == 0 ? "bloom-lock" : access("/etc/pam.d/hyprlock", R_OK) == 0 ? "hyprlock" : "login";
     pam_conv conv = {pamConv, &password};
     pam_handle_t* h = nullptr;
     bool ok = false;
@@ -664,12 +664,12 @@ int fpConv(int n, const pam_message**, pam_response** resp, void*) {
     return *resp ? PAM_SUCCESS : PAM_BUF_ERR;
 }
 
-constexpr const char* kFpService = "end4pc-fprintd";
+constexpr const char* kFpService = "bloom-fprintd";
 
 std::string fpConfDir() {
     const char* rt = std::getenv("XDG_RUNTIME_DIR");
     if (!rt || !*rt) return "";
-    const std::string dir = std::string(rt) + "/end4pC-lock-pam";
+    const std::string dir = std::string(rt) + "/bloom-lock-pam";
     ::mkdir(dir.c_str(), 0700);
     // (the name of the file is all lowercase: libpam lowercases the service name before it looks for the file, so a name with capitals is never found
     // and pam_start fails with "no default config other")
@@ -899,7 +899,7 @@ cairo_surface_t* background(int w, int h, const std::string& connector) {
     return stillBackground(w, h, connector);
 }
 
-// `end4pC-lock --warm`: after the wallpaper changed, decodes it once for every screen size a lock has used, so the next lock finds it ready.
+// `bloom-lock --warm`: after the wallpaper changed, decodes it once for every screen size a lock has used, so the next lock finds it ready.
 void warmBackgrounds() {
     std::vector<std::pair<int, int>> sizes;
     if (DIR* d = opendir(cacheDir().c_str())) {
@@ -1540,7 +1540,7 @@ void draw(Output& o) {
     const int W = o.w, H = o.h;
     const double sc = o.scale.factor();
     hidpi::Frame hf;
-    if (!hidpi::begin(hf, W, H, sc, "end4pC-lock")) return;
+    if (!hidpi::begin(hf, W, H, sc, "bloom-lock")) return;
     cairo_t* cr = mkcr(hf.surface);
 
     if (!o.fullLockScreen) {
@@ -1621,7 +1621,7 @@ void createLockSurface(Output& o) {
 // The shell stops the video wallpaper while this runs: a marker with our pid, and a nudge to the shell (it looks at the marker).
 std::string lockMarker() {
     const char* rt = std::getenv("XDG_RUNTIME_DIR");
-    return std::string(rt ? rt : "/tmp") + "/end4pC-locked";
+    return std::string(rt ? rt : "/tmp") + "/bloom-locked";
 }
 void tellShell() {
     char exe[PATH_MAX];
@@ -1629,7 +1629,7 @@ void tellShell() {
     if (n <= 0) return;
     exe[n] = 0;
     std::string shell = exe;
-    shell = shell.substr(0, shell.rfind('/')) + "/end4pC";
+    shell = shell.substr(0, shell.rfind('/')) + "/bloom";
     if (access(shell.c_str(), X_OK) != 0) return;
     const pid_t first = fork();
     if (first == 0) {  // (twice: nobody has to wait for the shell's answer)
@@ -1677,9 +1677,9 @@ void onKbRepeatInfo(void*, wl_keyboard*, int32_t, int32_t) {}
 
 void fingerprintLoop(std::string user) {
     if (!fpEnrolled(user)) return;
-    if (fpModule().empty()) { std::fprintf(stderr, "end4pC-lock: fingerprint: the finger is enrolled but pam_fprintd.so is not installed (package fprintd, or libpam-fprintd)\n"); return; }
+    if (fpModule().empty()) { std::fprintf(stderr, "bloom-lock: fingerprint: the finger is enrolled but pam_fprintd.so is not installed (package fprintd, or libpam-fprintd)\n"); return; }
     const std::string dir = fpConfDir();
-    if (dir.empty()) { std::fprintf(stderr, "end4pC-lock: fingerprint: could not write the PAM stack in XDG_RUNTIME_DIR\n"); return; }
+    if (dir.empty()) { std::fprintf(stderr, "bloom-lock: fingerprint: could not write the PAM stack in XDG_RUNTIME_DIR\n"); return; }
     g.fingerprint = true;
     if (g_wake[1] >= 0) { const char b = 'w'; (void)!write(g_wake[1], &b, 1); }
     int quick = 0;
@@ -1698,7 +1698,7 @@ void fingerprintLoop(std::string user) {
             (void)!write(g_wake[1], &b, 1);
             return;
         }
-        if (quick == 0 && rc != PAM_SUCCESS && rc != PAM_AUTH_ERR && rc != PAM_MAXTRIES) std::fprintf(stderr, "end4pC-lock: fingerprint: PAM answered %d\n", rc);
+        if (quick == 0 && rc != PAM_SUCCESS && rc != PAM_AUTH_ERR && rc != PAM_MAXTRIES) std::fprintf(stderr, "bloom-lock: fingerprint: PAM answered %d\n", rc);
         // A reader that fails at once, again and again (unplugged, fprintd gone): give up instead of spinning.
         quick = std::chrono::steady_clock::now() - began < std::chrono::seconds(2) ? quick + 1 : 0;
         if (quick >= 5) { g.fingerprint = false; if (g_wake[1] >= 0) { const char b = 'w'; (void)!write(g_wake[1], &b, 1); } return; }
@@ -1865,7 +1865,7 @@ const wl_callback_listener kRevealFrameListener = {
 bool drawReveal(Output& o, double open) {
     if (!o.revealSurface || o.revealW <= 0 || o.revealH <= 0) return false;
     hidpi::Frame frame;
-    if (!hidpi::begin(frame, o.revealW, o.revealH, o.revealScale.factor(), "end4pC-unlock")) return false;
+    if (!hidpi::begin(frame, o.revealW, o.revealH, o.revealScale.factor(), "bloom-unlock")) return false;
     cairo_t* cr = mkcr(frame.surface);
     cairo_scale(cr, double(o.revealW) / o.w, double(o.revealH) / o.h);
     if (open >= 1) {
@@ -1906,7 +1906,7 @@ bool stageDesktopReveal() {
         refreshLockCache(*o, sc, hidpi::bufferExtent(o->w, sc));
         o->revealSurface = wl_compositor_create_surface(g.compositor);
         o->revealLayer = zwlr_layer_shell_v1_get_layer_surface(
-            g.layerShell, o->revealSurface, o->output, ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY, "end4pC-unlock");
+            g.layerShell, o->revealSurface, o->output, ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY, "bloom-unlock");
         hidpi::attach(o->revealScale, o->revealSurface, g.viewporter, g.fscaleMgr, [] {});
         zwlr_layer_surface_v1_set_anchor(o->revealLayer, ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP |
             ZWLR_LAYER_SURFACE_V1_ANCHOR_BOTTOM | ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT | ZWLR_LAYER_SURFACE_V1_ANCHOR_RIGHT);
@@ -2079,7 +2079,7 @@ void readAnimConfig() {
     }
 }
 
-// `end4pC-lock --dump-frames DIR`: writes pictures of every animation at some points of it (no lock is taken), to look at them.
+// `bloom-lock --dump-frames DIR`: writes pictures of every animation at some points of it (no lock is taken), to look at them.
 void dumpFrames(const std::string& dir) {
     constexpr int W = 1280, H = 720;
     cairo_surface_t* cache = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, W, H);
@@ -2109,7 +2109,7 @@ void dumpFrames(const std::string& dir) {
 }
 
 // Development: paints the lock screen with songs of a file (lines: name TAB title TAB artist; short and very long names are the interesting ones)
-// into PNG files: end4pC-lock --dump-player DIR, with DIR/songs.tsv
+// into PNG files: bloom-lock --dump-player DIR, with DIR/songs.tsv
 void dumpPlayer(const std::string& dir) {
     constexpr int W = 1920, H = 1080;
     std::ifstream in(dir + "/songs.tsv");
@@ -2174,8 +2174,8 @@ void readClockConfig(const std::string& config) {
 
 int main(int argc, char** argv) {
     g_t0 = std::chrono::steady_clock::now();
-    if (const char* t = std::getenv("END4PC_LOCK_TIMING")) g_timing = *t && std::strcmp(t, "0") != 0;
-    if (const char* n = std::getenv("END4PC_LOCK_NOCACHE")) g_pixCache = !*n || std::strcmp(n, "0") == 0;
+    if (const char* t = std::getenv("BLOOM_LOCK_TIMING")) g_timing = *t && std::strcmp(t, "0") != 0;
+    if (const char* n = std::getenv("BLOOM_LOCK_NOCACHE")) g_pixCache = !*n || std::strcmp(n, "0") == 0;
     markBeforeMain();
     if (pipe(g_wake) != 0) return 1;
     loadColors();
@@ -2212,19 +2212,19 @@ int main(int argc, char** argv) {
 
     g.xkbCtx = xkb_context_new(XKB_CONTEXT_NO_FLAGS);
     g.display = wl_display_connect(nullptr);
-    if (!g.display) { std::fprintf(stderr, "end4pC-lock: no Wayland display\n"); return 1; }
+    if (!g.display) { std::fprintf(stderr, "bloom-lock: no Wayland display\n"); return 1; }
     g.registry = wl_display_get_registry(g.display);
     wl_registry_add_listener(g.registry, &kRegistryListener, nullptr);
     wl_display_roundtrip(g.display);
     wl_display_roundtrip(g.display);
-    if (!g.manager || !g.compositor || !g.shm) { std::fprintf(stderr, "end4pC-lock: the compositor lacks ext-session-lock-v1\n"); return 1; }
+    if (!g.manager || !g.compositor || !g.shm) { std::fprintf(stderr, "bloom-lock: the compositor lacks ext-session-lock-v1\n"); return 1; }
     mark("Wayland connected");
 
     g.lock = ext_session_lock_manager_v1_lock(g.manager);
     ext_session_lock_v1_add_listener(g.lock, &kLockListener, nullptr);
     for (auto& o : g.outputs) createLockSurface(*o);
     wl_display_roundtrip(g.display);
-    if (g.finished) { std::fprintf(stderr, "end4pC-lock: another lock screen is already running\n"); return 1; }
+    if (g.finished) { std::fprintf(stderr, "bloom-lock: another lock screen is already running\n"); return 1; }
     mark("lock asked for, first events handled");
 
     std::thread(weatherLoop).detach();
@@ -2276,7 +2276,7 @@ int main(int argc, char** argv) {
         if (g.locked && !g.unlocking && std::chrono::steady_clock::now() - g.lockedAt > std::chrono::seconds(LOCK_DEBUG)) startUnlock();
 #endif
     }
-    if (g.finished && g.lock) std::fprintf(stderr, "end4pC-lock: the compositor ended the lock\n");
+    if (g.finished && g.lock) std::fprintf(stderr, "bloom-lock: the compositor ended the lock\n");
     std::fflush(nullptr);
     unlink(lockMarker().c_str());
     _exit(g.done ? 0 : 1);

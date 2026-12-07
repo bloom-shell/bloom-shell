@@ -85,7 +85,7 @@ void restoreSession() {
 }
 
 // One window only, like Geany: a second launch hands its files to the first one (over a socket in the runtime folder) and exits.
-std::string socketPath() { return runtimeDir() + "/end4pC-t3xt.sock"; }
+std::string socketPath() { return runtimeDir() + "/bloom-t3xt.sock"; }
 int g_listenFd = -1;
 bool handOffToRunning(int argc, char** argv) {
     const int fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
@@ -697,7 +697,7 @@ Buffer* acquireBuffer(int width, int height, double scale) {
     if (!spare) return nullptr;
     spare->clear();
     auto& frame = spare->frame;
-    if (!hidpi::begin(frame, width, height, scale, "end4pC-t3xt")) return nullptr;
+    if (!hidpi::begin(frame, width, height, scale, "bloom-t3xt")) return nullptr;
     wl_shm_pool* pool = wl_shm_create_pool(g.shm, frame.fd, static_cast<int32_t>(frame.size));
     if (pool) {
         spare->buffer = wl_shm_pool_create_buffer(pool, 0, frame.pw, frame.ph, frame.stride, WL_SHM_FORMAT_ARGB8888);
@@ -803,10 +803,10 @@ const wl_registry_listener kRegistryListener = {onGlobal, [](void*, wl_registry*
 
 bool connectWayland() {
     g.display = wl_display_connect(nullptr);
-    if (!g.display) { std::fprintf(stderr, "end4pC-t3xt: no Wayland display\n"); return false; }
+    if (!g.display) { std::fprintf(stderr, "bloom-t3xt: no Wayland display\n"); return false; }
     g.registry = wl_display_get_registry(g.display);
     wl_registry_add_listener(g.registry, &kRegistryListener, nullptr);
-    if (wl_display_roundtrip(g.display) < 0 || !g.compositor || !g.shm || !g.wm) { std::fprintf(stderr, "end4pC-t3xt: missing Wayland globals\n"); return false; }
+    if (wl_display_roundtrip(g.display) < 0 || !g.compositor || !g.shm || !g.wm) { std::fprintf(stderr, "bloom-t3xt: missing Wayland globals\n"); return false; }
     wl_display_roundtrip(g.display);
     g.surface = wl_compositor_create_surface(g.compositor);
     hidpi::attach(g.scale, g.surface, g.viewporter, g.fscaleMgr, [] { g.dirty = true; });
@@ -815,7 +815,7 @@ bool connectWayland() {
     g.toplevel = xdg_surface_get_toplevel(g.xsurface);
     xdg_toplevel_add_listener(g.toplevel, &kToplevelListener, nullptr);
     xdg_toplevel_set_title(g.toplevel, "T3xt");
-    xdg_toplevel_set_app_id(g.toplevel, "end4pC-t3xt");
+    xdg_toplevel_set_app_id(g.toplevel, "bloom-t3xt");
     xdg_toplevel_set_min_size(g.toplevel, kMinW, kMinH);
     wl_surface_commit(g.surface);
     return true;

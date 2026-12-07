@@ -1,18 +1,18 @@
-[← end4pC docs](README.md)
+[← bloom-shell docs](README.md)
 
 # Command line reference
 
-`end4pC` with no arguments starts the shell. With arguments it **talks to the running shell** over a socket and prints the reply, so everything here works from a terminal, a key bind or a script.
+`bloom` with no arguments starts the shell. With arguments it **talks to the running shell** over a socket and prints the reply, so everything here works from a terminal, a key bind or a script.
 
 > [!IMPORTANT]
-> **Put the whole command in quotes** when it has more than one word: `end4pC "volume up"`, `end4pC "brightness set 70"`, `end4pC "set dock 1"`. Without the quotes only the first word reaches the shell (`end4pC volume up` is read as `end4pC volume`). Commands of one word, like `end4pC settings` or `end4pC ping`, need no quotes. Every example below with arguments is meant to be written this way.
+> **Put the whole command in quotes** when it has more than one word: `bloom "volume up"`, `bloom "brightness set 70"`, `bloom "set dock 1"`. Without the quotes only the first word reaches the shell (`bloom volume up` is read as `bloom volume`). Commands of one word, like `bloom settings` or `bloom ping`, need no quotes. Every example below with arguments is meant to be written this way.
 
 ```text
-end4pC                          start the shell (foreground)
-end4pC run                      start it detached (no-op if already running)
-end4pC <command> [args]         send a command to the running shell
-end4pC --version                installed version
-end4pC help                     the built-in summary
+bloom-shell                          start the shell (foreground)
+bloom run                      start it detached (no-op if already running)
+bloom-shell <command> [args]         send a command to the running shell
+bloom --version                installed version
+bloom help                     the built-in summary
 ```
 
 ### Shell and settings
@@ -31,10 +31,10 @@ end4pC help                     the built-in summary
 | `update [--check\|-y\|--rollback]` | Update the shell (see [Update](install.md#update)) |
 
 ```bash
-end4pC set barPosition bottom
-end4pC set barStyle notch
-end4pC set selectorShape cookie9
-end4pC set dock 1
+bloom set barPosition bottom
+bloom set barStyle notch
+bloom set selectorShape cookie9
+bloom set dock 1
 ```
 
 ### Panels and popups
@@ -118,11 +118,11 @@ All take `toggle` (the default), `open` or `close` unless noted.
 They keep running and ring with every window closed.
 
 ```bash
-end4pC "timer add 25:00 pomodoro"     # 5m, 1h30m, 90 (seconds) or MM:SS
-end4pC "timer pause|resume|reset|remove|clear|list"
-end4pC "stopwatch start|pause|reset|lap|get"
-end4pC "reminder add 08:30 weekdays stand up"   # once | daily | weekdays | YYYY-MM-DD
-end4pC "reminder remove|toggle|list"
+bloom "timer add 25:00 pomodoro"     # 5m, 1h30m, 90 (seconds) or MM:SS
+bloom "timer pause|resume|reset|remove|clear|list"
+bloom "stopwatch start|pause|reset|lap|get"
+bloom "reminder add 08:30 weekdays stand up"   # once | daily | weekdays | YYYY-MM-DD
+bloom "reminder remove|toggle|list"
 ```
 
 ### Introspection (for scripts)
@@ -146,4 +146,4 @@ periph <pct> <state> <kind> [name]   fake a peripheral battery; `periph off` cle
 ```
 
 > [!TIP]
-> Quote the command when it has arguments so the shell hands it over as one string: `end4pC "launcher query firefox"`.
+> Quote the command when it has arguments so the shell hands it over as one string: `bloom "launcher query firefox"`.

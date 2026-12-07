@@ -1,12 +1,12 @@
-[← end4pC docs](README.md)
+[← bloom-shell docs](README.md)
 
 # View3r: the PDF viewer
 
-A PDF viewer that is a program of its own (`end4pC-view3r`, or `end4pC view3r [file.pdf]`). It shows the document as one long column of pages, in the look of the shell. [poppler](https://poppler.freedesktop.org/) (`poppler-glib`) reads and draws the pages in a thread of its own, so the window never waits for one. It is only built when `poppler-glib` is installed.
+A PDF viewer that is a program of its own (`bloom-view3r`, or `bloom view3r [file.pdf]`). It shows the document as one long column of pages, in the look of the shell. [poppler](https://poppler.freedesktop.org/) (`poppler-glib`) reads and draws the pages in a thread of its own, so the window never waits for one. It is only built when `poppler-glib` is installed.
 
 ## Launching it
 
-- **Application menu / launcher:** look for **View3r**. From a terminal or a key bind: `end4pC view3r`, `end4pC view3r ~/Documents/book.pdf`. Without a file it asks for one. To open PDFs with it by default: `xdg-mime default end4pC-view3r.desktop application/pdf` (optional).
+- **Application menu / launcher:** look for **View3r**. From a terminal or a key bind: `bloom view3r`, `bloom view3r ~/Documents/book.pdf`. Without a file it asks for one. To open PDFs with it by default: `xdg-mime default bloom-view3r.desktop application/pdf` (optional).
 - An encrypted PDF asks for its password. The page, zoom and turn where you left a document are remembered.
 
 ## Reading

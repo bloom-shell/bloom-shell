@@ -1,7 +1,7 @@
 // View3r: the document viewer of the shell. A window of its own (a separate program, like Play3r, Fil3s, T3xt, Imag3s, Vid3os and Calculat3): it shows a PDF
 // in pages or spreads you can scroll through, zooms, turns, searches, follows the links and selects text to copy. poppler (poppler-glib) reads and
 // draws the pages in a thread of its own, so the window never waits for one. No toolkit.
-//   end4pC-view3r [file.pdf]     without arguments it asks for a document
+//   bloom-view3r [file.pdf]     without arguments it asks for a document
 #include <cairo.h>
 #include <fcntl.h>
 #include <gdk-pixbuf/gdk-pixbuf.h>

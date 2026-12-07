@@ -971,7 +971,7 @@ void refreshBarShadow(Bar& bar) {
     bar.shSig = sig;
     const int w = static_cast<int>(bar.shW), h = static_cast<int>(bar.shH);
     hidpi::Frame frame;
-    if (!hidpi::begin(frame, w, h, bar.shScale.factor(), "end4pC-bar-shadow")) return;
+    if (!hidpi::begin(frame, w, h, bar.shScale.factor(), "bloom-bar-shadow")) return;
     cairo_t* cr = cairo_create(frame.surface);
     if (sideBar(app)) {
         cairo_matrix_t m;
@@ -1838,7 +1838,7 @@ void drawSide(Bar& bar) {
     if (!app.avatarTried) loadAvatar(app);
     const int W = kSideBarW + static_cast<int>(bar.extra), H = static_cast<int>(bar.width);
     hidpi::Frame frame;
-    if (!hidpi::begin(frame, W, H, bar.scale.factor(), "end4pC-buffer")) { std::perror("shm"); std::exit(1); }
+    if (!hidpi::begin(frame, W, H, bar.scale.factor(), "bloom-buffer")) { std::perror("shm"); std::exit(1); }
     cairo_t* cr = mkcr(frame.surface);
 
     if (notchLike(app.cfg.barStyle)) { sideLayout(bar); setBarRegion(bar); }
@@ -2766,7 +2766,7 @@ void draw(Bar& bar) {
 
     const int totalH = static_cast<int>(bar.height + bar.extra);
     hidpi::Frame frame;
-    if (!hidpi::begin(frame, static_cast<int>(bar.width), totalH, bar.scale.factor(), "end4pC-buffer")) {
+    if (!hidpi::begin(frame, static_cast<int>(bar.width), totalH, bar.scale.factor(), "bloom-buffer")) {
         std::perror("shm");
         std::exit(1);
     }

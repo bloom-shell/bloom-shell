@@ -59,7 +59,7 @@ struct NotesPage final : ToolPage {
         if (flush() || openIdx < 0 || !store.notes[openIdx].linked()) return;
         Note& draft = store.notes[store.create()];
         draft.content = ed.s;
-        if (!store.save(draft)) std::fprintf(stderr, "end4pC-tools: could not recover unsaved Markdown edits\n");
+        if (!store.save(draft)) std::fprintf(stderr, "bloom-tools: could not recover unsaved Markdown edits\n");
     }
 
     void init() override {
@@ -170,7 +170,7 @@ struct NotesPage final : ToolPage {
         const std::string pattern = "*.md *.MD *.markdown *.MARKDOWN";
         std::vector<std::string> args;
         switch (pickerKind) {
-            case Picker::Fil3s: args = {projectDir() + "/build/end4pC-fil3s", "--pick-markdown"}; break;
+            case Picker::Fil3s: args = {projectDir() + "/build/bloom-fil3s", "--pick-markdown"}; break;
             case Picker::KDialog: args = {"kdialog", "--title", title, "--getopenfilename", homeDir() + "/", pattern}; break;
             case Picker::Zenity: args = {"zenity", "--file-selection", "--title=" + title, "--file-filter=" + pattern}; break;
         }
@@ -180,7 +180,7 @@ struct NotesPage final : ToolPage {
         if (picker.active() || portal.waiting() || !flush()) return;
         GAppInfo* app = g_app_info_get_default_for_type("inode/directory", false);
         const char* id = app ? g_app_info_get_id(app) : nullptr;
-        const bool fil3s = id && std::strcmp(id, "end4pC-fil3s.desktop") == 0;
+        const bool fil3s = id && std::strcmp(id, "bloom-fil3s.desktop") == 0;
         if (app) g_object_unref(app);
         if (fil3s) {
             pickerKind = Picker::Fil3s;

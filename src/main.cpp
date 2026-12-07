@@ -21,7 +21,7 @@
 #include <pango/pangocairo.h>
 #include "shellfont.h"
 #include <poll.h>
-#ifdef END4PC_HAVE_UDEV
+#ifdef BLOOM_HAVE_UDEV
 #include <libudev.h>
 #endif
 #include <sys/prctl.h>
@@ -99,7 +99,7 @@
 #include "notify_dbus.h"
 #include "polkit_dbus.h"
 #include "tray_dbus.h"
-#ifdef END4PC_HAVE_WALLPAPER_EGL
+#ifdef BLOOM_HAVE_WALLPAPER_EGL
 #include "wallpaper_egl.h"
 #endif
 
@@ -188,14 +188,14 @@ namespace {
 int runShellDetached() {
     sockaddr_un a;
     int fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
-    bool running = fd >= 0 && unixAddr(a, runtimeDir() + "/end4pC.sock") == 0 && connect(fd, reinterpret_cast<sockaddr*>(&a), sizeof a) == 0;
+    bool running = fd >= 0 && unixAddr(a, runtimeDir() + "/bloom.sock") == 0 && connect(fd, reinterpret_cast<sockaddr*>(&a), sizeof a) == 0;
     if (running) {
         const char ask[] = "config\n";
         char buf[64];
         running = write(fd, ask, sizeof ask - 1) > 0 && read(fd, buf, sizeof buf) > 0;
     }
     if (fd >= 0) close(fd);
-    if (running) { std::fprintf(stderr, "end4pC is already running\n"); return 0; }
+    if (running) { std::fprintf(stderr, "bloom is already running\n"); return 0; }
     char exe[4096];
     const ssize_t n = readlink("/proc/self/exe", exe, sizeof exe - 1);
     if (n <= 0) return 1;
@@ -215,13 +215,13 @@ int runShellDetached() {
 
 void printUsage() {
     std::puts(
-        "end4pC - a light Wayland shell for Hyprland, niri and sway\n"
+        "bloom - a light Wayland shell for Hyprland, niri and sway\n"
         "\n"
-        "usage: end4pC                      start the shell (foreground; the session does this, see hyprland/end4pC.lua, niri/end4pC.kdl, sway/)\n"
-        "       end4pC run                  start it detached (does nothing if it is already running)\n"
-        "       end4pC <command> [args]     talk to the running shell\n"
-        "       end4pC --version            the installed version\n"
-        "       end4pC update [--check|-y|--rollback]   update to the latest published version (code and assets only, never your settings or dotfiles)\n"
+        "usage: bloom-shell                      start the shell (foreground; the session does this, see hyprland/bloom.lua, niri/bloom.kdl, sway/)\n"
+        "       bloom run                  start it detached (does nothing if it is already running)\n"
+        "       bloom-shell <command> [args]     talk to the running shell\n"
+        "       bloom --version            the installed version\n"
+        "       bloom update [--check|-y|--rollback]   update to the latest published version (code and assets only, never your settings or dotfiles)\n"
         "\n"
         "The shell:\n"
         "  restart                          restart the shell          quit                   stop it\n"
@@ -274,9 +274,9 @@ int clientMain(const std::string& cmd) {
     if (cmd == "help" || cmd == "-h" || cmd == "--help") { printUsage(); return 0; }
     sockaddr_un a;
     int fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
-    if (fd < 0 || unixAddr(a, runtimeDir() + "/end4pC.sock") < 0 ||
+    if (fd < 0 || unixAddr(a, runtimeDir() + "/bloom.sock") < 0 ||
         connect(fd, reinterpret_cast<sockaddr*>(&a), sizeof a) < 0) {
-        std::fprintf(stderr, "end4pC is not running\n");
+        std::fprintf(stderr, "bloom is not running\n");
         return 1;
     }
     std::string msg = cmd + "\n";
@@ -288,20 +288,20 @@ int clientMain(const std::string& cmd) {
     return 0;
 }
 
-// `end4pC update`: scripts/update.sh of the shell's folder (the binary lives in <folder>/build), with the rest of the arguments.
+// `bloom update`: scripts/update.sh of the shell's folder (the binary lives in <folder>/build), with the rest of the arguments.
 int runUpdate(int argc, char** argv) {
     char exe[4096];
     const ssize_t n = readlink("/proc/self/exe", exe, sizeof exe - 1);
-    if (n <= 0) { std::fprintf(stderr, "end4pC: cannot tell where it is installed\n"); return 1; }
+    if (n <= 0) { std::fprintf(stderr, "bloom: cannot tell where it is installed\n"); return 1; }
     exe[n] = 0;
     std::string dir = exe;
-    for (int up = 0; up < 2; up++) dir = dir.substr(0, dir.find_last_of('/'));  // .../build/end4pC -> the shell's folder
+    for (int up = 0; up < 2; up++) dir = dir.substr(0, dir.find_last_of('/'));  // .../build/bloom -> the shell's folder
     const std::string script = dir + "/scripts/update.sh";
     std::vector<char*> args = {const_cast<char*>("bash"), const_cast<char*>(script.c_str())};
     for (int i = 0; i < argc; i++) args.push_back(argv[i]);
     args.push_back(nullptr);
     execvp("bash", args.data());
-    std::perror("end4pC update");
+    std::perror("bloom update");
     return 1;
 }
 
@@ -310,7 +310,7 @@ int main(int argc, char** argv) {
     signal(SIGPIPE, SIG_IGN);
     if (argc > 1) {
         const std::string first = argv[1];
-        if (first == "--version" || first == "-v" || first == "version") { std::puts("end4pC " END4PC_VERSION); return 0; }
+        if (first == "--version" || first == "-v" || first == "version") { std::puts("bloom " BLOOM_VERSION); return 0; }
         if (first == "update" || first == "--update") return runUpdate(argc - 2, argv + 2);
         if (first == "selector" && argc > 2) {
             const std::string action = argv[2];
@@ -321,7 +321,7 @@ int main(int argc, char** argv) {
                 if (!connector.empty() && connector.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-.:+") == std::string::npos)
                     return clientMain(first + " --monitor " + connector);
             }
-            std::fputs("usage: end4pC selector [toggle|open|close|--all|--monitor CONNECTOR]\n", stderr);
+            std::fputs("usage: bloom selector [toggle|open|close|--all|--monitor CONNECTOR]\n", stderr);
             return 1;
         }
         return clientMain(first);
@@ -329,12 +329,12 @@ int main(int argc, char** argv) {
     {
         sockaddr_un a;
         const int fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
-        const bool running = fd >= 0 && unixAddr(a, runtimeDir() + "/end4pC.sock") == 0 && connect(fd, reinterpret_cast<sockaddr*>(&a), sizeof a) == 0;
+        const bool running = fd >= 0 && unixAddr(a, runtimeDir() + "/bloom.sock") == 0 && connect(fd, reinterpret_cast<sockaddr*>(&a), sizeof a) == 0;
         if (fd >= 0) close(fd);
         if (running || isatty(STDOUT_FILENO)) {
             printUsage();
             std::puts(running ? "\n(the shell is already running: nothing was started)"
-                              : "\n(no command: the shell would start here in the foreground; the session does that for you. To start it by hand: end4pC run)");
+                              : "\n(no command: the shell would start here in the foreground; the session does that for you. To start it by hand: bloom run)");
             return running ? 0 : 0;
         }
     }
@@ -415,7 +415,7 @@ int main(int argc, char** argv) {
     startPolkit(app);
     {  // the apps of Tools > Autostart: once per login, not each time the shell restarts (scripts/autostart.py waits for each app's window)
         const char* rt = std::getenv("XDG_RUNTIME_DIR");
-        const std::string marker = std::string(rt ? rt : "/tmp") + "/end4pC-autostarted";
+        const std::string marker = std::string(rt ? rt : "/tmp") + "/bloom-autostarted";
         if (access(marker.c_str(), F_OK) != 0) {
             if (FILE* m = std::fopen(marker.c_str(), "w")) std::fclose(m);
             const std::string script = assetsDir() + "/../scripts/autostart.py";
@@ -424,14 +424,14 @@ int main(int argc, char** argv) {
     }
     if (app.cfg.lockOnStart) {
         const char* rt = std::getenv("XDG_RUNTIME_DIR");
-        const std::string marker = std::string(rt ? rt : "/tmp") + "/end4pC-started";
+        const std::string marker = std::string(rt ? rt : "/tmp") + "/bloom-started";
         if (access(marker.c_str(), F_OK) != 0) {
             if (FILE* m = std::fopen(marker.c_str(), "w")) std::fclose(m);
             char exe[4096] = {};
             const ssize_t n = readlink("/proc/self/exe", exe, sizeof exe - 1);
             if (n > 0) {
                 std::string lock(exe, n);
-                lock = lock.substr(0, lock.rfind('/')) + "/end4pC-lock";
+                lock = lock.substr(0, lock.rfind('/')) + "/bloom-lock";
                 runDetached({lock.c_str(), "--startup"});
             }
         }
@@ -451,7 +451,7 @@ int main(int argc, char** argv) {
     deskVizRestore(app);
     gameNotesGhostSync(app);
 
-    const std::string sockPath = runtimeDir() + "/end4pC.sock";
+    const std::string sockPath = runtimeDir() + "/bloom.sock";
     int ipcFd = listenSocket(sockPath);
     if (ipcFd < 0) std::fprintf(stderr, "warning: could not open %s\n", sockPath.c_str());
     int wmFd = wmEventSocket();  // -1 when the compositor has no event socket (Hyprland's socket2, niri's event stream)
@@ -1119,7 +1119,7 @@ int main(int argc, char** argv) {
     if (wmFd >= 0) close(wmFd);
     for (auto& bar : app.bars) destroyBar(*bar);
     app.bars.clear();
-#ifdef END4PC_HAVE_WALLPAPER_EGL
+#ifdef BLOOM_HAVE_WALLPAPER_EGL
     app.wallpaperEgl.reset();
 #endif
     wl_display_disconnect(app.display);

@@ -1,6 +1,6 @@
 // Play3r: the music player of the shell. A window of its own (a separate program, like the Tools window) that plays your music with the
 // engine of src/player/engine.cpp, shows the cover, the synced lyrics and the queue, and looks like the rest of the shell.
-//   end4pC-play3r [files or folders...]     without arguments it opens ~/Music paused
+//   bloom-play3r [files or folders...]     without arguments it opens ~/Music paused
 #include <cairo.h>
 #include <fcntl.h>
 #include <gdk-pixbuf/gdk-pixbuf.h>
@@ -628,7 +628,7 @@ void chooseFolder(bool forDownloads = false) {
 
 int main(int argc, char** argv) {
     {
-        const int lock = open((runtimeDir() + "/end4pC-play3r.lock").c_str(), O_CREAT | O_RDWR | O_CLOEXEC, 0600);
+        const int lock = open((runtimeDir() + "/bloom-play3r.lock").c_str(), O_CREAT | O_RDWR | O_CLOEXEC, 0600);
         if (lock >= 0 && flock(lock, LOCK_EX | LOCK_NB) != 0) {  // already open: a song or folder given now is played by that window
             if (argc > 1) {
                 char real[4096];

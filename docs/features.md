@@ -1,4 +1,4 @@
-[← end4pC docs](README.md)
+[← bloom-shell docs](README.md)
 
 # Features
 
@@ -14,7 +14,7 @@
 | **Desktop widgets** | Clock (many faces), weather, to-do, calendar, player, resources, user card (with the uptime), image, text, audio visualizer. In edit mode they snap to their neighbours and to an optional grid, show the gap between them, can be tidied into a column and resized from the corners. |
 | **Accessibility** | Screen magnifier, bigger cursor, draggable on-screen keyboard that follows the focused monitor. |
 | **System** | Lock screen (`ext-session-lock` + PAM; you choose which monitors show the full lock screen), polkit authentication agent, removable drives popup (`udisks2`), game overlay (with a volume mixer and a GPU row), per-monitor hot corners, volume limit and step (above 100% when you allow it), do-not-disturb. |
-| **Settings app** | Almost everything is configurable from the GUI (also your display name and the hostname, the placement of the player and notification popups, and the odds provider of Score); it saves to `~/.local/share/end4pC/config.json`. |
+| **Settings app** | Almost everything is configurable from the GUI (also your display name and the hostname, the placement of the player and notification popups, and the odds provider of Score); it saves to `~/.config/bloom-shell/config.json`. |
 
 > [!NOTE]
 > The shell is also its own command line: every panel, widget and setting can be driven from a terminal or a key bind. See the [command line reference](commands.md).

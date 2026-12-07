@@ -1,6 +1,6 @@
-// end4pC for niri: the session environment and services the shell needs, so it works whatever the rest of config.kdl holds
+// bloom-shell for niri: the session environment and services the shell needs, so it works whatever the rest of config.kdl holds
 // (the niri counterpart of hyprland/env.lua + execs.lua of the Hyprland setup). Include it from ~/.config/niri/config.kdl:
-//     include "~/.config/end4pC/niri/end4pC-session.kdl"
+//     include "~/Projects/bloom-shell/niri/bloom-session.kdl"
 // niri does not set any of this by itself.
 
 // Themes. Qt apps take the KDE theme (colors, icons and fonts from kdeglobals, which the shell keeps in sync with the wallpaper:

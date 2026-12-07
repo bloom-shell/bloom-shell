@@ -1,6 +1,6 @@
-// end4pC-portal-filechooser: what other programs get from the default file manager when it is Fil3s: the Open / Save dialogs and "Show in folder".
+// bloom-portal-filechooser: what other programs get from the default file manager when it is Fil3s: the Open / Save dialogs and "Show in folder".
 // xdg-desktop-portal asks this service (org.freedesktop.impl.portal.FileChooser) every time Firefox, Geany or any GTK / Qt program wants to open or
-// save a file; it starts `end4pC-fil3s --pick` and answers with what was chosen. The same service also answers org.freedesktop.FileManager1
+// save a file; it starts `bloom-fil3s --pick` and answers with what was chosen. The same service also answers org.freedesktop.FileManager1
 // (Firefox's "Show in folder" and the like) by opening Fil3s on that folder. scripts/system_session.py installs and removes it.
 #define _GNU_SOURCE
 #include <errno.h>
@@ -13,7 +13,7 @@
 
 #include <systemd/sd-bus.h>
 
-#define BUS_NAME "org.freedesktop.impl.portal.desktop.end4pc"
+#define BUS_NAME "org.freedesktop.impl.portal.desktop.bloom"
 #define OBJECT "/org/freedesktop/portal/desktop"
 #define INTERFACE "org.freedesktop.impl.portal.FileChooser"
 #define FM_BUS_NAME "org.freedesktop.FileManager1"
@@ -109,7 +109,7 @@ static char* fil3s_path(void) {
     if (!slash) return NULL;
     *slash = 0;
     char* path = NULL;
-    return asprintf(&path, "%s/end4pC-fil3s", self) < 0 ? NULL : path;
+    return asprintf(&path, "%s/bloom-fil3s", self) < 0 ? NULL : path;
 }
 
 // Runs Fil3s as a chooser and returns what it printed (NULL if it was closed without a choice).

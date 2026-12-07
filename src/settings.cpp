@@ -76,7 +76,7 @@ struct Rect {
 std::string homeDir() { const char* h = std::getenv("HOME"); return h ? h : ""; }
 std::string stateDir() {
     const char* d = std::getenv("XDG_STATE_HOME");
-    return (d ? std::string(d) : homeDir() + "/.local/state") + "/end4pC";
+    return (d ? std::string(d) : homeDir() + "/.local/state") + "/bloom";
 }
 std::string projectDir() {
     char exe[4096];
@@ -87,16 +87,16 @@ std::string projectDir() {
         for (int i = 0; i < 2; i++) p = p.substr(0, p.rfind('/'));
         if (access((p + "/assets").c_str(), R_OK) == 0) return p;
     }
-    return homeDir() + "/.config/end4pC";
+    return homeDir() + "/Projects/bloom-shell";
 }
 std::string assetsDir() { return projectDir() + "/assets"; }
 std::string configHome() { const char* x = std::getenv("XDG_CONFIG_HOME"); return x && *x ? std::string(x) : homeDir() + "/.config"; }
 std::string dataHome() { const char* x = std::getenv("XDG_DATA_HOME"); return x && *x ? std::string(x) : homeDir() + "/.local/share"; }
-std::string configDir() { return dataHome() + "/end4pC"; }
+std::string configDir() { return dataHome() + "/bloom"; }
 std::string configPath() {
     const std::string now = configDir() + "/config.json";
     if (access(now.c_str(), F_OK) == 0) return now;
-    for (const std::string& old : {configHome() + "/end4pC-user/config.json", projectDir() + "/config.json"})
+    for (const std::string& old : {configHome() + "/bloom-user/config.json", projectDir() + "/config.json"})
         if (access(old.c_str(), F_OK) == 0) return old;
     return now;
 }
@@ -117,7 +117,7 @@ std::string readFile(const std::string& path) {
 }
 
 bool widgetEnabled(const std::string& name) {  // The shell writes these files under ~/.local/state; XDG_STATE_HOME is not followed.
-    return readFile(homeDir() + "/.local/state/end4pC/" + name + ".txt").find("enabled\t1") != std::string::npos;
+    return readFile(homeDir() + "/.local/state/bloom/" + name + ".txt").find("enabled\t1") != std::string::npos;
 }
 time_t mtimeOf(const std::string& path) {
     struct stat st{};
@@ -131,7 +131,7 @@ std::string ipc(const std::string& cmd) {
     if (fd < 0) return "";
     sockaddr_un a{};
     a.sun_family = AF_UNIX;
-    const std::string path = runtimeDir() + "/end4pC.sock";
+    const std::string path = runtimeDir() + "/bloom.sock";
     std::snprintf(a.sun_path, sizeof a.sun_path, "%s", path.c_str());
     std::string reply;
     if (connect(fd, reinterpret_cast<sockaddr*>(&a), sizeof a) == 0) {
@@ -228,7 +228,7 @@ std::string compositorName() {
 
 // ------------------------------------------------------------------------------------------------ Hyprland page
 // Its rows are keyed "hypr:<hyprland option>". They are not in config.json: the value is read from Hyprland itself
-// (scripts/hyprconf.py --dump) and saved by the same script into the file end4pC uses, hypr/hyprland/shellOverrides/main.lua.
+// (scripts/hyprconf.py --dump) and saved by the same script into the file bloom-shell uses, hypr/hyprland/shellOverrides/main.lua.
 pid_t spawn(const std::vector<std::string>& args);
 std::string scriptPath(const char* name);
 bool isHyprKey(const std::string& k) { return k.compare(0, 5, "hypr:") == 0; }
@@ -388,15 +388,15 @@ std::vector<Page> makePages() {
         {Toggle, "materialIcons", "Material Symbols", "Use Google's Material Symbols for every icon instead of the built-in set.", {}},
         {Slider, "iconScale", "Icon size", "How big the icons of the shell are, in either icon set. 100% is the original size.", {}, 60, 150, 10, "%"},
         {IconStyle, "iconStyle", "Icon style", "The look of the Solar icons.", {{"broken", "Broken"}, {"outline", "Outline"}, {"line-duotone", "Line duotone"}, {"bold-duotone", "Bold duotone"}}},
-        {ThemeCards, "theme", "Themes", "Ready-made palettes instead of colors taken from the wallpaper. Add your own with the last card, or drop a .json in ~/.local/share/end4pC/themes (see schemes/README.md)."},
+        {ThemeCards, "theme", "Themes", "Ready-made palettes instead of colors taken from the wallpaper. Add your own with the last card, or drop a .json in ~/.config/bloom-shell/themes (see schemes/README.md)."},
         {Swatch, "themePrimary", "Primary color", "The main accent of the theme: buttons, highlights, the focus. Pick another of its colors.", {}},
         {Swatch, "themeSecondary", "Secondary color", "The second accent: tonal buttons and chips.", {}},
         {Swatch, "themeTertiary", "Tertiary color", "The third accent: small details and contrast.", {}},
         {Text, "presetSave", "Save the current look", "A name, and after a comma a description. Press Enter to save. The same name overwrites that preset."},
         {PresetCards, "presets", "Presets", "Click one to apply it. Hover it to overwrite it with the current look or to delete it. It keeps the look and the wallpaper, not your personal settings."},
         {Toggle, "templateKitty", "Kitty", "The shell's colors for kitty, in the same file the original end4-pC setup uses. The include line is added to kitty.conf if it is missing, and open windows follow at once.", {}},
-        {Toggle, "templateKde", "KDE", "A color scheme named End4pC for Plasma and the KDE apps, made from the shell's colors and applied at once.", {}},
-        {Toggle, "templateGtk", "GTK", "The shell's colors for GTK 3 and 4 apps (gtk.css). The old file is kept next to it as gtk.css.end4pC-backup. Some open apps need a restart.", {}},
+        {Toggle, "templateKde", "KDE", "A color scheme named BloomShell for Plasma and the KDE apps, made from the shell's colors and applied at once.", {}},
+        {Toggle, "templateGtk", "GTK", "The shell's colors for GTK 3 and 4 apps (gtk.css). The old file is kept next to it as gtk.css.bloom-backup. Some open apps need a restart.", {}},
     }});
     p.push_back({"Bar", "slider-minimalistic-horizontal", {
         {Choice, "barPosition", "Position", "Which edge of the screen the bar sits on.", {{"top", "Top"}, {"bottom", "Bottom"}, {"left", "Left"}, {"right", "Right"}}},
@@ -584,14 +584,14 @@ std::vector<Page> makePages() {
         {Choice, "notificationPosition", "Popup position", "Where the notification popups appear.",
          {{"top_left", "Top left"}, {"top_center", "Top center"}, {"top_right", "Top right"}, {"bottom_left", "Bottom left"}, {"bottom_center", "Bottom center"}, {"bottom_right", "Bottom right"}, {"widget", "Follow Notifications widget"}}},
         {Toggle, "notificationAppIcons", "App icons", "A notification without a picture shows the icon of the app that sent it, instead of a symbol."},
-        {Toggle, "conflictCheck", "Look for conflicting programs", "At the first start of a session, look for other bars, notification daemons or wallpaper programs that fight with end4pC, and offer to close them. You can also run it by hand with: end4pC conflicts", {}},
+        {Toggle, "conflictCheck", "Look for conflicting programs", "At the first start of a session, look for other bars, notification daemons or wallpaper programs that fight with bloom-shell, and offer to close them. You can also run it by hand with: bloom conflicts", {}},
         {Info, "periphSummary", "Device batteries", "Mouse, keyboard and headset batteries, from upower."},
         {Toggle, "peripheralNotify", "Low battery alerts", "Notify when the battery of a mouse, keyboard or headset runs low, and again when it is critical."},
         {Slider, "peripheralLow", "Low at", "A device is low at this charge. It also shows in the bar.", {}, 5, 50, 5, "%"},
         {Slider, "peripheralCritical", "Critical at", "The second, urgent notification.", {}, 1, 20, 1, "%"},
     }});
     p.push_back({"General", "settings", {
-        {Choice, "language", "Language", "The language of the shell, of this window and of the lock screen. System language follows your session (LANG). A language that is not translated yet shows English. You can fix or add one in ~/.local/share/end4pC/i18n.", {{"", "System language"}, {"ar", "العربية"}, {"be", "Беларуская"}, {"ca", "Català"}, {"cs", "Čeština"}, {"de", "Deutsch"}, {"en", "English"}, {"es", "Español"}, {"fr", "Français"}, {"gl-ES", "Galego"}, {"he", "עברית"}, {"hu", "Magyar"}, {"it", "Italiano"}, {"ja", "日本語"}, {"ko", "한국어"}, {"nl", "Nederlands"}, {"nn", "Norsk nynorsk"}, {"pl", "Polski"}, {"pt-BR", "Português (Brasil)"}, {"ru", "Русский"}, {"sv", "Svenska"}, {"tr", "Türkçe"}, {"uk-UA", "Українська"}, {"vi", "Tiếng Việt"}, {"zh-Hans", "简体中文"}, {"zh-Hant", "繁體中文"}}},
+        {Choice, "language", "Language", "The language of the shell, of this window and of the lock screen. System language follows your session (LANG). A language that is not translated yet shows English. You can fix or add one in ~/.config/bloom-shell/i18n.", {{"", "System language"}, {"ar", "العربية"}, {"be", "Беларуская"}, {"ca", "Català"}, {"cs", "Čeština"}, {"de", "Deutsch"}, {"en", "English"}, {"es", "Español"}, {"fr", "Français"}, {"gl-ES", "Galego"}, {"he", "עברית"}, {"hu", "Magyar"}, {"it", "Italiano"}, {"ja", "日本語"}, {"ko", "한국어"}, {"nl", "Nederlands"}, {"nn", "Norsk nynorsk"}, {"pl", "Polski"}, {"pt-BR", "Português (Brasil)"}, {"ru", "Русский"}, {"sv", "Svenska"}, {"tr", "Türkçe"}, {"uk-UA", "Українська"}, {"vi", "Tiếng Việt"}, {"zh-Hans", "简体中文"}, {"zh-Hant", "繁體中文"}}},
         {Action, "langTemplate", "Translate", "Your language is missing or has mistakes? This opens its file in your text editor, ready to translate: the left side of each line is the English text, change only the right side. Save it and pick the language again to see it. With the system language in English the file is called translate-me.json; rename it to your language code (fr.json, ja.json...).", {}, 0, 100, 1, "Open file"},
         {Text, "preferredPlayer", "Preferred player", "The music player the bar and the player card follow first."},
         {Text, "terminal", "Terminal", "Used to open apps and commands that need one."},
@@ -1410,7 +1410,7 @@ std::string niriCmd(const std::string& args) { return "python3 '" + scriptPath("
 std::string niriStatusFile() {
     const char* st = std::getenv("XDG_STATE_HOME");
     const char* home = std::getenv("HOME");
-    return (st && *st ? std::string(st) : std::string(home ? home : "") + "/.local/state") + "/end4pC/niri-status.txt";
+    return (st && *st ? std::string(st) : std::string(home ? home : "") + "/.local/state") + "/bloom/niri-status.txt";
 }
 void niriShowStatus() {
     std::string t = readFile(niriStatusFile());
@@ -1544,7 +1544,7 @@ constexpr int kPresetThumbW = 320, kPresetThumbH = 180;
 cairo_surface_t* presetThumb(const std::string& wall) {
     if (auto it = g_presetThumbs.find(wall); it != g_presetThumbs.end()) return it->second;
     const char* xc = std::getenv("XDG_CACHE_HOME");
-    const std::string dir = (xc && *xc ? std::string(xc) : homeDir() + "/.cache") + "/end4pC/preset-thumbs";
+    const std::string dir = (xc && *xc ? std::string(xc) : homeDir() + "/.cache") + "/bloom/preset-thumbs";
     char key[40];
     std::snprintf(key, sizeof key, "%016zx", std::hash<std::string>{}(wall + "|" + std::to_string(mtimeOf(wall))));
     const std::string png = dir + "/" + key + ".png";
@@ -1619,7 +1619,7 @@ void loadThemeAccents() {
 void importTheme() {
     const std::string script = scriptPath("../matugen/named_scheme.py");
     const std::string cmd = "p=$(zenity --file-selection --title='Choose a theme (.json)' --file-filter='JSON | *.json') && [ -n \"$p\" ] && { out=$(python3 -I " + shq(script) +
-                            " --import \"$p\") || notify-send -a end4pC 'Theme not added' \"$out\"; }";
+                            " --import \"$p\") || notify-send -a bloom-shell 'Theme not added' \"$out\"; }";
     spawn({"bash", "-c", cmd});
 }
 
@@ -1648,7 +1648,7 @@ void sysSend(const std::string& key, const std::string& value) {
         char exe[4096];
         const ssize_t n = readlink("/proc/self/exe", exe, sizeof exe - 1);
         std::string bin(exe, n > 0 ? static_cast<size_t>(n) : 0);
-        bin = bin.substr(0, bin.rfind('/')) + "/end4pC";
+        bin = bin.substr(0, bin.rfind('/')) + "/bloom";
         // (the shell is told when the zone is changed, so its clocks follow at once; it also notices it by itself within a minute)
         cmd = sysCmd("system_session.py", "--time-zone " + shq(value)) + "; " + shq(bin) + " tzsync >/dev/null 2>&1";
     }
@@ -2209,7 +2209,7 @@ bool refreshUptime() {
 
 std::string cachePath() {
     const char* x = std::getenv("XDG_CACHE_HOME");
-    return (x && *x ? std::string(x) : homeDir() + "/.cache") + "/end4pC";
+    return (x && *x ? std::string(x) : homeDir() + "/.cache") + "/bloom";
 }
 
 struct SchemeColors { Color c[3]; };
@@ -2471,12 +2471,12 @@ void rebuildRuleRows() {
             r.opts.clear();
             std::set<std::string> seen;
             for (const auto& w : g_openWindows) if (seen.insert(w.first).second) r.opts.push_back({w.first, w.first});
-            {  // the programs of the shell that are installed, open or not (their windows have the class end4pC-<name>)
+            {  // the programs of the shell that are installed, open or not (their windows have the class bloom-<name>)
                 char exe[4096];
                 const ssize_t n = readlink("/proc/self/exe", exe, sizeof exe - 1);
                 const std::string dir = n > 0 ? std::string(exe, static_cast<size_t>(n)).substr(0, std::string(exe, static_cast<size_t>(n)).rfind('/') + 1) : "";
                 for (const char* name : {"settings", "tools", "play3r", "fil3s", "t3xt", "imag3s", "calculat3", "view3r", "part3d", "vid3os", "softwar3"}) {
-                    const std::string cls = std::string("end4pC-") + name;
+                    const std::string cls = std::string("bloom-") + name;
                     if (!dir.empty() && access((dir + cls).c_str(), X_OK) == 0 && seen.insert(cls).second) r.opts.push_back({cls, cls});
                 }
             }
@@ -4921,7 +4921,7 @@ void render() {
     syncTabAnims();
     const int W = g.width, H = g.height;
     hidpi::Frame hf;
-    if (!hidpi::begin(hf, W, H, g.scale.factor(), "end4pC-settings")) return;
+    if (!hidpi::begin(hf, W, H, g.scale.factor(), "bloom-settings")) return;
     cairo_surface_t* surf = hf.surface;
     cairo_t* cr = mkcr(surf);
 
@@ -5297,7 +5297,7 @@ void mapClick(int opt) {
         const ssize_t n = readlink("/proc/self/exe", exe, sizeof exe - 1);
         if (n <= 0) return;
         std::string bin(exe, static_cast<size_t>(n));
-        bin = bin.substr(0, bin.rfind('/')) + "/end4pC";
+        bin = bin.substr(0, bin.rfind('/')) + "/bloom";
         std::string cmd = "identify";
         for (size_t i = 0; i < g_mons.size(); i++) cmd += " " + g_mons[i].name + "=" + std::to_string(i + 1);
         spawn({bin, cmd});
@@ -5908,7 +5908,7 @@ void savePage() {  // the page, then the chip each page was on
 
 int main() {
     {
-        const int lock = open((runtimeDir() + "/end4pC-settings.lock").c_str(), O_CREAT | O_RDWR | O_CLOEXEC, 0600);
+        const int lock = open((runtimeDir() + "/bloom-settings.lock").c_str(), O_CREAT | O_RDWR | O_CLOEXEC, 0600);
         if (lock >= 0 && flock(lock, LOCK_EX | LOCK_NB) != 0) return 0;
     }
     std::vector<int> savedChips;
@@ -5921,12 +5921,12 @@ int main() {
     matsym::assetsDir() = assetsDir();
     applyShellFont(fontFamilyFromConfig(configDir() + "/config.json"), fontWeightFromConfig(configDir() + "/config.json", "fontWeightText", 450), fontWeightFromConfig(configDir() + "/config.json", "fontWeightTitle", 550));
     g.display = wl_display_connect(nullptr);
-    if (!g.display) { std::fprintf(stderr, "end4pC-settings: no Wayland display\n"); return 1; }
+    if (!g.display) { std::fprintf(stderr, "bloom-settings: no Wayland display\n"); return 1; }
     g.registry = wl_display_get_registry(g.display);
     wl_registry_add_listener(g.registry, &kRegistryListener, nullptr);
     wl_display_roundtrip(g.display);
     wl_display_roundtrip(g.display);
-    if (!g.compositor || !g.shm || !g.wm) { std::fprintf(stderr, "end4pC-settings: missing Wayland globals\n"); return 1; }
+    if (!g.compositor || !g.shm || !g.wm) { std::fprintf(stderr, "bloom-settings: missing Wayland globals\n"); return 1; }
 
     cairo_surface_t* dummy = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, 1, 1);
     cairo_t* dcr = mkcr(dummy);
@@ -5957,7 +5957,7 @@ int main() {
     g.toplevel = xdg_surface_get_toplevel(g.xsurface);
     xdg_toplevel_add_listener(g.toplevel, &kToplevelListener, nullptr);
     xdg_toplevel_set_title(g.toplevel, "Settings");
-    xdg_toplevel_set_app_id(g.toplevel, "end4pC-settings");
+    xdg_toplevel_set_app_id(g.toplevel, "bloom-settings");
     xdg_toplevel_set_min_size(g.toplevel, 720, 480);
     wl_surface_commit(g.surface);
 

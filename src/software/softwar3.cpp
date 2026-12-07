@@ -1,6 +1,6 @@
 // Softwar3: the software store of the shell. A window of its own (a separate program, like Play3r, Fil3s, T3xt, Imag3s and Vid3os): apps from Flathub,
 // packages of the pacman repositories and (when you switch it on in its settings) the AUR, found in one place, with their updates. No toolkit.
-//   end4pC-softwar3     the window; the sources are chosen in its own Settings tab
+//   bloom-softwar3     the window; the sources are chosen in its own Settings tab
 #include <cairo.h>
 #include <fcntl.h>
 #include <gdk-pixbuf/gdk-pixbuf.h>

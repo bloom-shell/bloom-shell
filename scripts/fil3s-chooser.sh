@@ -6,7 +6,7 @@
 #   fil3s-chooser.sh status   say which one is active
 #
 # How it works: programs do not draw their own file dialogs, they ask xdg-desktop-portal. `on` installs a small service
-# (build/end4pC-portal-filechooser) and tells the portal to ask it first; it opens Fil3s in --pick mode and returns what you chose.
+# (build/bloom-portal-filechooser) and tells the portal to ask it first; it opens Fil3s in --pick mode and returns what you chose.
 # What the portal used before stays as the second choice in ~/.config/xdg-desktop-portal/<desktop>-portals.conf (or portals.conf),
 # and `off` leaves that file as it was. Nothing outside your home folder is touched, and no root is needed.
 #
@@ -18,7 +18,7 @@ dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 case "${1:-status}" in
   on)
     # The programs find a folder dialog by the default file manager too, so it is set to Fil3s (the same as the setting does).
-    python3 "$dir/scripts/system_session.py" --apps-set files end4pC-fil3s.desktop
+    python3 "$dir/scripts/system_session.py" --apps-set files bloom-fil3s.desktop
     python3 "$dir/scripts/system_session.py" --chooser on
     echo "Fil3s is now the file dialog of your programs. Open any program and press Ctrl+O to try it."
     ;;

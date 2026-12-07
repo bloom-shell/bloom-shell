@@ -512,7 +512,7 @@ void loadClipboardLines(Launcher& L) {
 
 std::string clipThumbPath(const std::string& id) {
     const char* c = std::getenv("XDG_CACHE_HOME");
-    return (c ? std::string(c) : homeDir() + "/.cache") + "/end4pC/clip/" + id + ".png";
+    return (c ? std::string(c) : homeDir() + "/.cache") + "/bloom/clip/" + id + ".png";
 }
 
 void requestClipThumb(Launcher& L, const std::string& id) {
@@ -1536,8 +1536,8 @@ void presentLauncher(App& app) {
     const double scale = L.scale.factor();
     hidpi::Frame temporary;
     const bool reuse = app.cfg.renderOptimizations;
-    auto* slot = reuse ? hidpi::acquire(L.frames, app.shm, W, H, scale, "end4pC-launcher") : nullptr;
-    if (reuse ? !slot : !hidpi::begin(temporary, W, H, scale, "end4pC-launcher")) return;
+    auto* slot = reuse ? hidpi::acquire(L.frames, app.shm, W, H, scale, "bloom-launcher") : nullptr;
+    if (reuse ? !slot : !hidpi::begin(temporary, W, H, scale, "bloom-launcher")) return;
     auto& frame = slot ? slot->frame : temporary;
     {
         const LaunLayout want = launcherLayoutTarget(app);
@@ -1651,7 +1651,7 @@ void openLauncher(App& app) {
     popStart(L.anim);
     L.surface = wl_compositor_create_surface(app.compositor);
     attachScale(app, L.scale, L.surface, [&app] { drawLauncher(app); });
-    L.layer = zwlr_layer_shell_v1_get_layer_surface(app.layerShell, L.surface, nullptr, ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY, "end4pC-launcher");
+    L.layer = zwlr_layer_shell_v1_get_layer_surface(app.layerShell, L.surface, nullptr, ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY, "bloom-launcher");
     zwlr_layer_surface_v1_set_anchor(L.layer, ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP);
     zwlr_layer_surface_v1_set_margin(L.layer, static_cast<int>(launcherTopMargin(app)), 0, 0, 0);
     zwlr_layer_surface_v1_set_size(L.layer, kLaunW, kLaunH);

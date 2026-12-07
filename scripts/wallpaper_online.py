@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""end4pC online wallpapers: Wallhaven, Unsplash and Pexels.
+"""bloom online wallpapers: Wallhaven, Unsplash and Pexels.
 
 API keys live in the system keyring (libsecret: GNOME Keyring, KWallet, KeePassXC...) through `secret-tool`, one entry per
-provider (attributes application=end4pC provider=<name>). They are never written to a file, never put in a command line
+provider (attributes application=bloom provider=<name>). They are never written to a file, never put in a command line
 (`ps` shows arguments) and never printed: this script reads one only to put it in a request header.
 
 Usage:
@@ -27,9 +27,9 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-APP = "end4pC"
+APP = "bloom"
 NEEDS_KEY = {"wallhaven": False, "unsplash": True, "pexels": True}
-UA = "end4pC-wallpapers/1.0"
+UA = "bloom-wallpapers/1.0"
 PER_PAGE = 24
 
 

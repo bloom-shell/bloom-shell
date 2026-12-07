@@ -30,7 +30,7 @@ double easeInOutCubic(double t) { return t < 0.5 ? 4 * t * t * t : 1 - std::pow(
 void paintWallpaperFrame(Bar& bar, App& app, cairo_surface_t* from, cairo_surface_t* to, const std::string& kind, double e) {
     const int w = bar.wpW, h = bar.wpH;
     hidpi::Frame hf;
-    if (!hidpi::begin(hf, w, h, bar.wpScale.factor(), "end4pC-wallpaper-frame")) return;
+    if (!hidpi::begin(hf, w, h, bar.wpScale.factor(), "bloom-wallpaper-frame")) return;
     cairo_t* cr = mkcr(hf.surface);
     const double W = w, H = h, feather = 180;
     if (e >= 1.0) {
@@ -129,7 +129,7 @@ void paintWallpaperFrame(Bar& bar, App& app, cairo_surface_t* from, cairo_surfac
 
 void cancelWallpaperAnim(Bar& bar) {
     bar.wpJob.reset();
-#ifdef END4PC_HAVE_WALLPAPER_EGL
+#ifdef BLOOM_HAVE_WALLPAPER_EGL
     bar.wpTransition.reset();
 #endif
     if (bar.animFrom) { cairo_surface_destroy(bar.animFrom); bar.animFrom = nullptr; }
@@ -155,7 +155,7 @@ void collectWallpaperJobs(App& app) {
         job->from = job->to = nullptr;
         bar.animKind = job->kind;
         bar.animMs = job->ms;
-#ifdef END4PC_HAVE_WALLPAPER_EGL
+#ifdef BLOOM_HAVE_WALLPAPER_EGL
         if (app.cfg.renderOptimizations && !app.cwpA.active && std::cmp_equal(bar.wpW, job->w) &&
             std::cmp_equal(bar.wpH, job->h) && bar.wpScale.factor() == job->scale) {
             if (!app.wallpaperEgl) app.wallpaperEgl = std::make_unique<wallpaper::EglRenderer>(app.display);
@@ -171,7 +171,7 @@ bool stepWallpaperAnim(App& app, Bar& bar, std::chrono::steady_clock::time_point
     if (!bar.animTo || !bar.animFrom) return false;
     const double t = std::chrono::duration<double, std::milli>(now - bar.animStart).count() / bar.animMs;
     if (t >= 1.0) {
-#ifdef END4PC_HAVE_WALLPAPER_EGL
+#ifdef BLOOM_HAVE_WALLPAPER_EGL
         bar.wpTransition.reset();
 #endif
         paintWallpaperFrame(bar, app, bar.animFrom, bar.animTo, bar.animKind, 1.0);
@@ -183,7 +183,7 @@ bool stepWallpaperAnim(App& app, Bar& bar, std::chrono::steady_clock::time_point
     if (now < bar.animNext) return true;
     bar.animNext = now + std::chrono::microseconds(16667);
     const double progress = easeInOutCubic(std::max(0.0, t));
-#ifdef END4PC_HAVE_WALLPAPER_EGL
+#ifdef BLOOM_HAVE_WALLPAPER_EGL
     if (bar.wpTransition) {
         if (bar.wpTransition->paint(static_cast<float>(progress))) return true;
         bar.wpTransition.reset();
@@ -326,7 +326,7 @@ void destroyBar(Bar& bar) {
 
 // ---- The Overview's backdrop (niri) ----
 // niri shows a flat colour behind the zoomed-out workspaces. A background layer surface with the rule `place-within-backdrop`
-// (niri/end4pC.kdl) is drawn there instead: the wallpaper as the shell painted it (so the collage, the centred wallpaper and
+// (niri/bloom.kdl) is drawn there instead: the wallpaper as the shell painted it (so the collage, the centred wallpaper and
 // the solid colour come along), shrunk to 1/kBackdropScale and blurred (about the strength of a 48 px FastBlur). The blurred
 // picture is kept small (a few hundred KB); each time it is shown it is stretched to the screen's size into a short-lived buffer
 // (niri does not draw a backdrop surface whose buffer scale differs from 1).
@@ -359,7 +359,7 @@ void boxBlurArgb32(cairo_surface_t* s, int radius, int passes) {
 void drawBackdrop(Bar& bar, App& app) {
     if (!bar.bdSurface || !bar.bdPic || bar.bdW == 0 || bar.bdH == 0) return;
     const int w = static_cast<int>(bar.bdW), h = static_cast<int>(bar.bdH), stride = w * 4, size = stride * h;
-    const int fd = memfd_create("end4pC-backdrop", 0);
+    const int fd = memfd_create("bloom-backdrop", 0);
     if (fd < 0 || ftruncate(fd, size) < 0) { if (fd >= 0) close(fd); return; }
     void* data = mmap(nullptr, size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
     if (data == MAP_FAILED) { close(fd); return; }
@@ -435,7 +435,7 @@ const zwlr_layer_surface_v1_listener kLayerSurfaceListener = {onConfigure, onClo
 void drawStrip(Strip& st, App& app) {
     if (!st.surface || st.w == 0 || st.h == 0) return;
     const int stride = st.w * 4, size = stride * st.h;
-    int fd = memfd_create("end4pC-frame", 0);
+    int fd = memfd_create("bloom-frame", 0);
     if (fd < 0 || ftruncate(fd, size) < 0) return;
     void* data = mmap(nullptr, size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
     std::memset(data, 0, size);
@@ -476,7 +476,7 @@ void paintHotCorner(cairo_t* cr, const App& app, int w, int h) {
 void drawCorner(Strip& st) {
     const App& app = *st.bar->app;
     const int w = app.cfg.hotCornerWidth, h = app.cfg.hotCornerHeight, stride = w * 4, size = stride * h;
-    const int fd = memfd_create("end4pC-corner", MFD_CLOEXEC);
+    const int fd = memfd_create("bloom-corner", MFD_CLOEXEC);
     if (fd < 0 || ftruncate(fd, size) < 0) { if (fd >= 0) close(fd); return; }  // a fresh memfd is zero-filled: transparent
     if (app.cfg.cornerHighlighted(st.corner, app.outputs.size() > 1 ? st.bar->connector : "")) {
         void* data = mmap(nullptr, size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
@@ -543,7 +543,7 @@ void drawRound(Strip* st) {
     const int W = st->w, H = st->h;
     if (!st->surface || W <= 0 || H <= 0) return;
     hidpi::Frame frame;
-    if (!hidpi::begin(frame, W, H, st->scale.factor(), "end4pC-round")) return;
+    if (!hidpi::begin(frame, W, H, st->scale.factor(), "bloom-round")) return;
     cairo_t* cr = mkcr(frame.surface);
     const double cx = (st->corner == 0 || st->corner == 2) ? W : 0, cy = (st->corner == 0 || st->corner == 1) ? H : 0;
     cairo_rectangle(cr, 0, 0, W, H);
@@ -636,7 +636,7 @@ void createBarShadow(Bar& bar, bool side, bool atBottom) {
     bar.shSurface = wl_compositor_create_surface(app.compositor);
     attachBarScale(app, bar.shScale, bar.shSurface);
     app.layerGen++;
-    bar.shLayer = zwlr_layer_shell_v1_get_layer_surface(app.layerShell, bar.shSurface, bar.output, ZWLR_LAYER_SHELL_V1_LAYER_TOP, "end4pC-shadow-bar");
+    bar.shLayer = zwlr_layer_shell_v1_get_layer_surface(app.layerShell, bar.shSurface, bar.output, ZWLR_LAYER_SHELL_V1_LAYER_TOP, "bloom-shadow-bar");
     zwlr_layer_surface_v1_set_anchor(bar.shLayer, side ? (T | B | (atBottom ? R : L)) : ((atBottom ? B : T) | L | R));
     if (side) {
         zwlr_layer_surface_v1_set_size(bar.shLayer, kSideBarW + bar.extra, 0);
@@ -684,7 +684,7 @@ void applyFrame(Bar& bar) {
         st.surface = wl_compositor_create_surface(app.compositor);
         app.layerGen++;
         st.layer = zwlr_layer_shell_v1_get_layer_surface(
-            app.layerShell, st.surface, bar.output, ZWLR_LAYER_SHELL_V1_LAYER_TOP, "end4pC-frame");
+            app.layerShell, st.surface, bar.output, ZWLR_LAYER_SHELL_V1_LAYER_TOP, "bloom-frame");
         zwlr_layer_surface_v1_add_listener(st.layer, &kStripListener, &st);
         zwlr_layer_surface_v1_set_anchor(st.layer, edges[i].anchor);
         zwlr_layer_surface_v1_set_size(st.layer, edges[i].horizontal ? 0 : f, edges[i].horizontal ? f : 0);
@@ -709,7 +709,7 @@ void applyFrame(Bar& bar) {
     attachBarScale(app, bar.scale, bar.surface);
     app.layerGen++;
     bar.layerSurface = zwlr_layer_shell_v1_get_layer_surface(
-        app.layerShell, bar.surface, bar.output, ZWLR_LAYER_SHELL_V1_LAYER_TOP, "end4pC-bar");
+        app.layerShell, bar.surface, bar.output, ZWLR_LAYER_SHELL_V1_LAYER_TOP, "bloom-bar");
     zwlr_layer_surface_v1_set_anchor(bar.layerSurface, side ? (T | B | (atBottom ? R : L)) : ((atBottom ? B : T) | L | R));
     if (side) zwlr_layer_surface_v1_set_size(bar.layerSurface, kSideBarW + bar.extra, 0);
     else zwlr_layer_surface_v1_set_size(bar.layerSurface, 0, kBarHeight + bar.extra);
@@ -744,7 +744,7 @@ void applyFrame(Bar& bar) {
             st.surface = wl_compositor_create_surface(app.compositor);
             attachBarScale(app, st.scale, st.surface);
             st.layer = zwlr_layer_shell_v1_get_layer_surface(app.layerShell, st.surface, bar.output,
-                app.cfg.fakeRounding == 1 ? ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY : ZWLR_LAYER_SHELL_V1_LAYER_TOP, "end4pC-rounding");
+                app.cfg.fakeRounding == 1 ? ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY : ZWLR_LAYER_SHELL_V1_LAYER_TOP, "bloom-rounding");
             zwlr_layer_surface_v1_add_listener(st.layer, &kRoundListener, &st);
             zwlr_layer_surface_v1_set_anchor(st.layer, cornerAnchors[i]);
             zwlr_layer_surface_v1_set_size(st.layer, radius, radius);
@@ -763,7 +763,7 @@ void applyFrame(Bar& bar) {
         st.bar = &bar;
         st.corner = i;
         st.surface = wl_compositor_create_surface(app.compositor);
-        st.layer = zwlr_layer_shell_v1_get_layer_surface(app.layerShell, st.surface, bar.output, ZWLR_LAYER_SHELL_V1_LAYER_TOP, "end4pC-corner");
+        st.layer = zwlr_layer_shell_v1_get_layer_surface(app.layerShell, st.surface, bar.output, ZWLR_LAYER_SHELL_V1_LAYER_TOP, "bloom-corner");
         zwlr_layer_surface_v1_add_listener(st.layer, &kCornerListener, &st);
         zwlr_layer_surface_v1_set_anchor(st.layer, cornerAnchor[i]);
         zwlr_layer_surface_v1_set_size(st.layer, app.cfg.hotCornerWidth, app.cfg.hotCornerHeight);
@@ -814,7 +814,7 @@ void applyConfig(App& app) {
         app.renderingOptimized = app.cfg.renderOptimizations;
         if (app.launcher.open()) app.launcher.contentDirty = app.launcher.redrawPending = true;
         if (app.cc.open()) app.cc.contentDirty = app.cc.redrawPending = true;
-#ifdef END4PC_HAVE_WALLPAPER_EGL
+#ifdef BLOOM_HAVE_WALLPAPER_EGL
         app.cc.gpuFailed = false;
         if (!app.renderingOptimized) {
             app.cc.gpu.reset();
@@ -970,7 +970,7 @@ void createBar(App& app, wl_output* output, uint32_t name) {
     bar->wpSurface = wl_compositor_create_surface(app.compositor);
     hidpi::attach(bar->wpScale, bar->wpSurface, app.viewporter, app.fscaleMgr, [&app] { app.wallpaperScaleChanged = true; });
     bar->wpLayer = zwlr_layer_shell_v1_get_layer_surface(
-        app.layerShell, bar->wpSurface, output, ZWLR_LAYER_SHELL_V1_LAYER_BACKGROUND, "end4pC-wallpaper");
+        app.layerShell, bar->wpSurface, output, ZWLR_LAYER_SHELL_V1_LAYER_BACKGROUND, "bloom-wallpaper");
     zwlr_layer_surface_v1_set_anchor(bar->wpLayer,
         ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP | ZWLR_LAYER_SURFACE_V1_ANCHOR_BOTTOM |
         ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT | ZWLR_LAYER_SURFACE_V1_ANCHOR_RIGHT);
@@ -979,7 +979,7 @@ void createBar(App& app, wl_output* output, uint32_t name) {
     wl_surface_commit(bar->wpSurface);
     if (wmKind() == Wm::Niri) {
         bar->bdSurface = wl_compositor_create_surface(app.compositor);
-        bar->bdLayer = zwlr_layer_shell_v1_get_layer_surface(app.layerShell, bar->bdSurface, output, ZWLR_LAYER_SHELL_V1_LAYER_BACKGROUND, "end4pC-wallpaper-backdrop");
+        bar->bdLayer = zwlr_layer_shell_v1_get_layer_surface(app.layerShell, bar->bdSurface, output, ZWLR_LAYER_SHELL_V1_LAYER_BACKGROUND, "bloom-wallpaper-backdrop");
         zwlr_layer_surface_v1_set_anchor(bar->bdLayer, ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP | ZWLR_LAYER_SURFACE_V1_ANCHOR_BOTTOM | ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT | ZWLR_LAYER_SURFACE_V1_ANCHOR_RIGHT);
         zwlr_layer_surface_v1_set_exclusive_zone(bar->bdLayer, -1);
         zwlr_layer_surface_v1_add_listener(bar->bdLayer, &kBackdropListener, bar.get());

@@ -1,12 +1,12 @@
-[← end4pC docs](README.md)
+[← bloom-shell docs](README.md)
 
 # Imag3s: the image viewer
 
-A light image viewer, a program of its own (`end4pC-imag3s`, or `end4pC imag3s [picture]`), with a small editor to draw on the picture: pen, marker, arrows, rectangles, ellipses, text and a pixelate tool to hide things in a screenshot. It looks like the rest of the shell (the colours follow your wallpaper and theme). No toolkit, no plugins.
+A light image viewer, a program of its own (`bloom-imag3s`, or `bloom imag3s [picture]`), with a small editor to draw on the picture: pen, marker, arrows, rectangles, ellipses, text and a pixelate tool to hide things in a screenshot. It looks like the rest of the shell (the colours follow your wallpaper and theme). No toolkit, no plugins.
 
 ## Launching it
 
-- **Application menu / launcher:** look for **Imag3s**; `end4pC update` and the installer add its entry (it needs no new libraries). From a terminal or a key bind: `end4pC imag3s`, `end4pC imag3s ~/Pictures/photo.jpg`; in Tools > Keybinds it is a Shell action. To open pictures with it by default: `xdg-mime default end4pC-imag3s.desktop image/png image/jpeg` (optional).
+- **Application menu / launcher:** look for **Imag3s**; `bloom update` and the installer add its entry (it needs no new libraries). From a terminal or a key bind: `bloom imag3s`, `bloom imag3s ~/Pictures/photo.jpg`; in Tools > Keybinds it is a Shell action. To open pictures with it by default: `xdg-mime default bloom-imag3s.desktop image/png image/jpeg` (optional).
 - Without a picture it asks for one. It can open whatever your `gdk-pixbuf` loaders read (PNG, JPEG, WebP, GIF, BMP, TIFF, SVG, AVIF, ICO... depending on what is installed). Photos taken sideways are turned the right way up; a picture over 100 megapixels is refused.
 
 ## Viewing

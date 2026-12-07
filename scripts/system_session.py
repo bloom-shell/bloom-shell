@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""end4pC session settings: default apps, audio devices, power profile. Everything is read from and applied to the system itself.
+"""bloom session settings: default apps, audio devices, power profile. Everything is read from and applied to the system itself.
 
 Usage:
   system_session.py --apps-get                 kind=desktop-file lines
@@ -181,11 +181,11 @@ def files_sync():
 
 # ---- the file chooser of other programs
 # Firefox, Geany and every GTK / Qt program ask xdg-desktop-portal for their Open and Save dialogs. When Fil3s is the default file manager it
-# answers them too (build/end4pC-portal-filechooser opens it in --pick mode); with any other file manager the dialogs are the system's again.
-CHOOSER_NAME = "end4pc"
+# answers them too (build/bloom-portal-filechooser opens it in --pick mode); with any other file manager the dialogs are the system's again.
+CHOOSER_NAME = "bloom"
 CHOOSER_KEY = "org.freedesktop.impl.portal.FileChooser"
-CHOOSER_DESKTOP = "end4pC-fil3s.desktop"
-CHOOSER_BIN = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "build", "end4pC-portal-filechooser")
+CHOOSER_DESKTOP = "bloom-fil3s.desktop"
+CHOOSER_BIN = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "build", "bloom-portal-filechooser")
 CONFIG = os.environ.get("XDG_CONFIG_HOME", os.path.join(HOME, ".config"))
 
 
@@ -316,7 +316,7 @@ def chooser_command(action):
         print("on" if installed else "off")
     elif action in ("on", "off"):
         if action == "on" and not os.access(CHOOSER_BIN, os.X_OK):
-            sys.exit("build/end4pC-portal-filechooser is missing: build the shell first (ninja -C build)")
+            sys.exit("build/bloom-portal-filechooser is missing: build the shell first (ninja -C build)")
         chooser_sync(action == "on")
 
 

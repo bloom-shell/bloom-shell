@@ -73,7 +73,7 @@ void openPolkitDialog(App& app) {
     popStartQuick(P.anim, 0.16, 0.11);
     P.surface = wl_compositor_create_surface(app.compositor);
     attachScale(app, P.scale, P.surface, [&app] { drawPolkit(app); });
-    P.layer = zwlr_layer_shell_v1_get_layer_surface(app.layerShell, P.surface, nullptr, ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY, "end4pC-polkit");
+    P.layer = zwlr_layer_shell_v1_get_layer_surface(app.layerShell, P.surface, nullptr, ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY, "bloom-polkit");
     zwlr_layer_surface_v1_set_anchor(P.layer, ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP | ZWLR_LAYER_SURFACE_V1_ANCHOR_BOTTOM | ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT | ZWLR_LAYER_SURFACE_V1_ANCHOR_RIGHT);
     zwlr_layer_surface_v1_set_size(P.layer, 0, 0);
     zwlr_layer_surface_v1_set_exclusive_zone(P.layer, -1);
@@ -237,7 +237,7 @@ void drawPolkit(App& app) {
     if (!P.open() || !P.configured || P.w <= 0 || P.h <= 0) return;
     const int W = P.w, H = P.h;
     hidpi::Frame hf;
-    if (!hidpi::begin(hf, W, H, P.scale.factor(), "end4pC-polkit")) return;
+    if (!hidpi::begin(hf, W, H, P.scale.factor(), "bloom-polkit")) return;
     cairo_surface_t* surface = hf.surface;
     cairo_t* cr = mkcr(surface);
     cairo_set_operator(cr, CAIRO_OPERATOR_SOURCE);

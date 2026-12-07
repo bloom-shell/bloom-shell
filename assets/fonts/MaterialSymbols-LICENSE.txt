@@ -1,4 +1,4 @@
-Material Symbols (Rounded) - subset of the glyphs the end4pC shell uses, as two static instances (FILL 0 and FILL 1).
+Material Symbols (Rounded) - subset of the glyphs the bloom-shell shell uses, as two static instances (FILL 0 and FILL 1).
 Copyright Google LLC. Licensed under the Apache License, Version 2.0 (full text below).
 https://github.com/google/material-design-icons  -  https://fonts.google.com/icons
 

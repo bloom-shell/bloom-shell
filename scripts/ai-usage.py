@@ -152,7 +152,7 @@ def codex_account_limits():
                     return None
 
                 send({"id": 1, "method": "initialize", "params": {
-                    "clientInfo": {"name": "end4pc", "title": "end4pC", "version": "1"},
+                    "clientInfo": {"name": "bloom", "title": "bloom", "version": "1"},
                 }})
                 if response(1) is None:
                     return None

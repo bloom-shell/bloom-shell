@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# end4pC installer (test version). Arch Linux and Fedora.
+# bloom-shell installer (test version). Arch Linux and Fedora.
 #
 #   ./install.sh                 asks before doing anything
 #   ./install.sh -y              no questions (what the defaults say)
@@ -18,21 +18,21 @@
 #      (packages/local), and the ones of packages/aur.txt (and SwayFX, for sway) with yay or paru, also with --needed;
 #   2. moves the config folders it is going to replace (kitty, btop, fish, geany, gtk-3.0, gtk-4.0, hypr, matugen, kde-material-you-colors, Kvantum) to a backup
 #      folder, and copies the ones of this package to ~/.config;
-#   3. puts the shell in ~/.config/end4pC (an existing git checkout is left as it is), asks which of its own programs you want (packages/shell-apps.txt:
+#   3. puts the shell in ~/Projects/bloom-shell (an existing git checkout is left as it is), asks which of its own programs you want (packages/shell-apps.txt:
 #      Play3r, Fil3s, T3xt... numbers, 0 for none of them, Enter = all) and builds it;
 #   4. sets up each compositor you picked: Hyprland with the hypr folder of step 2; niri and sway with the configs of templates/ in
 #      ~/.config/niri and ~/.config/sway (an existing config can be kept: then only the lines that start the shell are added);
 #   5. makes a first colour palette and writes the kitty colours (and the sway title-bar colours).
-# Nothing is deleted: the old folders are in ~/.local/share/end4pC-installer/backup-<date>/.
+# Nothing is deleted: the old folders are in ~/.local/share/bloom-installer/backup-<date>/.
 
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 CONFIG="${XDG_CONFIG_HOME:-$HOME/.config}"
-STATE_ROOT="${XDG_DATA_HOME:-$HOME/.local/share}/end4pC-installer"
+STATE_ROOT="${XDG_DATA_HOME:-$HOME/.local/share}/bloom-installer"
 STAMP="$(date +%Y%m%d-%H%M%S)"
 BACKUP="$STATE_ROOT/backup-$STAMP"
-PROJECT="$CONFIG/end4pC"
+PROJECT="$CONFIG/bloom"
 DOTS=(kitty btop fish geany gtk-3.0 gtk-4.0 hypr matugen kde-material-you-colors Kvantum)
 FILES=(starship.toml kdeglobals)  # single files of ~/.config
 
@@ -85,7 +85,7 @@ ask()  { # ask "question" [default y|n]
     [[ "$reply" =~ ^[yY] ]]
 }
 banner() {
-    # end4pC++ in block letters, one colour per row (a gradient: 256-colour codes)
+    # bloom-shell++ in block letters, one colour per row (a gradient: 256-colour codes)
     local rows=(
 ' ███████╗███╗   ██╗██████╗ ██╗  ██╗██████╗  ██████╗              '
 ' ██╔════╝████╗  ██║██╔══██╗██║  ██║██╔══██╗██╔════╝  ██╗    ██╗  '
@@ -132,9 +132,9 @@ if command -v pacman >/dev/null 2>&1; then DISTRO=arch   # the package manager d
 elif command -v dnf >/dev/null 2>&1; then DISTRO=fedora
 else die "this installer is for Arch Linux and Fedora (neither pacman nor dnf was found)"; fi
 [ -d "$HERE/dots" ] || DO_DOTS=0
-if [ -f "$HERE/../meson.build" ]; then  # run from a clone of the repository: the clone has to be ~/.config/end4pC (the Hyprland, niri and sway configs point there)
-    [ "$(cd "$HERE/.." && pwd -P)" = "$(readlink -f "$PROJECT" 2>/dev/null || echo "$PROJECT")" ] || die "clone the repository into ~/.config/end4pC:  git clone <repository> ~/.config/end4pC  and run ~/.config/end4pC/installer/install.sh"
-elif [ ! -d "$HERE/end4pC" ] && [ ! -d "$PROJECT" ]; then die "the shell's source is not here ($HERE/end4pC) and ~/.config/end4pC does not exist"; fi
+if [ -f "$HERE/../meson.build" ]; then  # run from a clone of the repository: the clone has to be ~/Projects/bloom-shell (the Hyprland, niri and sway configs point there)
+    [ "$(cd "$HERE/.." && pwd -P)" = "$(readlink -f "$PROJECT" 2>/dev/null || echo "$PROJECT")" ] || die "clone the repository into ~/Projects/bloom-shell:  git clone <repository> ~/Projects/bloom-shell  and run ~/Projects/bloom-shell/installer/install.sh"
+elif [ ! -d "$HERE/bloom" ] && [ ! -d "$PROJECT" ]; then die "the shell's source is not here ($HERE/bloom) and ~/Projects/bloom-shell does not exist"; fi
 
 if [ "$COMPS_GIVEN" = 1 ]; then
     parse_compositors "$COMPS_ARG" || die "--compositors: use hyprland, niri, sway (separated by commas) or all (got: $COMPS_ARG)"
@@ -420,7 +420,7 @@ if [ "$DO_DOTS" = 1 ]; then
         run cp -a "$HERE/dots/$f" "$CONFIG/$f"
     done
     # the shell reads these from the state folder: make sure they are there
-    run mkdir -p "$HOME/.local/state/end4pC/generated" "$HOME/.local/share/end4pC" "$HOME/.local/state/quickshell/user/generated/terminal"
+    run mkdir -p "$HOME/.local/state/bloom/generated" "$HOME/.config/bloom-shell" "$HOME/.local/state/quickshell/user/generated/terminal"
     # hypr scripts have to be executable
     [ -d "$CONFIG/hypr" ] && run find "$CONFIG/hypr" -name '*.sh' -exec chmod +x {} +
 fi
@@ -493,23 +493,23 @@ install_niri() {
             echo "    niri  : your config.kdl is kept; only the lines that include the shell's files are added"
             run mkdir -p "$BACKUP/niri"
             run cp -a "$dir/config.kdl" "$BACKUP/niri/config.kdl"
-            for f in end4pC-colors.kdl end4pC-user.kdl; do   # (niri stops on an include that does not exist)
+            for f in bloom-colors.kdl bloom-user.kdl; do   # (niri stops on an include that does not exist)
                 [ -e "$dir/$f" ] || run cp -a "$t/$f" "$dir/$f"
             done
-            append_missing "$dir/config.kdl" "// end4pC shell (added by its installer): the session environment and services, the look of its windows, the layer rules and the start of the shell, its key binds, the border colours and what Settings -> Niri changes. Later files win." \
-                'include "~/.config/end4pC/niri/end4pC-session.kdl"' \
-                'include "~/.config/end4pC/niri/end4pC-look.kdl"' \
-                'include "~/.config/end4pC/niri/end4pC.kdl"' \
-                'include "~/.config/end4pC/niri/end4pC-binds.kdl"' \
-                'include "~/.config/niri/end4pC-colors.kdl"' \
-                'include "~/.config/niri/end4pC-user.kdl"'
+            append_missing "$dir/config.kdl" "// bloom-shell shell (added by its installer): the session environment and services, the look of its windows, the layer rules and the start of the shell, its key binds, the border colours and what Settings -> Niri changes. Later files win." \
+                'include "~/Projects/bloom-shell/niri/bloom-session.kdl"' \
+                'include "~/Projects/bloom-shell/niri/bloom-look.kdl"' \
+                'include "~/Projects/bloom-shell/niri/bloom.kdl"' \
+                'include "~/Projects/bloom-shell/niri/bloom-binds.kdl"' \
+                'include "~/.config/niri/bloom-colors.kdl"' \
+                'include "~/.config/niri/bloom-user.kdl"'
         fi
     fi
     [ "$DRY" = 1 ] || subst_home "$dir"/*.kdl
     # niri checks a config itself: say so when it refuses this one (the shell needs a niri that has `include`)
     if [ "$DRY" != 1 ] && command -v niri >/dev/null 2>&1; then
         if niri validate -c "$dir/config.kdl" >/dev/null 2>&1; then ok "niri accepts ~/.config/niri/config.kdl"
-        else warn "niri does not accept ~/.config/niri/config.kdl yet (run: niri validate). The shell's files are included from ~/.config/end4pC/niri: they exist once the shell step is done."; fi
+        else warn "niri does not accept ~/.config/niri/config.kdl yet (run: niri validate). The shell's files are included from ~/Projects/bloom-shell/niri: they exist once the shell step is done."; fi
     fi
 }
 
@@ -532,10 +532,10 @@ install_sway() {
             echo "    sway  : your config is kept; only the lines that start the shell and give it blur are added"
             run mkdir -p "$BACKUP/sway"
             run cp -a "$dir/config" "$BACKUP/sway/config"
-            local lines=("include ~/.config/end4pC/sway/end4pC.sway")
-            # the shell is started once: a config (or an included file of it) that already runs `end4pC run` needs no second line
-            grep -rqE 'end4pC run' "$dir" 2>/dev/null || lines+=("exec \$HOME/.config/end4pC/build/end4pC run")
-            append_missing "$dir/config" "# end4pC shell (added by its installer): the blur behind its panels, and its start (\`end4pC run\` does nothing when it already runs)" "${lines[@]}"
+            local lines=("include ~/Projects/bloom-shell/sway/bloom.sway")
+            # the shell is started once: a config (or an included file of it) that already runs `bloom run` needs no second line
+            grep -rqE 'bloom run' "$dir" 2>/dev/null || lines+=("exec \$HOME/Projects/bloom-shell/build/bloom run")
+            append_missing "$dir/config" "# bloom-shell shell (added by its installer): the blur behind its panels, and its start (\`bloom run\` does nothing when it already runs)" "${lines[@]}"
         fi
     fi
     if [ "$DRY" != 1 ]; then
@@ -563,7 +563,7 @@ install_compositor_configs() {
     local c
     for c in "${COMPOSITORS[@]}"; do
         case "$c" in
-            hyprland) say "Hyprland: the hypr folder of the Dotfiles step (it loads ~/.config/end4pC/hyprland/end4pC.lua, which starts the shell)" ;;
+            hyprland) say "Hyprland: the hypr folder of the Dotfiles step (it loads ~/Projects/bloom-shell/hyprland/bloom.lua, which starts the shell)" ;;
             niri) say "niri: ~/.config/niri"; install_niri ;;
             sway) say "sway (SwayFX): ~/.config/sway"; install_sway ;;
         esac
@@ -573,7 +573,7 @@ install_compositor_configs() {
 
 # ---------------------------------------------------------------------------------------------------------------- the shell's own programs
 # The programs that open in a window of their own are optional: packages/shell-apps.txt lists them (id | name | what it is). The choice goes to meson
-# (-Dapps=...) and stays in the build, so `end4pC update` builds the same ones. Sets SHELL_APPS (ids) and APP_NAMES (id -> name).
+# (-Dapps=...) and stays in the build, so `bloom update` builds the same ones. Sets SHELL_APPS (ids) and APP_NAMES (id -> name).
 declare -A APP_NAMES=()
 SHELL_APPS=()
 choose_shell_apps() {
@@ -632,16 +632,16 @@ fi
 MESON_APPS="$(IFS=,; echo "${SHELL_APPS[*]:-}")"
 
 # ---------------------------------------------------------------------------------------------------------------- the shell
-section "The shell (~/.config/end4pC)"
+section "The shell (~/Projects/bloom-shell)"
 if [ -d "$PROJECT/.git" ]; then
-    echo "    ~/.config/end4pC is a git checkout: its source is left as it is"
-elif [ -d "$HERE/end4pC" ]; then
+    echo "    ~/Projects/bloom-shell is a git checkout: its source is left as it is"
+elif [ -d "$HERE/bloom" ]; then
     if [ -e "$PROJECT" ]; then
         run mkdir -p "$BACKUP"
-        echo "    backup: ~/.config/end4pC -> $BACKUP/end4pC"
-        run mv "$PROJECT" "$BACKUP/end4pC"
+        echo "    backup: ~/Projects/bloom-shell -> $BACKUP/bloom"
+        run mv "$PROJECT" "$BACKUP/bloom"
     fi
-    run cp -a "$HERE/end4pC" "$PROJECT"
+    run cp -a "$HERE/bloom" "$PROJECT"
 fi
 
 if [ "$DO_BUILD" = 1 ]; then
@@ -652,26 +652,26 @@ if [ "$DO_BUILD" = 1 ]; then
         cd "$PROJECT"
         if [ -d build ]; then meson setup --reconfigure build "${APPS_OPT[@]}" >/dev/null; else meson setup build "${APPS_OPT[@]}" >/dev/null; fi
         ninja -C build
-        [ -x build/end4pC ] || die "the build did not produce build/end4pC"
+        [ -x build/bloom ] || die "the build did not produce build/bloom"
         # A program is built only when it was picked and its libraries are there (Play3r needs ffmpeg, taglib and the PipeWire headers; View3r poppler;
         # Vid3os mpv): the application-menu entries are made for the ones that were built.
         built=(); missing=()
         for id in "${SHELL_APPS[@]}"; do
-            if [ -x "build/end4pC-$id" ]; then built+=("${APP_NAMES[$id]}"); else missing+=("${APP_NAMES[$id]}"); fi
+            if [ -x "build/bloom-$id" ]; then built+=("${APP_NAMES[$id]}"); else missing+=("${APP_NAMES[$id]}"); fi
         done
         if [ "${#built[@]}" -gt 0 ]; then
-            "$PROJECT/scripts/install-desktop-entries.sh" >/dev/null && echo "    installed: ${built[*]}: find them in the launcher, or run  end4pC <name>  (play3r, fil3s, t3xt, imag3s, calculat3, view3r, vid3os, softwar3, part3d)"
+            "$PROJECT/scripts/install-desktop-entries.sh" >/dev/null && echo "    installed: ${built[*]}: find them in the launcher, or run  bloom-shell <name>  (play3r, fil3s, t3xt, imag3s, calculat3, view3r, vid3os, softwar3, part3d)"
         fi
         [ "${#missing[@]}" -eq 0 ] || warn "not built (a library is missing): ${missing[*]}  (install it, then run  ninja -C build)"
     fi
 fi
 
 # ---------------------------------------------------------------------------------------------------------------- the command
-# `end4pC` in the PATH (~/.local/bin, which the fish config adds to the PATH): `end4pC run` starts the shell on its own, `end4pC "settings"`...
-if [ -x "$PROJECT/build/end4pC" ] || [ "$DRY" = 1 ]; then
-    section "The end4pC command"
+# `bloom` in the PATH (~/.local/bin, which the fish config adds to the PATH): `bloom run` starts the shell on its own, `bloom "settings"`...
+if [ -x "$PROJECT/build/bloom" ] || [ "$DRY" = 1 ]; then
+    section "The bloom-shell command"
     run mkdir -p "$HOME/.local/bin"
-    run ln -sfn "$PROJECT/build/end4pC" "$HOME/.local/bin/end4pC"
+    run ln -sfn "$PROJECT/build/bloom" "$HOME/.local/bin/bloom"
     case ":$PATH:" in *":$HOME/.local/bin:"*) ;; *) warn "~/.local/bin is not in this shell's PATH yet (fish: it is, in the new config; bash/zsh: add it to ~/.profile)" ;; esac
 fi
 
@@ -684,7 +684,7 @@ fi
 
 # ---------------------------------------------------------------------------------------------------------------- first palette
 section "First colours"
-if [ -f "$HOME/.local/state/end4pC/generated/colors.json" ]; then
+if [ -f "$HOME/.local/state/bloom/generated/colors.json" ]; then
     ok "there is a palette already: it stays as it is (change it in Settings -> Appearance)"
 elif [ "$DRY" != 1 ] && command -v matugen >/dev/null 2>&1; then
     wall=""
@@ -695,7 +695,7 @@ elif [ "$DRY" != 1 ] && command -v matugen >/dev/null 2>&1; then
     done
     if [ -z "$wall" ] && [ -f "$PROJECT/assets/wallpapers/default.jpg" ]; then  # nothing of yours: the picture that comes with the shell
         mkdir -p "$HOME/Pictures/Wallpapers"
-        wall="$HOME/Pictures/Wallpapers/end4pC-default.jpg"
+        wall="$HOME/Pictures/Wallpapers/bloom-default.jpg"
         [ -e "$wall" ] || cp "$PROJECT/assets/wallpapers/default.jpg" "$wall"
     fi
     if [ -n "$wall" ] && [ -x "$PROJECT/matugen/apply.sh" ]; then
@@ -703,13 +703,13 @@ elif [ "$DRY" != 1 ] && command -v matugen >/dev/null 2>&1; then
         "$PROJECT/matugen/apply.sh" "$wall" dark scheme-neutral >/dev/null 2>&1 || warn "matugen could not make a palette from that picture"
     else
         echo "    no wallpaper found: a green accent for now (change it in Settings -> Appearance)"
-        mkdir -p "$HOME/.local/state/end4pC/generated"
+        mkdir -p "$HOME/.local/state/bloom/generated"
         matugen color hex "#5f8f7f" --mode dark --type scheme-tonal-spot -c "$PROJECT/matugen/config.toml" >/dev/null 2>&1 \
             || warn "matugen failed: the shell will start with its built-in colours"
     fi
     # kitty reads its colours from a file the shell writes: make it now, so the first terminal is already right
     python3 -I "$PROJECT/scripts/templates.py" kitty >/dev/null 2>&1 || true
-    # sway: the title bars take the shell's colours from this palette (scripts/sway-palette writes ~/.config/sway/end4pC-colors)
+    # sway: the title bars take the shell's colours from this palette (scripts/sway-palette writes ~/.config/sway/bloom-colors)
     if has_comp sway && [ -x "$CONFIG/sway/scripts/sway-palette" ]; then
         "$CONFIG/sway/scripts/sway-palette" >/dev/null 2>&1 && ok "sway title-bar colours made from the palette" || true
     fi
@@ -728,7 +728,7 @@ if has_comp hyprland; then
 fi
 if has_comp niri; then
     printf '    %s%s%s  niri: log out and pick the niri session (or niri-session from a TTY).\n' "$C" "$n" "$N"
-    printf '       ~/.config/niri/config.kdl includes the shell'"'"'s files from ~/.config/end4pC/niri; `niri validate` checks it.\n'
+    printf '       ~/.config/niri/config.kdl includes the shell'"'"'s files from ~/Projects/bloom-shell/niri; `niri validate` checks it.\n'
     n=$((n + 1))
 fi
 if has_comp sway; then
@@ -737,15 +737,15 @@ if has_comp sway; then
     n=$((n + 1))
 fi
 printf '    %s%s%s  Keys: %sSUPER%s launcher · %sSUPER+W%s wallpapers · %sSUPER+M%s media · %sSUPER+Escape%s Settings · %sSUPER+/%s Tools\n' "$C" "$n" "$N" "$B" "$N" "$B" "$N" "$B" "$N" "$B" "$N" "$B" "$N"
-printf '       From a terminal: end4pC run   |   end4pC help   |   end4pC "settings"\n'
+printf '       From a terminal: bloom run   |   bloom help   |   bloom "settings"\n'
 n=$((n + 1))
 printf '    %s%s%s  Colours for other programs (KDE, GTK, kitty): Settings -> Appearance -> Templates.\n' "$C" "$n" "$N"
 printf '\n  %sYour old config folders and files are in: %s\n' "$D" "$BACKUP"
 if has_comp hyprland; then
     printf '  Some key binds of the hypr config may call scripts of other setups; they do nothing here.\n'
-    printf '  The ones that matter for the shell live in ~/.config/end4pC/hyprland/end4pC.lua.\n'
+    printf '  The ones that matter for the shell live in ~/Projects/bloom-shell/hyprland/bloom.lua.\n'
 fi
 if has_comp niri || has_comp sway; then
-    printf '  To go back to a config you had: copy it from the backup folder over ~/.config/niri or ~/.config/sway (or delete the lines the installer added: they start with "end4pC shell").\n'
+    printf '  To go back to a config you had: copy it from the backup folder over ~/.config/niri or ~/.config/sway (or delete the lines the installer added: they start with "bloom shell").\n'
 fi
 printf '  Stop other bars, notification daemons and wallpaper tools before the first run (waybar, mako, swaync, swww...).%s\n\n' "$N"

@@ -1,4 +1,4 @@
-[← end4pC docs](README.md)
+[← bloom-shell docs](README.md)
 
 # Keybinds
 

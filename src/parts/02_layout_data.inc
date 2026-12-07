@@ -627,7 +627,7 @@ void runDetachedArgs(std::vector<const char*> argv) {
     if (fork() == 0) {
         childSignalReset();
         setsid();
-        if (const char* home = std::getenv("HOME"); home && *home && chdir(home) != 0) {}  // programs the user starts open in the home folder, not in the shell's own (~/.config/end4pC)
+        if (const char* home = std::getenv("HOME"); home && *home && chdir(home) != 0) {}  // programs the user starts open in the home folder, not in the shell's own (~/Projects/bloom-shell)
         execvp(argv[0], const_cast<char* const*>(argv.data()));
         _exit(127);
     }
@@ -736,7 +736,7 @@ std::string percentDecode(const std::string& in) {
 
 std::string artCachePath(const std::string& url) {
     const char* c = std::getenv("XDG_CACHE_HOME");
-    const std::string dir = (c ? std::string(c) : homeDir() + "/.cache") + "/end4pC/art";
+    const std::string dir = (c ? std::string(c) : homeDir() + "/.cache") + "/bloom/art";
     char name[32];
     std::snprintf(name, sizeof name, "%016zx", std::hash<std::string>{}(url));
     return dir + "/" + name;

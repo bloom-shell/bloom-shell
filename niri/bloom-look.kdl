@@ -8,7 +8,7 @@ window-rule {
 // Settings and Tools: always floating, centred, at the size they have on Hyprland. They draw their own big rounded corners,
 // so niri adds none (no corner clipping, no border, no ring, no shadow).
 window-rule {
-    match app-id=r#"^end4pC-settings$"#
+    match app-id=r#"^bloom-settings$"#
     open-floating true
     default-column-width { fixed 1000; }
     default-window-height { fixed 720; }
@@ -19,12 +19,12 @@ window-rule {
     shadow { off; }
 }
 window-rule {
-    match app-id=r#"^end4pC-play3r$"#
+    match app-id=r#"^bloom-play3r$"#
     geometry-corner-radius 24
     clip-to-geometry true
 }
 window-rule {
-    match app-id=r#"^end4pC-tasks$"#
+    match app-id=r#"^bloom-tasks$"#
     open-floating true
     default-column-width { fixed 1240; }
     default-window-height { fixed 740; }
@@ -35,7 +35,7 @@ window-rule {
     shadow { off; }
 }
 window-rule {
-    match app-id=r#"^end4pC-tools$"#
+    match app-id=r#"^bloom-tools$"#
     open-floating true
     default-column-width { fixed 1240; }
     default-window-height { fixed 740; }

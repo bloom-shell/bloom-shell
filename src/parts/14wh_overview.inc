@@ -132,7 +132,7 @@ void ovAllocBuffer(OvWin& w) {
     if (!w.app->shm || w.bw <= 0 || w.bh <= 0 || w.bw > 16384 || w.bh > 16384 || !w.formatKnown) { w.dead = true; return; }
     const int stride = w.bw * 4;
     const size_t size = static_cast<size_t>(stride) * w.bh;
-    const int fd = memfd_create("end4pC-overview", 0);
+    const int fd = memfd_create("bloom-overview", 0);
     if (fd < 0 || ftruncate(fd, size) < 0) { if (fd >= 0) close(fd); w.dead = true; return; }
     w.map = mmap(nullptr, size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
     if (w.map == MAP_FAILED) { w.map = nullptr; close(fd); w.dead = true; return; }
@@ -304,7 +304,7 @@ void onResConfigure(void* d, zwlr_layer_surface_v1* layer, uint32_t serial, uint
     OverviewState& O = app.ov;
     zwlr_layer_surface_v1_ack_configure(layer, serial);
     if (!O.resSurface || O.resBuf) return;
-    const int fd = memfd_create("end4pC-ov-res", MFD_CLOEXEC);
+    const int fd = memfd_create("bloom-ov-res", MFD_CLOEXEC);
     if (fd < 0 || ftruncate(fd, 4) != 0) { if (fd >= 0) close(fd); return; }
     wl_shm_pool* pool = wl_shm_create_pool(app.shm, fd, 4);
     O.resBuf = wl_shm_pool_create_buffer(pool, 0, 1, 1, 4, WL_SHM_FORMAT_ARGB8888);
@@ -639,7 +639,7 @@ void drawOverview(App& app) {
     for (auto& s : O.slot) if (!s.busy) { slot = &s; break; }
     if (!slot) { O.dirty = true; return; }  // (both are still held by the compositor: next turn)
     if (!slot->buf) {
-        const int fd = memfd_create("end4pC-overview-frame", 0);
+        const int fd = memfd_create("bloom-overview-frame", 0);
         if (fd < 0 || ftruncate(fd, size) < 0) { if (fd >= 0) close(fd); return; }
         slot->map = mmap(nullptr, size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
         wl_shm_pool* pool = wl_shm_create_pool(app.shm, fd, size);
@@ -775,7 +775,7 @@ void ovApplyGaps(App& app) {
     wl_region_destroy(none);
     wl_output* out = nullptr;
     for (auto& b : app.bars) if (b->connector == O.monName) { out = b->output; break; }
-    O.resLayer = zwlr_layer_shell_v1_get_layer_surface(app.layerShell, O.resSurface, out, ZWLR_LAYER_SHELL_V1_LAYER_BOTTOM, "end4pC-overview-room");
+    O.resLayer = zwlr_layer_shell_v1_get_layer_surface(app.layerShell, O.resSurface, out, ZWLR_LAYER_SHELL_V1_LAYER_BOTTOM, "bloom-overview-room");
     const uint32_t anchors[4] = {ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP, ZWLR_LAYER_SURFACE_V1_ANCHOR_BOTTOM, ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT, ZWLR_LAYER_SURFACE_V1_ANCHOR_RIGHT};
     zwlr_layer_surface_v1_set_anchor(O.resLayer, anchors[O.edge]);
     zwlr_layer_surface_v1_set_size(O.resLayer, 1, 1);
@@ -817,7 +817,7 @@ void openOverview(App& app, const std::string& output) {
     O.closing = false;
     O.surface = wl_compositor_create_surface(app.compositor);
     attachScale(app, O.scale, O.surface, [&app] { app.ov.dirty = true; drawOverview(app); });
-    O.layer = zwlr_layer_shell_v1_get_layer_surface(app.layerShell, O.surface, bar ? bar->output : nullptr, ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY, "end4pC-overview");
+    O.layer = zwlr_layer_shell_v1_get_layer_surface(app.layerShell, O.surface, bar ? bar->output : nullptr, ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY, "bloom-overview");
     const uint32_t T = ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP, B = ZWLR_LAYER_SURFACE_V1_ANCHOR_BOTTOM, Lf = ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT, R = ZWLR_LAYER_SURFACE_V1_ANCHOR_RIGHT;
     const uint32_t anchors[4] = {T | Lf | R, B | Lf | R, T | B | Lf, T | B | R};
     zwlr_layer_surface_v1_set_anchor(O.layer, anchors[O.edge]);

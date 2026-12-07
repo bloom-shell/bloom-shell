@@ -14,7 +14,7 @@ tmp="$out.$$"
     def linked($n): [$links[] | select(.info["input-node-id"] == $n.id or .info["output-node-id"] == $n.id)
                     | (if .info["input-node-id"] == $n.id then .info["output-node-id"] else .info["input-node-id"] end)];
     [ $nodes[]
-      | select((.info.props["stream.capture.sink"] // false) != true and (.info.props["node.name"] // "") != "end4pC")
+      | select((.info.props["stream.capture.sink"] // false) != true and (.info.props["node.name"] // "") != "bloom")
       | . as $n
       | (.info.props["media.class"] // "") as $c
       | linked($n) as $peers

@@ -47,7 +47,7 @@ void drawDragIcon() {
     label += "  ·  " + std::string(g.dragAction == kDndCopy ? i18n::tr("Copy") : i18n::tr("Move"));
     const int margin = 14, pillW = static_cast<int>(std::clamp(textWidth(label, 14, true) + 36, 120.0, 380.0)), pillH = 38;
     hidpi::Frame f;
-    if (!hidpi::begin(f, pillW + margin, pillH + margin, 1.0, "end4pC-fil3s-drag")) return;
+    if (!hidpi::begin(f, pillW + margin, pillH + margin, 1.0, "bloom-fil3s-drag")) return;
     cairo_t* cr = mkcr(f.surface);
     cairo_set_operator(cr, CAIRO_OPERATOR_SOURCE);
     cairo_set_source_rgba(cr, 0, 0, 0, 0);

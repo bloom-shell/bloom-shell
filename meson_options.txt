@@ -1,5 +1,5 @@
 # The separate programs of the shell that can be left out of the build (and so out of the application menu). All of them by default; the installer
-# (installer/install.sh) asks which ones you want and keeps the choice here, so `end4pC update` builds the same ones.
+# (installer/install.sh) asks which ones you want and keeps the choice here, so `bloom update` builds the same ones.
 #   meson configure build -Dapps=play3r,fil3s     only those two
 #   meson configure build -Dapps=                 none of them
 option('apps', type: 'array',

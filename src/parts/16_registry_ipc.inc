@@ -665,7 +665,7 @@ void handleClient(App& app, int listenFd) {
 bool videoWallpaperOn() { return access((stateDir() + "/video-wallpaper.txt").c_str(), F_OK) == 0; }
 bool lockScreenUp() {
     const char* rt = std::getenv("XDG_RUNTIME_DIR");
-    std::ifstream f(std::string(rt ? rt : "/tmp") + "/end4pC-locked");
+    std::ifstream f(std::string(rt ? rt : "/tmp") + "/bloom-locked");
     int pid = 0;
     return (f >> pid) && pid > 0 && kill(pid, 0) == 0;
 }

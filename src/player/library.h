@@ -313,7 +313,7 @@ struct Scanner {
     }
 } g_scanner;
 
-// ---- the playlists: M3U files in ~/.local/share/end4pC/play3r/playlists ----------------------------------------------------------------------
+// ---- the playlists: M3U files in ~/.config/bloom-shell/play3r/playlists ----------------------------------------------------------------------
 struct PlaylistInfo {
     std::string name, path;
     int count = 0;

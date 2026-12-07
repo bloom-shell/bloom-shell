@@ -1,12 +1,12 @@
-[← end4pC docs](README.md)
+[← bloom-shell docs](README.md)
 
 # Calculat3: the calculator
 
-A calculator that is a program of its own (`end4pC-calculat3`, or `end4pC calculat3 [expression]`). It looks like the rest of the shell, and its window is always floating and in the middle of the screen (a window rule in `hyprland/end4pC.lua`). No toolkit.
+A calculator that is a program of its own (`bloom-calculat3`, or `bloom calculat3 [expression]`). It looks like the rest of the shell, and its window is always floating and in the middle of the screen (a window rule in `hyprland/bloom.lua`). No toolkit.
 
 ## Launching it
 
-- **Application menu / launcher:** look for **Calculat3**. From a terminal or a key bind: `end4pC calculat3`, or `end4pC calculat3 "2^10 + sqrt(16)"` to start on an expression. In Tools > Keybinds it is a Shell action.
+- **Application menu / launcher:** look for **Calculat3**. From a terminal or a key bind: `bloom calculat3`, or `bloom calculat3 "2^10 + sqrt(16)"` to start on an expression. In Tools > Keybinds it is a Shell action.
 
 ## Modes (Ctrl+1 to Ctrl+4)
 
@@ -29,4 +29,4 @@ A calculator that is a program of its own (`end4pC-calculat3`, or `end4pC calcul
 
 ## Settings
 
-The gear: the angle unit, the number format (Auto, Fixed, Scientific, Engineering), the number of digits, the thousands separator and trailing zeros. They are kept in `~/.local/share/end4pC/calculat3.txt`.
+The gear: the angle unit, the number format (Auto, Fixed, Scientific, Engineering), the number of digits, the thousands separator and trailing zeros. They are kept in `~/.config/bloom-shell/calculat3.txt`.

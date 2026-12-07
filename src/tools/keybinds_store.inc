@@ -114,10 +114,10 @@ std::vector<Kb> kbLoad() {
 
 bool kbSave(const std::vector<Kb>& rows) {
     std::string s =
-        "# end4pC keybinds (edited in Tools > Keybinds). One bind per line, fields separated by a tab:\n"
+        "# bloom keybinds (edited in Tools > Keybinds). One bind per line, fields separated by a tab:\n"
         "#   category  keys  action  argument  name  flags  repeat\n"
         "# flags: l works when locked, r repeats when held, e on key release, m mouse bind, n keeps the key for the app, h alternate, d disabled\n"
-        "# Delete this file to go back to the binds that ship with end4pC.\n";
+        "# Delete this file to go back to the binds that ship with bloom-shell.\n";
     for (const Kb& b : rows)
         s += kbEscape(b.cat) + "\t" + kbEscape(b.keys) + "\t" + kbEscape(b.kind) + "\t" + kbEscape(b.arg) + "\t" + kbEscape(b.desc) + "\t" + b.flags + "\t" + b.rng + "\n";
     const std::string path = kbUserPath(), tmp = path + ".tmp";

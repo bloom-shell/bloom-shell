@@ -70,7 +70,7 @@ inline cairo_surface_t* makeMask(const std::string& name, bool filled, int size)
     auto it = t.find(name);
     if (it == t.end()) it = t.find(baseName(name));
     if (it == t.end()) {
-        static const bool log = std::getenv("END4PC_ICON_LOG") != nullptr;
+        static const bool log = std::getenv("BLOOM_ICON_LOG") != nullptr;
         if (log) std::fprintf(stderr, "matsym: no glyph for '%s'\n", name.c_str());
         return nullptr;
     }
@@ -118,7 +118,7 @@ inline cairo_surface_t* makeMask(const std::string& name, bool filled, int size)
         mask = render();
     }
     if (empty(mask)) {
-        static const bool log = std::getenv("END4PC_ICON_LOG") != nullptr;
+        static const bool log = std::getenv("BLOOM_ICON_LOG") != nullptr;
         if (log) std::fprintf(stderr, "matsym: the glyph of '%s' came out empty\n", name.c_str());
         cairo_surface_destroy(mask);
         return nullptr;

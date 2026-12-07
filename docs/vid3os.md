@@ -1,12 +1,12 @@
-[← end4pC docs](README.md)
+[← bloom-shell docs](README.md)
 
 # Vid3os: the video player
 
-A light video player, a program of its own (`end4pC-vid3os`, or `end4pC vid3os [video]`). It only plays: no editing. [libmpv](https://mpv.io) decodes and draws the video, so it plays what mpv plays (MP4, MKV, WebM, AVI, MOV, subtitles, several audio tracks...); the controls are drawn by the shell in its own look and **go away by themselves while the video plays** (and the pointer with them): move the mouse, or pause, and they come back.
+A light video player, a program of its own (`bloom-vid3os`, or `bloom vid3os [video]`). It only plays: no editing. [libmpv](https://mpv.io) decodes and draws the video, so it plays what mpv plays (MP4, MKV, WebM, AVI, MOV, subtitles, several audio tracks...); the controls are drawn by the shell in its own look and **go away by themselves while the video plays** (and the pointer with them): move the mouse, or pause, and they come back.
 
 ## Launching it
 
-- **Application menu / launcher:** look for **Vid3os**; `end4pC update` and the installer add its entry (it needs `libmpv`, which the `mpv` package brings). From a terminal or a key bind: `end4pC vid3os`, `end4pC vid3os ~/Videos/film.mkv`; in Tools > Keybinds it is a Shell action. It is offered in Settings > System > Default Apps as the **Video player**, and in Tools > Autostart.
+- **Application menu / launcher:** look for **Vid3os**; `bloom update` and the installer add its entry (it needs `libmpv`, which the `mpv` package brings). From a terminal or a key bind: `bloom vid3os`, `bloom vid3os ~/Videos/film.mkv`; in Tools > Keybinds it is a Shell action. It is offered in Settings > System > Default Apps as the **Video player**, and in Tools > Autostart.
 - It opens floating and centred (there is a Hyprland rule for it, like the one of mpv).
 - It plays files that are on disk (not web addresses), without mpv's scripts, config file or youtube-dl.
 

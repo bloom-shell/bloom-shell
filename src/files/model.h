@@ -707,7 +707,7 @@ void writeCachedThumb(GdkPixbuf* pb, const ThumbKey& key, time_t mtime, const st
     chmod(dir.c_str(), 0700);
     const std::string tmp = dir + "/." + key.name + "." + std::to_string(getpid()) + ".tmp", target = dir + "/" + key.name;
     const std::string mt = std::to_string(static_cast<long long>(mtime));
-    if (gdk_pixbuf_save(pb, tmp.c_str(), "png", nullptr, "tEXt::Thumb::URI", key.uri.c_str(), "tEXt::Thumb::MTime", mt.c_str(), "tEXt::Software", "end4pC Fil3s", nullptr)) {
+    if (gdk_pixbuf_save(pb, tmp.c_str(), "png", nullptr, "tEXt::Thumb::URI", key.uri.c_str(), "tEXt::Thumb::MTime", mt.c_str(), "tEXt::Software", "bloom Fil3s", nullptr)) {
         chmod(tmp.c_str(), 0600);
         if (rename(tmp.c_str(), target.c_str()) != 0) unlink(tmp.c_str());
     } else unlink(tmp.c_str());

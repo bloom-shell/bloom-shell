@@ -2,9 +2,9 @@
 // Fil3s: the file manager of the shell. A window of its own (a separate program, like Play3r) that is light on purpose: one process, folders read in
 // a thread, thumbnails decoded in workers, no toolkit. It looks like the rest of the shell and does the everyday things: browse, search, copy, move,
 // rename, trash, convert images / video / audio with one click, make and extract archives.
-//   end4pC-fil3s [folder]     without arguments it opens your home folder
-//   end4pC-fil3s --pick [--dir] [--save NAME] [--multiple] [--title T] [--filter "*.md;*.txt"] [folder]     the file chooser of other programs: writes the choice to stdout
-//   end4pC-fil3s --pick-markdown [folder]     the same, for Markdown files
+//   bloom-fil3s [folder]     without arguments it opens your home folder
+//   bloom-fil3s --pick [--dir] [--save NAME] [--multiple] [--title T] [--filter "*.md;*.txt"] [folder]     the file chooser of other programs: writes the choice to stdout
+//   bloom-fil3s --pick-markdown [folder]     the same, for Markdown files
 #include <cairo.h>
 #include <fcntl.h>
 #include <fnmatch.h>

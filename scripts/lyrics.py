@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Synced lyrics for end4pC's lyrics service. Sources: lrclib, BetterLyrics, NetEase and KuGou. "auto" tries them in
+# Synced lyrics for bloom-shell's lyrics service. Sources: lrclib, BetterLyrics, NetEase and KuGou. "auto" tries them in
 # that order and keeps the first that answers; a provider name asks only that one. Usage: lyrics.py TITLE ARTIST DURATION [PROVIDER]
 # Prints one line per lyric as "seconds<TAB>text", then a last line "#ok", "#not_found" or "#no_info".
 # With a fifth argument "words" the sources that know when each WORD is sung (BetterLyrics, NetEase) are tried first and a line that has them gets a third
