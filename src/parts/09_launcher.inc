@@ -835,7 +835,8 @@ void launcherActivate(App& app, int index) {
                     const std::string cmd = stripFieldCodes(e->exec);
                     runDetached({app.cfg.terminal.c_str(), "-e", "sh", "-c", cmd.c_str()});
                 } else {
-                    runDetached({"gtk-launch", e->id.c_str()});
+                    const std::string desktopFile = e->id + ".desktop";
+                    runDetached({"gtk-launch", desktopFile.c_str()});
                 }
             }
             break;
