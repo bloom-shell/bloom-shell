@@ -50,16 +50,16 @@ Actions fire on release, press feedback is immediate.
 
 `barStyle` `m3e` ("Expressive" in Settings), modelled on bloom-shell's QML bar:
 
-1. The bar: full width, 40 tall, on `surface` (the lowest tier, so everything on it reads).
-2. Pills: each widget in a pill of its own, 32 tall, full corners, 10 px apart. The pill's color says what the widget is:
-   `primary_container` by default, `secondary_container` for media and tray, `tertiary_container` for resources, and one bright
-   `primary` pill for the status icons (network, volume, bluetooth, notifications). Workspaces, avatar, launcher, tools and the active
-   window have none.
+1. Islands: one per zone, full pills on `surface`, 40 tall (the lowest tier, so everything on them reads).
+2. Pills: each widget in a pill of its own inside its island, 32 tall, full corners, 4 px from the island's edge and from each other.
+   The pill's color says what the widget is: `primary_container` by default, `secondary_container` for media and tray,
+   `tertiary_container` for resources, and one bright `primary` pill for the status icons (network, volume, bluetooth, notifications;
+   18 px icons, 12 px of air at its ends). Workspaces, avatar, launcher, tools and the active window have none.
 3. Accents inside a pill, 4 px in (24 tall, so their full corners are concentric with the pill's): the time in a `primary` pill, the
-   agents' usage ring.
+   agents' usage ring. Workspaces: 30 px cells, occupied runs in a `surface_container_highest` pill, the active one a `primary` circle.
 
-Text is 15 px, the shell's weight; numbers that change use tabular figures. The font is Google Sans Flex with Google Sans for the scripts
-Flex lacks (Cyrillic...).
+Text is 13.5 px (what the QML bar's 15 px Qt text measures here), the shell's weight; numbers that change use tabular figures. The font
+is Google Sans Flex with Google Sans for the scripts Flex lacks (Cyrillic...).
 
 Widgets made for it:
 
@@ -68,8 +68,8 @@ Widgets made for it:
 - when they open something, their pill turns `primary` until it closes;
 - keep color for meaning (a limit near its end turns tertiary, then error).
 
-Rebuilt so far: clock, power, the status icons, agent limits. The other upstream widgets keep their frameless look inside their pills
-until they are rebuilt.
+Rebuilt so far: workspaces, clock, power, the status icons, agent limits. The other upstream widgets keep their frameless look inside
+their pills until they are rebuilt.
 
 ## Building a widget
 

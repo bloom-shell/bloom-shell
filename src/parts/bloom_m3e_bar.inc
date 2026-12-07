@@ -1,24 +1,25 @@
-// The Material 3 Expressive bar (barStyle "m3e", docs/design.md), modelled on bloom-shell's QML bar. A full-width bar on `surface`; each
-// widget in a pill of its own (32 tall, full corners, 4 px from the bar's edges), colored by what it is: primary-container by default,
-// secondary-container for media and tray, tertiary-container for resources, and the status icons (network, volume, bluetooth,
-// notifications) together in one bright primary pill. Inside a pill the accents sit 4 px in (24 tall), so every corner is concentric.
-// Workspaces, avatar, launcher, tools and the active window have no pill. The widgets rebuilt for it (clock, power, status icons, agents)
-// are drawn here; the others keep upstream's frameless look inside their pills until they are rebuilt.
+// The Material 3 Expressive bar (barStyle "m3e", docs/design.md), modelled on bloom-shell's QML bar. Islands (one per zone) as full pills
+// on `surface`; each widget in a pill of its own inside them (32 tall, full corners, 4 px from the island's edge and from each other),
+// colored by what it is: primary-container by default, secondary-container for media and tray, tertiary-container for resources, and the
+// status icons (network, volume, bluetooth, notifications) together in one bright primary pill. Inside a pill the accents sit 4 px in
+// (24 tall), so every corner is concentric. Workspaces, avatar, launcher, tools and the active window have no pill. The widgets rebuilt
+// for it (workspaces, clock, power, status icons, agents) are drawn here; the others keep upstream's frameless look inside their pills.
 // Part of main.cpp: included at the end, inside its anonymous namespace.
 
-bool bloomM3eBar(const App& app) { return g_bloomM3eBar && app.cfg.barStyle == "panel" && !sideBar(app); }
+bool bloomM3eBar(const App& app) { return g_bloomM3eBar && app.cfg.barStyle == "island" && !sideBar(app); }
 
 constexpr double kM3ePillH = m3e::size::buttonXs;             // 32
 constexpr double kM3eAccentInset = m3e::space::x1;              // accents sit 4 px inside their pill
 constexpr double kM3eAccentH = kM3ePillH - 2 * kM3eAccentInset;  // 24
 constexpr double kM3ePillPad = kM3eAccentInset;                 // from a pill's side to its content
-constexpr double kM3ePillGap = 10;                              // between pills
-constexpr double kM3eInnerGap = 2;                              // between widgets sharing a pill
+constexpr double kM3ePillGap = 4;                               // between pills, and from the island's edge
+constexpr double kM3eInnerGap = 4;                              // between widgets sharing a pill
 constexpr double kM3eIcon = m3e::size::iconXs;                 // 20
+constexpr double kM3eStatusPad = 12, kM3eStatusIcon = 18;       // the status pill: more air at its ends, smaller icons
 constexpr double kM3eControl = m3e::size::buttonXs;            // controls of cards and popups
 
-double bloomIslandRadius(const App&, double, double fallback) { return fallback; }
-double bloomIslandPad(const App&, double fallback) { return fallback; }
+double bloomIslandRadius(const App& app, double height, double fallback) { return bloomM3eBar(app) ? m3e::corner::full(height) : fallback; }
+double bloomIslandPad(const App& app, double fallback) { return bloomM3eBar(app) ? kM3ePillGap + kM3ePillPad : fallback; }
 
 // The bar is the lowest tier in every style: its pills and controls sit on brighter ones.
 const char* bloomBarSurface(const App&) { return "surface"; }
@@ -55,6 +56,8 @@ const char* pillInk(const std::string& group) {
     return "on_primary_container";
 }
 
+double pillPad(const std::string& group) { return group == "status" ? kM3eStatusPad : kM3ePillPad; }
+
 struct Pill {
     m3e::Box box;
     std::string group;
@@ -64,7 +67,7 @@ double bloomModuleGap(const App& app, const std::string& a, const std::string& b
     if (!bloomM3eBar(app) || isDivider(a) || isDivider(b)) return -1;
     const std::string ga = pillGroup(a), gb = pillGroup(b);
     if (!ga.empty() && ga == gb) return kM3eInnerGap;
-    return kM3ePillGap + (ga.empty() ? 0 : kM3ePillPad) + (gb.empty() ? 0 : kM3ePillPad);
+    return kM3ePillGap + (ga.empty() ? kM3ePillPad : pillPad(ga)) + (gb.empty() ? kM3ePillPad : pillPad(gb));
 }
 
 // The pills of a bar, from its laid out modules: neighbours of one group share a pill.
@@ -80,13 +83,13 @@ std::vector<Pill> barPills(const Bar& bar) {
         const std::string group = pillGroup(key);
         if (w <= 0 || group.empty()) continue;
         const std::string m = baseModule(key);
-        mods.push_back({x - cellInsetL(app, m) - kM3ePillPad, x + w + cellInsetR(app, m) + kM3ePillPad, group});
+        mods.push_back({x - cellInsetL(app, m) - pillPad(group), x + w + cellInsetR(app, m) + pillPad(group), group});
     }
     std::sort(mods.begin(), mods.end(), [](const Mod& a, const Mod& b) { return a.x0 < b.x0; });
     std::vector<Pill> out;
     const double y = (bar.height - kM3ePillH) / 2.0;
     for (const Mod& m : mods) {
-        if (!out.empty() && out.back().group == m.group && m.x0 - (out.back().box.x + out.back().box.w) < kM3ePillGap)
+        if (!out.empty() && out.back().group == m.group && m.x0 < out.back().box.x + out.back().box.w)
             out.back().box.w = m.x1 - out.back().box.x;
         else
             out.push_back({{m.x0, y, m.x1 - m.x0, kM3ePillH}, m.group});
@@ -117,7 +120,7 @@ struct BarControl {
 void placeControl(BarControl& c, const Bar& bar, double slot, double width, const std::string& module) {
     c.bar = &bar;
     c.group = pillGroup(module);
-    if (c.group == "status") c.box = {slot, (bar.height - kM3eAccentH) / 2.0, width, kM3eAccentH};
+    if (c.group == "status") c.box = {slot - (kM3eAccentH - width) / 2, (bar.height - kM3eAccentH) / 2.0, kM3eAccentH, kM3eAccentH};
     else c.box = {slot - kM3ePillPad, (bar.height - kM3ePillH) / 2.0, width + 2 * kM3ePillPad, kM3ePillH};
 }
 
@@ -141,14 +144,15 @@ PangoLayout* measureLayout() {
     return layout;
 }
 
-// The bar's text: body text at 15 (the QML bar's size), its weight the shell's setting; the time a step heavier.
-const m3e::TextStyle kM3eBarText{{15, 20, 0, 400, 500}};
-const m3e::TextStyle kM3eBarStrong{{15, 20, 0, 500, 600}, false, true};
+// The bar's text, as big as the QML bar's (its 15 px Qt text measures like 13.5 px here); its weight the shell's setting, the time a step
+// heavier.
+const m3e::TextStyle kM3eBarText{{13.5, 18, 0, 400, 500}};
+const m3e::TextStyle kM3eBarStrong{{13.5, 18, 0, 500, 600}, false, true};
 
 // ---------------------------------------------------------------------------------------------------------------------------------------
 // Clock: the date as text, the time in a primary pill inside the clock's pill.
 
-constexpr double kM3eClockLead = 6, kM3eClockGap = 8, kM3eTimePad = 10;
+constexpr double kM3eClockLead = 7, kM3eClockGap = 8, kM3eTimePad = 9;
 BarControl g_clockBtn;
 
 std::string m3eTimeText(const App& app) {
@@ -205,7 +209,7 @@ void m3ePaintPower(cairo_t* cr, const App& app, Bar& bar) {
 // ---------------------------------------------------------------------------------------------------------------------------------------
 // The status icons: network, volume, bluetooth and notifications as icon buttons in one bright pill.
 
-constexpr double kM3eStatusW = kM3eAccentH;
+constexpr double kM3eStatusW = kM3eStatusIcon;
 std::map<std::string, BarControl> g_statusBtns;
 
 bool statusShown(const App& app, const std::string& m) { return m != "bluetooth" || app.btBar.bt != "absent"; }
@@ -222,25 +226,63 @@ void m3ePaintStatus(cairo_t* cr, const App& app, Bar& bar, const std::string& m)
     placeControl(c, bar, slotX(bar, m.c_str()), kM3eStatusW, m);
     const m3e::Rgb content = paintControl(cr, app, c);
     const bool dim = (m == "network" && app.netKind == "none") || (m == "volume" && app.muted) || (m == "bluetooth" && app.btBar.bt == "off");
-    const double ix = c.box.x + (c.box.w - kM3eIcon) / 2, iy = c.box.y + (c.box.h - kM3eIcon) / 2;
-    drawIcon(cr, statusIcon(app, m), ix, iy, static_cast<int>(kM3eIcon), toColor(dim ? m3e::mix(content, role(app, "primary"), 0.45) : content), false);
+    const double is = kM3eStatusIcon, ix = c.box.x + (c.box.w - is) / 2, iy = c.box.y + (c.box.h - is) / 2;
+    drawIcon(cr, statusIcon(app, m), ix, iy, static_cast<int>(is), toColor(dim ? m3e::mix(content, role(app, "primary"), 0.45) : content), false);
     if (m == "notifications" && app.notifCount > 0 && !app.cfg.doNotDisturb) {  // (the small badge, on the icon's top-trailing corner)
         cairo_new_sub_path(cr);
-        cairo_arc(cr, ix + kM3eIcon - 2, iy + 3, m3e::size::badgeDot / 2 + 1, 0, 2 * M_PI);
+        cairo_arc(cr, ix + is - 2, iy + 3, m3e::size::badgeDot / 2 + 1, 0, 2 * M_PI);
         m3e::source(cr, role(app, "primary"));
         cairo_fill(cr);
         cairo_new_sub_path(cr);
-        cairo_arc(cr, ix + kM3eIcon - 2, iy + 3, m3e::size::badgeDot / 2, 0, 2 * M_PI);
+        cairo_arc(cr, ix + is - 2, iy + 3, m3e::size::badgeDot / 2, 0, 2 * M_PI);
         m3e::source(cr, role(app, "error"));
         cairo_fill(cr);
     }
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------------------
+// Workspaces: 30 px cells; the occupied ones joined in a surface-container-highest pill, the active one a primary circle that glides to the
+// next (upstream's bar.wsPill), the app's icon in a cell when the workspace has one, else its number.
+
+constexpr double kM3eWsCell = 30, kM3eWsDot = 26;
+const m3e::TextStyle kM3eWsNumber{{13.5, 18, 0, 500, 600}};
+
+double m3eWsWidth(const App& app) { return wsShown(app) * kM3eWsCell; }
+
+void m3ePaintWorkspaces(cairo_t* cr, const App& app, Bar& bar) {
+    const int n = wsShown(app);
+    const double x0 = slotX(bar, "workspaces"), cy = bar.height / 2.0, W = kM3eWsCell;
+    auto cellX = [&](int slot) { return x0 + (slot - 1) * W; };
+    auto occupied = [&](int slot) { return slot >= 1 && slot <= n && app.occupied.count(wsIdOf(bar, slot)) > 0; };
+    for (int s = 1; s <= n; s++) {  // (a run of occupied workspaces is one pill)
+        if (!occupied(s) || occupied(s - 1)) continue;
+        int e = s;
+        while (occupied(e + 1)) e++;
+        m3e::fill(cr, {cellX(s), cy - W / 2, (e - s + 1) * W, W}, W / 2, role(app, "surface_container_highest"));
+    }
+    const Hit hot = app.hoverBar == &bar ? hitTest(bar, app.pointerX, app.pointerY) : HitNone;
+    if (hot > kHitWs && hot <= kHitWs + n) m3e::fill(cr, {cellX(hot - kHitWs) + (W - kM3eWsDot) / 2, cy - kM3eWsDot / 2, kM3eWsDot, kM3eWsDot}, kM3eWsDot / 2, role(app, "on_surface"), m3e::state::hover);
+    const int activeSlot = wsSlotOf(bar, wsActiveId(bar));
+    const m3e::Box dot{cellX(1) + (bar.wsPill - 1) * W + (W - kM3eWsDot) / 2, cy - kM3eWsDot / 2, kM3eWsDot, kM3eWsDot};
+    if (activeSlot >= 1 && activeSlot <= n) m3e::fill(cr, dot, kM3eWsDot / 2, role(app, "primary"));
+    PangoLayout* L = pango_cairo_create_layout(cr);
+    const m3e::Rgb onPrimary = role(app, "on_primary"), onHigh = role(app, "on_surface"), dim = m3e::mix(role(app, "on_surface_variant"), role(app, "surface"), 0.45);
+    for (int s = 1; s <= n; s++) {
+        const double cx = cellX(s) + W / 2;
+        const bool active = s == activeSlot;
+        if (cairo_surface_t* icon = wsAppIcon(app, wsIdOf(bar, s))) { drawWsAppIcon(cr, icon, cx, cy, 18); continue; }
+        const std::string num = wsNumberText(app, wsIdOf(bar, s));
+        const double tw = m3e::textWidth(L, num, kM3eWsNumber);
+        m3e::text(cr, L, num, kM3eWsNumber, cx - tw / 2, cy, active ? onPrimary : occupied(s) ? onHigh : dim);
+    }
+    g_object_unref(L);
+}
+
+// ---------------------------------------------------------------------------------------------------------------------------------------
 // The upstream modules our bar draws: which, their widths and hits, paint and animated states.
 
 const std::vector<std::string>& m3eOwnModules() {
-    static const std::vector<std::string> mods = {"clock", "power", "network", "volume", "bluetooth", "notifications"};
+    static const std::vector<std::string> mods = {"workspaces", "clock", "power", "network", "volume", "bluetooth", "notifications"};
     return mods;
 }
 
@@ -252,6 +294,7 @@ bool bloomPaints(const App& app, const char* module) {
 
 double m3eModuleWidth(const App& app, const std::string& m) {
     if (!bloomPaints(app, m.c_str())) return -1;
+    if (m == "workspaces") return m3eWsWidth(app);
     if (m == "clock") return m3eClockWidth(app);
     if (m == "power") return kM3ePowerW;
     return statusShown(app, m) ? kM3eStatusW : 0;
@@ -260,8 +303,12 @@ double m3eModuleWidth(const App& app, const std::string& m) {
 Hit m3eHitTest(const Bar& bar, double x) {
     const App& app = *bar.app;
     if (!bloomM3eBar(app)) return HitNone;
+    if (hasSlot(bar, "workspaces")) {
+        const double sx = slotX(bar, "workspaces");
+        if (x >= sx && x < sx + m3eWsWidth(app)) return kHitWs + 1 + static_cast<int>((x - sx) / kM3eWsCell);
+    }
     for (const std::string& m : m3eOwnModules()) {
-        if (!hasSlot(bar, m.c_str())) continue;
+        if (m == "workspaces" || !hasSlot(bar, m.c_str())) continue;
         const double sx = slotX(bar, m.c_str()), w = m3eModuleWidth(app, m), pad = m == "clock" || m == "power" ? kM3ePillPad : 0;
         if (w <= 0 || x < sx - pad || x >= sx + w + pad) continue;
         return m == "clock" ? HitClock : m == "power" ? HitPower : m == "network" ? HitNetwork : m == "volume" ? HitVolume : m == "bluetooth" ? HitBluetooth : HitNotif;
@@ -271,6 +318,7 @@ Hit m3eHitTest(const Bar& bar, double x) {
 
 void m3eBarPaint(cairo_t* cr, App& app, Bar& bar) {
     if (!bloomM3eBar(app)) return;
+    if (hasSlot(bar, "workspaces")) m3ePaintWorkspaces(cr, app, bar);
     if (hasSlot(bar, "clock")) m3ePaintClock(cr, app, bar);
     if (hasSlot(bar, "power")) m3ePaintPower(cr, app, bar);
     for (const char* m : {"network", "volume", "bluetooth", "notifications"})
