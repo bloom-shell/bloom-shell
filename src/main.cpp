@@ -189,6 +189,7 @@ namespace {
 #include "parts/bloom_config.inc"
 #include "parts/bloom_m3e_bar.inc"
 #include "parts/bloom_agents.inc"
+#include "parts/bloom_watchers.inc"
 }
 
 int runShellDetached() {
@@ -710,6 +711,7 @@ int main(int argc, char** argv) {
             if (moving) { timeoutMs = 16; drawAll(app); }
         }
         bloomTick(app, before, timeoutMs);
+        bloomAudioWatcher(audioFd, fds[6], before, timeoutMs);
         if (app.trayDirty) timeoutMs = timeoutMs < 0 ? 300 : std::min(timeoutMs, 300);
         if (app.cc.open()) {
             ControlCenter& C = app.cc;

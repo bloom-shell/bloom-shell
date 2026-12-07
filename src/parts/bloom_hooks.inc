@@ -32,3 +32,4 @@ bool bloomPointerMotion(App& app, double x, double y);
 bool bloomPointerButton(App& app, uint32_t button, bool pressed);
 bool bloomIpc(App& app, const std::string& cmd, std::string& reply);  // commands of our own parts (`bloom '<cmd>'`)
 void bloomTick(App& app, std::chrono::steady_clock::time_point now, int& timeoutMs);
+void bloomAudioWatcher(int& fd, pollfd& pfd, std::chrono::steady_clock::time_point now, int& timeoutMs);  // restarts `pactl subscribe` when it ends
