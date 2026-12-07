@@ -573,6 +573,7 @@ void amSetTab(App& app, int tab) {
 void closeAudioMenu(App& app) {
     AudioMenu& A = app.amenu;
     if (!A.open()) return;
+    inputSurfaceDestroyed(app, A.surface);
     if (A.layer) zwlr_layer_surface_v1_destroy(A.layer);
     releaseBlurSurface(A.blur);
     hidpi::detach(A.scale);

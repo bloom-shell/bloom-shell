@@ -48,6 +48,7 @@
 
 #include "displaymap.h"
 #include "cursor-shape-v1-client-protocol.h"
+#include "tablet_window.h"
 #include "xdg-shell-client-protocol.h"
 #include "hidpi.h"
 
@@ -757,6 +758,7 @@ struct App {
     wl_shm* shm = nullptr;
     wp_viewporter* viewporter = nullptr;
     wp_fractional_scale_manager_v1* fscaleMgr = nullptr;
+    TabletWindow tablet;
     wl_seat* seat = nullptr;
     wl_pointer* pointer = nullptr;
     wl_keyboard* keyboard = nullptr;
@@ -5256,7 +5258,7 @@ void render() {
 }
 
 void updateCursor() {
-    if (!g.cursorMgr || !g.pointer) return;
+    if (g.tablet.penOwnsCursor() || !g.cursorMgr || !g.pointer) return;
     if (!g.cursorDev) g.cursorDev = wp_cursor_shape_manager_v1_get_pointer(g.cursorMgr, g.pointer);
     int shape = WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_DEFAULT;
     if ((g.drag.on && g.drag.moved) || (g_mapDrag.on && g_mapDrag.moved)) shape = WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_GRABBING;
@@ -5933,25 +5935,20 @@ void onTopConfigure(void*, xdg_toplevel*, int32_t w, int32_t h, wl_array*) {
 void onTopClose(void*, xdg_toplevel*) { g.running = false; }
 const xdg_toplevel_listener kToplevelListener = {onTopConfigure, onTopClose, nullptr, nullptr};
 
-void onPEnter(void*, wl_pointer*, uint32_t serial, wl_surface*, wl_fixed_t x, wl_fixed_t y) {
+void onPEnter(void*, wl_pointer*, uint32_t serial, wl_surface* s, wl_fixed_t x, wl_fixed_t y) {
     g.enterSerial = serial;
     g.cursorShape = -1;
-    g.inside = true;
-    g.px = wl_fixed_to_double(x);
-    g.py = wl_fixed_to_double(y);
-    motion();
-    updateCursor();
+    g.tablet.mouseInside = s == g.surface;
+    g.tablet.mouseMove(wl_fixed_to_double(x), wl_fixed_to_double(y));
 }
 void onPLeave(void*, wl_pointer*, uint32_t, wl_surface*) {
-    g.inside = false;
-    if (g.dragHit < 0) { g.hoverSide = g.hoverHit = -1; g.dirty = true; }
+    g.tablet.mouseLeave();
 }
 void onPMotion(void*, wl_pointer*, uint32_t, wl_fixed_t x, wl_fixed_t y) {
-    g.px = wl_fixed_to_double(x);
-    g.py = wl_fixed_to_double(y);
-    motion();
+    g.tablet.mouseMove(wl_fixed_to_double(x), wl_fixed_to_double(y));
 }
-void onPButton(void*, wl_pointer*, uint32_t, uint32_t, uint32_t button, uint32_t state) {
+void inputButton(uint32_t button, bool pressed) {
+    const uint32_t state = pressed ? WL_POINTER_BUTTON_STATE_PRESSED : WL_POINTER_BUTTON_STATE_RELEASED;
     if (button == 0x111) {
         if (state == WL_POINTER_BUTTON_STATE_PRESSED && !g.drag.on) hideWidget();
         return;
@@ -5968,7 +5965,25 @@ void onPButton(void*, wl_pointer*, uint32_t, uint32_t, uint32_t button, uint32_t
         motion();
     }
 }
+void setupTablet() {
+    g.tablet.surface = [] { return g.surface; };
+    g.tablet.motion = [](double x, double y) {
+        g.inside = true; g.px = x; g.py = y; g.cursorShape = -1;
+        motion(); updateCursor();
+    };
+    g.tablet.button = inputButton;
+    g.tablet.cancel = [] {
+        g.drag = EdDrag{}; g_mapDrag = MapDrag{};
+        g.dragHit = -1; g.selDrag = false; g.inside = false;
+        g.hoverSide = g.hoverHit = -1; g.hoverClose = false; g.dirty = true;
+    };
+}
+void onPButton(void*, wl_pointer*, uint32_t, uint32_t, uint32_t button, uint32_t state) {
+    g.tablet.mouseButton(button, state == WL_POINTER_BUTTON_STATE_PRESSED);
+}
 void onPAxis(void*, wl_pointer*, uint32_t, uint32_t axis, wl_fixed_t value) {
+    if (value == 0) return;
+    if (!g.tablet.mouseMove(g.tablet.mouseX, g.tablet.mouseY)) return;
     if (axis != WL_POINTER_AXIS_VERTICAL_SCROLL || g.animT < 1) return;
     // Scroll by the amount the compositor sent, like the Tools pages do: a wheel notch is ~15, so about 45 px,
     // and a touchpad sends many small values, so it follows the fingers (and the touchpad scroll factor).
@@ -6037,6 +6052,12 @@ void onKRepeat(void*, wl_keyboard*, int32_t rate, int32_t delay) { g.kbRate = ra
 const wl_keyboard_listener kKeyboardListener = {onKKeymap, onKEnter, onKLeave, onKKey, onKMods, onKRepeat};
 
 void onSeatCaps(void*, wl_seat* seat, uint32_t caps) {
+    if (!(caps & WL_SEAT_CAPABILITY_POINTER) && g.pointer) {
+        g.tablet.mouseLost();
+        if (g.cursorDev) wp_cursor_shape_device_v1_destroy(g.cursorDev);
+        g.cursorDev = nullptr; g.cursorShape = -1;
+        wl_pointer_release(g.pointer); g.pointer = nullptr;
+    }
     if ((caps & WL_SEAT_CAPABILITY_POINTER) && !g.pointer) {
         g.pointer = wl_seat_get_pointer(seat);
         wl_pointer_add_listener(g.pointer, &kPointerListener, nullptr);
@@ -6050,6 +6071,7 @@ void onSeatName(void*, wl_seat*, const char*) {}
 const wl_seat_listener kSeatListener = {onSeatCaps, onSeatName};
 
 void onGlobal(void*, wl_registry* reg, uint32_t name, const char* iface, uint32_t version) {
+    if (g.tablet.global(reg, name, iface)) return;
     if (!std::strcmp(iface, wl_compositor_interface.name)) g.compositor = static_cast<wl_compositor*>(wl_registry_bind(reg, name, &wl_compositor_interface, std::min(version, 4u)));
     else if (!std::strcmp(iface, wl_shm_interface.name)) g.shm = static_cast<wl_shm*>(wl_registry_bind(reg, name, &wl_shm_interface, 1));
     else if (!std::strcmp(iface, wp_viewporter_interface.name) && !hidpi::disabled())  // (sharp drawing at fractional scales, hidpi.h)
@@ -6059,6 +6081,7 @@ void onGlobal(void*, wl_registry* reg, uint32_t name, const char* iface, uint32_
     else if (!std::strcmp(iface, wl_seat_interface.name)) {
         g.seat = static_cast<wl_seat*>(wl_registry_bind(reg, name, &wl_seat_interface, std::min(version, 5u)));
         wl_seat_add_listener(g.seat, &kSeatListener, nullptr);
+        g.tablet.seat = g.seat; g.tablet.seatName = name; g.tablet.init();
     } else if (!std::strcmp(iface, xdg_wm_base_interface.name)) {
         g.wm = static_cast<xdg_wm_base*>(wl_registry_bind(reg, name, &xdg_wm_base_interface, 1));
         xdg_wm_base_add_listener(g.wm, &kWmListener, nullptr);
@@ -6069,6 +6092,13 @@ void onGlobal(void*, wl_registry* reg, uint32_t name, const char* iface, uint32_
         g.cursorMgr = static_cast<wp_cursor_shape_manager_v1*>(wl_registry_bind(reg, name, &wp_cursor_shape_manager_v1_interface, 1));
 }
 void onGlobalRemove(void*, wl_registry*, uint32_t name) {
+    if (name == g.tablet.seatName) {
+        onSeatCaps(nullptr, g.seat, 0);
+        if (g.keyboard) { wl_keyboard_release(g.keyboard); g.keyboard = nullptr; }
+        if (g.seat) wl_seat_release(g.seat);
+        g.seat = nullptr;
+    }
+    g.tablet.removeGlobal(name);
     if (std::erase(g_screenGlobals, name)) g_screensChanged = true;
 }
 const wl_registry_listener kRegistryListener = {onGlobal, onGlobalRemove};
@@ -6097,6 +6127,7 @@ int main() {
     }
     matsym::assetsDir() = assetsDir();
     applyShellFont(fontFamilyFromConfig(configDir() + "/config.json"), fontWeightFromConfig(configDir() + "/config.json", "fontWeightText", 450), fontWeightFromConfig(configDir() + "/config.json", "fontWeightTitle", 550));
+    setupTablet();
     g.display = wl_display_connect(nullptr);
     if (!g.display) { std::fprintf(stderr, "bloom-settings: no Wayland display\n"); return 1; }
     g.registry = wl_display_get_registry(g.display);
@@ -6242,6 +6273,7 @@ int main() {
     }
 
     if (g.focusRow >= 0) commitText();
+    g.tablet.shutdown();
     wl_display_disconnect(g.display);
     return 0;
 }

@@ -1809,7 +1809,21 @@ struct DockState {
     bool open() const { return surface != nullptr; }
 };
 
+struct TabletTool;
 struct App {
+    zwp_tablet_manager_v2* tabletManager = nullptr;
+    uint32_t tabletManagerName = 0, tabletSeatName = 0;
+    zwp_tablet_seat_v2* tabletSeat = nullptr;
+    std::vector<zwp_tablet_v2*> tablets;
+    std::vector<std::unique_ptr<TabletTool>> tabletTools;
+    // nullptr is mouse ownership; otherwise the active tool. No copied UI state.
+    TabletTool* inputTool = nullptr;
+    wl_surface* inputSurface = nullptr;
+    uint64_t inputGeneration = 0;
+    wl_surface* mouseSurface = nullptr;
+    wl_fixed_t mouseX = 0, mouseY = 0;
+    uint32_t mouseSerial = 0;
+    std::set<uint32_t> inputButtons;
     wl_display* display = nullptr;
     wl_registry* registry = nullptr;
     wl_compositor* compositor = nullptr;
@@ -2116,6 +2130,7 @@ constexpr int kNotifCountW = 20;
 
 void focusWorkspace(int id);
 void updateCursor(App& app);
+void inputSurfaceDestroyed(App& app, wl_surface* surface);
 void toggleSelector(App& app, const std::string& connector = {});
 void openCapture(App& app, bool record = false, int autoAct = 0);
 void closeAllPopups(App& app);

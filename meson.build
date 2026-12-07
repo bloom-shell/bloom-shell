@@ -81,6 +81,15 @@ executable('bloom-tools', 'src/tools.cpp', generated, text_input,
   dependencies: [wayland_client, pangocairo, pangoft2, fontconfig, gdkpixbuf, rsvg, xkb, threads, gio],
   install: false)
 
+test('tablet-settings', executable('tablet-settings-test', 'tests/tablet/test_window.cpp', generated,
+  cpp_args: ['-O0', '-g0', '-DTABLET_TEST_SETTINGS'],
+  dependencies: [wayland_client, pangocairo, pangoft2, fontconfig, gdkpixbuf, rsvg, xkb],
+  install: false))
+test('tablet-tools', executable('tablet-tools-test', 'tests/tablet/test_window.cpp', generated, text_input,
+  cpp_args: ['-O0', '-g0'],
+  dependencies: [wayland_client, pangocairo, pangoft2, fontconfig, gdkpixbuf, rsvg, xkb, threads, gio],
+  install: false))
+
 executable('bloom-lock', 'src/lock.cpp', generated,
   dependencies: [wayland_client, pangocairo, pangoft2, fontconfig, gdkpixbuf, rsvg, xkb, pam, threads],
   install: false)
@@ -123,6 +132,13 @@ test('identity', executable('identity-test', 'tests/identity/test_identity.cpp',
 
 # Headless media integration: real shell code with a temporary fake playerctl.
 test('media', executable('media-test', 'tests/media/test_media.cpp',
+  'src/notify_dbus.c', 'src/tray_dbus.c', 'src/polkit_dbus.c', generated,
+  cpp_args: ['-O0', '-g0'],
+  dependencies: [wayland_client, pangocairo, pangoft2, fontconfig, gdkpixbuf, rsvg, xkb, sdbus, threads],
+  install: false))
+
+# Real shell input callbacks without a compositor or input devices.
+test('tablet', executable('tablet-test', 'tests/tablet/test_tablet.cpp',
   'src/notify_dbus.c', 'src/tray_dbus.c', 'src/polkit_dbus.c', generated,
   cpp_args: ['-O0', '-g0'],
   dependencies: [wayland_client, pangocairo, pangoft2, fontconfig, gdkpixbuf, rsvg, xkb, sdbus, threads],

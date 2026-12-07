@@ -98,8 +98,14 @@ void onGlobal(void* d, wl_registry* registry, uint32_t name, const char* interfa
     } else if (std::strcmp(interface, wp_fractional_scale_manager_v1_interface.name) == 0 && !hidpi::disabled()) {
         app->fscaleMgr = static_cast<wp_fractional_scale_manager_v1*>(wl_registry_bind(registry, name, &wp_fractional_scale_manager_v1_interface, 1));
     } else if (std::strcmp(interface, wl_seat_interface.name) == 0) {
+        app->tabletSeatName = name;
         app->seat = static_cast<wl_seat*>(wl_registry_bind(registry, name, &wl_seat_interface, std::min(version, 5u)));
         wl_seat_add_listener(app->seat, &kSeatListener, app);
+        tabletInit(*app);
+    } else if (std::strcmp(interface, zwp_tablet_manager_v2_interface.name) == 0) {
+        app->tabletManagerName = name;
+        app->tabletManager = static_cast<zwp_tablet_manager_v2*>(wl_registry_bind(registry, name, &zwp_tablet_manager_v2_interface, 1));
+        tabletInit(*app);
     } else if (std::strcmp(interface, wp_cursor_shape_manager_v1_interface.name) == 0) {
         app->cursorMgr = static_cast<wp_cursor_shape_manager_v1*>(
             wl_registry_bind(registry, name, &wp_cursor_shape_manager_v1_interface, 1));
@@ -137,6 +143,20 @@ void onGlobal(void* d, wl_registry* registry, uint32_t name, const char* interfa
 
 void onGlobalRemove(void* d, wl_registry*, uint32_t name) {
     auto* app = static_cast<App*>(d);
+    if (name == app->tabletManagerName || name == app->tabletSeatName) {
+        const bool seatRemoved = name == app->tabletSeatName;
+        // A seat may reappear without the optional manager being reannounced.
+        auto* manager = app->tabletManager;
+        if (seatRemoved) app->tabletManager = nullptr;
+        tabletShutdown(*app);
+        if (seatRemoved) {
+            app->tabletManager = manager;
+            onSeatCapabilities(app, app->seat, 0);
+            if (app->seat) wl_seat_release(app->seat);
+            app->seat = nullptr;
+            app->tabletSeatName = 0;
+        } else app->tabletManagerName = 0;
+    }
     for (auto& b : app->bars) {
         if (b->outputName == name) {
             Bar* bar = b.get();

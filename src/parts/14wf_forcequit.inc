@@ -114,6 +114,7 @@ void drawForceQuit(App& app) {
 void closeForceQuit(App& app) {
     FqState& S = app.fq;
     if (!S.surface) return;
+    inputSurfaceDestroyed(app, S.surface);
     if (S.layer) zwlr_layer_surface_v1_destroy(S.layer);
     hidpi::detach(S.scale);
     wl_surface_destroy(S.surface);

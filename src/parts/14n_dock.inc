@@ -142,6 +142,7 @@ Bar* dockScreenBar(App& app) {
 void closeDock(App& app) {
     DockState& D = app.dock;
     if (!D.open()) return;
+    inputSurfaceDestroyed(app, D.surface);
     if (D.layer) zwlr_layer_surface_v1_destroy(D.layer);
     releaseBlurSurface(D.blur);
     hidpi::detach(D.scale);

@@ -302,6 +302,9 @@ void attachBarScale(App& app, hidpi::SurfaceScale& s, wl_surface* surface) {
 }
 
 void destroyBar(Bar& bar) {
+    inputSurfaceDestroyed(*bar.app, bar.surface);
+    inputSurfaceDestroyed(*bar.app, bar.wpSurface);
+    inputSurfaceDestroyed(*bar.app, bar.bdSurface);
     if (bar.app->dmenu.open() && bar.app->dmenu.connector == bar.connector) closeDesktopMenu(*bar.app);
     for (auto& st : bar.strips) destroyStrip(st);
     for (auto& st : bar.rounds) destroyStrip(st);
@@ -529,6 +532,7 @@ void onStripClosed(void*, zwlr_layer_surface_v1*) {}
 const zwlr_layer_surface_v1_listener kStripListener = {onStripConfigure, onStripClosed};
 
 void destroyStrip(Strip& st) {
+    if (st.bar && st.bar->app) inputSurfaceDestroyed(*st.bar->app, st.surface);
     if (st.layer) zwlr_layer_surface_v1_destroy(st.layer);
     hidpi::detach(st.scale);
     if (st.surface) wl_surface_destroy(st.surface);
@@ -662,6 +666,7 @@ void applyFrame(Bar& bar) {
     struct Edge { uint32_t anchor; bool horizontal; };
     const Edge edges[4] = {{T | L | R, true}, {B | L | R, true}, {L | T | B, false}, {R | T | B, false}};
 
+    inputSurfaceDestroyed(app, bar.surface);
     if (bar.layerSurface) { zwlr_layer_surface_v1_destroy(bar.layerSurface); bar.layerSurface = nullptr; }
     releaseBlurSurface(bar.blur);
     hidpi::detach(bar.scale);
