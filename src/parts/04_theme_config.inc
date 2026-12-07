@@ -566,6 +566,7 @@ bool loadConfig(App& app) {
         readStringKey(t, "barScreens", next.barScreens);
         readStringKey(t, "widgetScreen", next.widgetScreen);
         readStringKey(t, "barStyle", next.barStyle);
+        bloomConfigRead(t, next);
         readStringKey(t, "workspaceStyle", next.workspaceStyle);
         readStringKey(t, "specialWorkspaceIndicator", next.specialWorkspaceIndicator);
         readStringKey(t, "specialWorkspacePlacement", next.specialWorkspacePlacement);
@@ -791,7 +792,7 @@ void saveConfig(const App& app) {
     const std::string tmp = configPath() + ".tmp";
     {
         std::ofstream f(tmp);
-        f << "{\n"
+        f << "{\n" << bloomConfigJson(app)
           << "  \"workspaces\": " << app.cfg.workspaces << ",\n"
           << "  \"frame\": " << app.cfg.frame << ",\n"
           << "  \"barOpacity\": " << app.cfg.barOpacity << ",\n"
@@ -868,7 +869,7 @@ void saveConfig(const App& app) {
           << "  \"barPosition\": \"" << app.cfg.barPosition << "\",\n"
           << "  \"barScreens\": \"" << app.cfg.barScreens << "\",\n"
           << "  \"widgetScreen\": \"" << app.cfg.widgetScreen << "\",\n"
-          << "  \"barStyle\": \"" << app.cfg.barStyle << "\",\n"
+          << "  \"barStyle\": \"" << bloomBarStyleName(app.cfg) << "\",\n"
           << "  \"workspaceNumbers\": \"" << app.cfg.workspaceNumbers << "\",\n"
           << "  \"dynamicIsland\": " << app.cfg.dynamicIsland << ",\n"
           << "  \"islandClick\": " << app.cfg.islandClick << ",\n"
@@ -1096,6 +1097,7 @@ std::string setDockKey(Config& next, const std::string& key, const std::string& 
 std::string setConfig(App& app, const std::string& key, const std::string& value);
 std::string setConfig(App& app, const std::string& key, const std::string& value) {
     if (isManagedKey(key)) return key + " is set in your Nix config (" + managedPath() + ")";
+    if (std::string own; bloomConfigSet(app, key, value, own)) return own;
     const bool sideNow = app.cfg.barPosition == "left" || app.cfg.barPosition == "right";
     if (sideNow && (key == "barClock" || key == "workspaceStyle" || key == "resStyle"))
         return setConfig(app, "widgetStyle", std::string(key == "barClock" ? "clock" : key == "workspaceStyle" ? "workspaces" : "resources") + "=" + value);

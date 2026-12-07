@@ -83,6 +83,7 @@ void hotCornerAct(App& app, int corner, const std::string& output) {
 
 void dispatchEnter(void* d, wl_pointer*, uint32_t serial, wl_surface* surface, wl_fixed_t x, wl_fixed_t y) {
     auto* app = static_cast<App*>(d);
+    bloomPointerEnter(*app, surface);
     app->enterSerial = serial;
     app->cursorShape = -1;
     if (app->osk.dragging) {  // the drag goes on over whatever surface of the shell is under the pointer now: it follows by relative moves
@@ -165,8 +166,9 @@ void dispatchEnter(void* d, wl_pointer*, uint32_t serial, wl_surface* surface, w
     updateCursor(*app);
 }
 
-void dispatchLeave(void* d, wl_pointer*, uint32_t, wl_surface*) {
+void dispatchLeave(void* d, wl_pointer*, uint32_t, wl_surface* surface) {
     auto* app = static_cast<App*>(d);
+    bloomPointerLeave(*app, surface);
     if (app->osk.dragging) return;  // (the drag goes on with whatever surface comes next: see onPointerEnter)
     Bar* bar = app->hoverBar;
     app->hoverBar = nullptr;
@@ -262,6 +264,7 @@ void dispatchLeave(void* d, wl_pointer*, uint32_t, wl_surface*) {
 
 void dispatchMotion(void* d, wl_pointer*, uint32_t, wl_fixed_t x, wl_fixed_t y) {
     auto* app = static_cast<App*>(d);
+    if (bloomPointerMotion(*app, wl_fixed_to_double(x), wl_fixed_to_double(y))) return;
     if (app->osk.dragging && app->osk.onOther) { oskDragOther(*app, wl_fixed_to_double(x), wl_fixed_to_double(y)); return; }
     if (app->onCap) {
         app->pointerX = wl_fixed_to_double(x);
@@ -471,6 +474,7 @@ const char* hitModule(Hit h) {
 void dispatchButton(void* d, wl_pointer*, uint32_t, uint32_t, uint32_t button, uint32_t state) {
     auto* app = static_cast<App*>(d);
     constexpr uint32_t kBtnLeft = 0x110, kBtnRight = 0x111;
+    if (bloomPointerButton(*app, button, state == WL_POINTER_BUTTON_STATE_PRESSED)) return;
     if (app->osk.dragging && button == kBtnLeft && state == WL_POINTER_BUTTON_STATE_RELEASED) { oskButton(*app, button, false); return; }  // (wherever the pointer is now)
     if (app->onPk) { polkitButton(*app, button, state == WL_POINTER_BUTTON_STATE_PRESSED); return; }
     if (app->onSw) { switcherButton(*app, button, state == WL_POINTER_BUTTON_STATE_PRESSED); return; }
