@@ -262,7 +262,6 @@ struct App {
 
     std::map<std::string, Color> colors;
     time_t colorsStamp = 0;
-    std::string iconStyle = "broken";
     std::string hiddenToolsTabs;
     tools_tabs::Order toolsTabOrder = tools_tabs::parseOrder("");
     std::vector<std::unique_ptr<ToolPage>> ownedPages;
@@ -349,11 +348,8 @@ void loadConfig() {
     std::string order;
     jsonValue(t, "toolsTabOrder", order);
     g.toolsTabOrder = tools_tabs::parseOrder(order);
-    std::string style, lang;
-    g.iconStyle = jsonValue(t, "iconStyle", style) && !style.empty() ? style : "broken";
-    std::string mat;
+    std::string lang;
     matsym::assetsDir() = assetsDir();
-    matsym::enabled() = jsonValue(t, "materialIcons", mat) && mat == "1";
     jsonValue(t, "language", lang);
     i18n::load(lang, assetsDir(), configDir() + "/i18n");
     loadColors();
@@ -417,23 +413,9 @@ double text(cairo_t* cr, const std::string& s, double x, double y, double px, bo
 
 cairo_surface_t* iconMask(const std::string& name, int size, bool bold) {
     static std::map<std::string, cairo_surface_t*> cache;
-    const std::string key = (bold ? "bold!" : g.iconStyle) + "/" + name + "/" + std::to_string(size) + (matsym::enabled() ? "|m" : "");
+    const std::string key = (bold ? "f/" : "") + name + "/" + std::to_string(size);
     if (auto it = cache.find(key); it != cache.end()) return it->second;
     cairo_surface_t* mask = matsym::makeMask(name, bold, size);
-    for (const std::string& style : {bold ? std::string("bold") : g.iconStyle, std::string("outline"), std::string("bold")}) {
-        if (mask) break;
-        const std::string path = assetsDir() + "/icons/" + style + "/" + matsym::baseName(name) + ".svg";
-        if (access(path.c_str(), R_OK) != 0) continue;
-        RsvgHandle* h = rsvg_handle_new_from_file(path.c_str(), nullptr);
-        if (!h) continue;
-        mask = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, size, size);
-        cairo_t* cr = mkcr(mask);
-        RsvgRectangle vp = {0, 0, double(size), double(size)};
-        rsvg_handle_render_document(h, cr, &vp, nullptr);
-        cairo_destroy(cr);
-        g_object_unref(h);
-        break;
-    }
     cache[key] = mask;
     return mask;
 }

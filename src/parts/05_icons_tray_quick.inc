@@ -1,4 +1,4 @@
-// Icons (Solar SVG), the system tray (StatusNotifierItem) and the quick actions.
+// Icons (Material Symbols), the system tray (StatusNotifierItem) and the quick actions.
 // Part of main.cpp: included there, in order, inside its anonymous namespace (what comes first is used below).
 
 std::string assetsDir() {
@@ -32,18 +32,14 @@ const std::map<std::string, std::string>& iconMap() {
     return m;
 }
 
-std::vector<std::string> iconCandidates(const std::string& name, bool filled) {
+// The name icon-map.txt gives a Material Symbols name (a notification or a tray item can ask for one), for the lookup in
+// material-map.tsv, whose keys are the names the code uses.
+std::string iconAlias(const std::string& name) {
     auto it = iconMap().find(name);
     std::string entry = it != iconMap().end() ? it->second : name;
     if (it == iconMap().end()) std::replace(entry.begin(), entry.end(), '_', '-');
-    std::string first = filled ? "bold" : g_iconStyle;
     if (size_t bar = entry.find('|'); bar != std::string::npos) entry.resize(bar);
-    std::vector<std::string> out;
-    for (const char* style : {first.c_str(), "outline", "bold"}) {
-        std::string p = assetsDir() + "/icons/" + style + "/" + entry + ".svg";
-        if (std::find(out.begin(), out.end(), p) == out.end()) out.push_back(p);
-    }
-    return out;
+    return entry;
 }
 
 // An icon of `size` logical px rendered with `px` real pixels (px > size on a fractionally scaled surface, src/hidpi.h). The mask
@@ -51,7 +47,7 @@ std::vector<std::string> iconCandidates(const std::string& name, bool filled) {
 static cairo_user_data_key_t kPanelIcons;
 cairo_surface_t* iconMaskPx(const std::string& name, bool filled, int size, int px, IconMaskCache* panel = nullptr) {
     static IconMaskCache cache;
-    const std::string key = name + (filled ? "|f|" : "|" + g_iconStyle + "|") + std::to_string(size) + (px != size ? "@" + std::to_string(px) : "") + (matsym::enabled() ? "|m" : "");
+    const std::string key = name + (filled ? "|f|" : "|") + std::to_string(size) + (px != size ? "@" + std::to_string(px) : "");
     if (auto it = cache.find(key); it != cache.end()) return it->second;
 
     if (panel) {
@@ -59,18 +55,9 @@ cairo_surface_t* iconMaskPx(const std::string& name, bool filled, int size, int 
     }
 
     cairo_surface_t* mask = matsym::makeMask(name, filled, px);
-    for (const auto& path : iconCandidates(matsym::baseName(name), filled)) {
-        if (mask) break;
-        if (access(path.c_str(), R_OK) != 0) continue;
-        RsvgHandle* h = rsvg_handle_new_from_file(path.c_str(), nullptr);
-        if (!h) continue;
-        mask = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, px, px);
-        cairo_t* cr = mkcr(mask);
-        RsvgRectangle vp = {0, 0, double(px), double(px)};
-        rsvg_handle_render_document(h, cr, &vp, nullptr);
-        cairo_destroy(cr);
-        g_object_unref(h);
-        break;
+    if (!mask) {
+        const std::string alias = iconAlias(matsym::baseName(name));
+        if (alias != matsym::baseName(name)) mask = matsym::makeMask(alias, filled, px);
     }
     if (!mask) std::fprintf(stderr, "icon not found: %s\n", name.c_str());
     else if (px != size) cairo_surface_set_device_scale(mask, double(px) / size, double(px) / size);

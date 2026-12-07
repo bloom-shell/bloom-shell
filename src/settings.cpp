@@ -185,7 +185,7 @@ std::string jsonString(const std::string& text, const std::string& key, const st
 }
 constexpr const char* kCollageDefaultTree = R"({"t":"leaf","id":1,"img":""})";
 
-enum Kind { Toggle, Choice, Slider, Text, Info, Action, Webapp, Chip, Widgets, Gallery, Accent, Swatch, Split, Scheme, WCards, ThemeCards, CollageLayout, IconStyle, PresetCards, DisplayMap, StyleCards, Rule };
+enum Kind { Toggle, Choice, Slider, Text, Info, Action, Webapp, Chip, Widgets, Gallery, Accent, Swatch, Split, Scheme, WCards, ThemeCards, CollageLayout, PresetCards, DisplayMap, StyleCards, Rule };
 std::vector<std::pair<std::string, std::string>> cwpShapeOpts();
 using Opts = std::vector<std::pair<std::string, std::string>>;
 
@@ -385,9 +385,7 @@ std::vector<Page> makePages() {
         {Slider, "fontWeightText", "Text weight", "How heavy the normal text is, with a variable font like Google Sans Flex. 450 is the default.", {}, 300, 700, 10, ""},
         {Slider, "fontWeightTitle", "Title weight", "How heavy bold text and titles are. 550 is the default.", {}, 400, 900, 10, ""},
         {Action, "fontWeightReset", "Default weights", "Back to 450 for the text and 550 for the titles.", {}, 0, 100, 1, "Reset"},
-        {Toggle, "materialIcons", "Material Symbols", "Use Google's Material Symbols for every icon instead of the built-in set.", {}},
-        {Slider, "iconScale", "Icon size", "How big the icons of the shell are, in either icon set. 100% is the original size.", {}, 60, 150, 10, "%"},
-        {IconStyle, "iconStyle", "Icon style", "The look of the Solar icons.", {{"broken", "Broken"}, {"outline", "Outline"}, {"line-duotone", "Line duotone"}, {"bold-duotone", "Bold duotone"}}},
+        {Slider, "iconScale", "Icon size", "How big the icons of the shell are. 100% is the original size.", {}, 60, 150, 10, "%"},
         {ThemeCards, "theme", "Themes", "Ready-made palettes instead of colors taken from the wallpaper. Add your own with the last card, or drop a .json in ~/.config/bloom-shell/themes (see schemes/README.md)."},
         {Swatch, "themePrimary", "Primary color", "The main accent of the theme: buttons, highlights, the focus. Pick another of its colors.", {}},
         {Swatch, "themeSecondary", "Secondary color", "The second accent: tonal buttons and chips.", {}},
@@ -784,7 +782,6 @@ struct App {
     Clock::time_point animStart;
     double scroll = 0;
     time_t colorsStamp = 0, configStamp = 0;
-    std::string iconStyle = "broken";
 
     double px = 0, py = 0;
     bool inside = false;
@@ -1032,7 +1029,7 @@ void loadConfig() {
     const std::string t = readFile(configPath());
     g.val["hotCornerActions"].clear();
     jsonValue(t, "hotCornerActions", g.val["hotCornerActions"]);
-    for (const auto& d : std::vector<std::pair<const char*, const char*>>{{"dividerStyle", "line"}, {"overviewLive", "1"}, {"overviewBackground", "1"}, {"switcherStyle", "grid"}, {"overviewLauncher", "0"}, {"overviewIcon", "right"}, {"overviewPosition", "top"}, {"overviewPlacement", "retile"}, {"privacyMic", "1"}, {"privacyCam", "1"}, {"privacyScreen", "1"}, {"weatherTheme", "0"}, {"materialIcons", "0"}, {"iconScale", "100"}, {"fontWeightText", "450"}, {"fontWeightTitle", "550"}, {"launcherFiles", "0"}, {"batteryPercent", "1"}, {"templateKitty", "0"}, {"templateGhostty", "0"}, {"templateGtk", "0"}, {"templateKde", "0"}, {"aiClaude", "1"}, {"aiCodex", "1"}, {"aiTokenLimit", "1000"}, {"weatherInterval", "10"}, {"resCpu", "1"}, {"resRam", "1"}, {"resTemp", "0"}, {"resDisk", "0"}, {"resSwap", "0"}, {"resValue", "0"}, {"resInterval", "3000"}, {"resWarnCpu", "90"}, {"resWarnMem", "95"}, {"resWarnSwap", "85"}, {"resStyle", "filled"}, {"trayPinDefault", "0"}, {"trayTint", "0"}, {"notificationPosition", "top_right"}, {"notificationAppIcons", "0"}, {"conflictCheck", "1"}, {"clock24", "1"}, {"clockDate", "1"}, {"workspaceApps", "0"}, {"volumeMax", "100"}, {"volumeStep", "2"}, {"batteryLow", "20"}, {"batteryCritical", "5"}, {"batteryNotify", "1"}, {"widgetsLocked", "0"}, {"widgetShadow", "1"}, {"widgetGap", "12"}, {"widgetGrid", "0"}, {"calendarMonday", "1"}})
+    for (const auto& d : std::vector<std::pair<const char*, const char*>>{{"dividerStyle", "line"}, {"overviewLive", "1"}, {"overviewBackground", "1"}, {"switcherStyle", "grid"}, {"overviewLauncher", "0"}, {"overviewIcon", "right"}, {"overviewPosition", "top"}, {"overviewPlacement", "retile"}, {"privacyMic", "1"}, {"privacyCam", "1"}, {"privacyScreen", "1"}, {"weatherTheme", "0"}, {"iconScale", "100"}, {"fontWeightText", "450"}, {"fontWeightTitle", "550"}, {"launcherFiles", "0"}, {"batteryPercent", "1"}, {"templateKitty", "0"}, {"templateGhostty", "0"}, {"templateGtk", "0"}, {"templateKde", "0"}, {"aiClaude", "1"}, {"aiCodex", "1"}, {"aiTokenLimit", "1000"}, {"weatherInterval", "10"}, {"resCpu", "1"}, {"resRam", "1"}, {"resTemp", "0"}, {"resDisk", "0"}, {"resSwap", "0"}, {"resValue", "0"}, {"resInterval", "3000"}, {"resWarnCpu", "90"}, {"resWarnMem", "95"}, {"resWarnSwap", "85"}, {"resStyle", "filled"}, {"trayPinDefault", "0"}, {"trayTint", "0"}, {"notificationPosition", "top_right"}, {"notificationAppIcons", "0"}, {"conflictCheck", "1"}, {"clock24", "1"}, {"clockDate", "1"}, {"workspaceApps", "0"}, {"volumeMax", "100"}, {"volumeStep", "2"}, {"batteryLow", "20"}, {"batteryCritical", "5"}, {"batteryNotify", "1"}, {"widgetsLocked", "0"}, {"widgetShadow", "1"}, {"widgetGap", "12"}, {"widgetGrid", "0"}, {"calendarMonday", "1"}})
         g.val.insert(d);
     if (const std::string zoom = ipc("magnifier get"); !zoom.empty() && std::isdigit(static_cast<unsigned char>(zoom[0]))) g.val["magnifier"] = zoom.substr(0, 3);
     g.val.insert({"mediaAlways", "0"});
@@ -1235,9 +1232,6 @@ void loadConfig() {
     }
     loadWidgetStates();
     if (g.focusRow < 0) g.configStamp = mtimeOf(configPath());
-    const std::string st = g.val.count("iconStyle") ? g.val["iconStyle"] : "broken";
-    g.iconStyle = st;
-    matsym::enabled() = g.val.count("materialIcons") && g.val["materialIcons"] == "1";
     loadColors();
     if (g_profPic != (g.val.count("avatarPicture") ? g.val["avatarPicture"] : "") || g_profName != (g.val.count("displayName") ? g.val["displayName"] : "")) loadProfile();
 }
@@ -1899,7 +1893,6 @@ void sendSet(const std::string& key, const std::string& value) {
         const std::string fam = key == "fontFamily" ? (value == "-" ? "" : value) : (g.val["fontFamily"] == "-" ? "" : g.val["fontFamily"]);
         applyShellFont(fam, std::atoi(g.val["fontWeightText"].c_str()), std::atoi(g.val["fontWeightTitle"].c_str()));
     }
-    if (key == "materialIcons") matsym::enabled() = value == "1";
     g.configStamp = 0;
 }
 
@@ -1984,45 +1977,11 @@ size_t fieldIndexAt(const std::string& s, double x) {
     return textsel::indexAtX(g_measure, s, x);
 }
 
-cairo_surface_t* iconMaskIn(const std::string& style, const std::string& name, int size) {
-    static std::map<std::string, cairo_surface_t*> cache;
-    const std::string key = style + "/" + name + "/" + std::to_string(size);
-    if (auto it = cache.find(key); it != cache.end()) return it->second;
-    cairo_surface_t* mask = nullptr;
-    const std::string path = assetsDir() + "/icons/" + style + "/" + name + ".svg";
-    if (access(path.c_str(), R_OK) == 0) {
-        if (RsvgHandle* h = rsvg_handle_new_from_file(path.c_str(), nullptr)) {
-            mask = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, size, size);
-            cairo_t* cr = mkcr(mask);
-            RsvgRectangle vp = {0, 0, double(size), double(size)};
-            rsvg_handle_render_document(h, cr, &vp, nullptr);
-            cairo_destroy(cr);
-            g_object_unref(h);
-        }
-    }
-    cache[key] = mask;
-    return mask;
-}
-
 cairo_surface_t* iconMask(const std::string& name, int size, bool bold = false) {
     static std::map<std::string, cairo_surface_t*> cache;
-    const std::string key = (bold ? "bold!" : g.iconStyle) + "/" + name + "/" + std::to_string(size) + (matsym::enabled() ? "|m" : "");
+    const std::string key = (bold ? "f/" : "") + name + "/" + std::to_string(size);
     if (auto it = cache.find(key); it != cache.end()) return it->second;
     cairo_surface_t* mask = matsym::makeMask(name, bold, size);
-    for (const std::string& style : {bold ? std::string("bold") : g.iconStyle, std::string("outline"), std::string("bold")}) {
-        if (mask) break;
-        const std::string path = assetsDir() + "/icons/" + style + "/" + (name == "widget" ? "widget" : matsym::baseName(name)) + ".svg";
-        if (access(path.c_str(), R_OK) != 0) continue;
-        RsvgHandle* h = rsvg_handle_new_from_file(path.c_str(), nullptr);
-        if (!h) continue;
-        mask = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, size, size);
-        cairo_t* cr = mkcr(mask);
-        RsvgRectangle vp = {0, 0, double(size), double(size)};
-        rsvg_handle_render_document(h, cr, &vp, nullptr);
-        cairo_destroy(cr);
-        g_object_unref(h);
-        break;
-    }
     cache[key] = mask;
     return mask;
 }
@@ -3138,7 +3097,6 @@ bool rowAvailable(const Row& r) {
     if (r.key == "islandClick") return g.val["dynamicIsland"] == "1" && (g.val["barStyle"] == "island" || g.val["barStyle"] == "split");
     if (r.key == "dynamicIsland") return g.val["barStyle"] == "island" || g.val["barStyle"] == "split";
     if (r.key == "islandRounding") return g.val["barStyle"] == "island";
-    if (r.key == "iconStyle") return g.val["materialIcons"] != "1";
     if (r.key == "workspaces") return moduleUsed("workspaces") && compositorName() != "Niri";  // niri's workspaces are dynamic: the bar shows the ones that exist
     if (r.key == "workspaceStyle") {  // the full list, or Dots / M3 only in the group styles
         const bool grp = (g.val["barPosition"] == "top" || g.val["barPosition"] == "bottom") && g.val["groupStyle"] != "free";
@@ -3685,10 +3643,6 @@ Layout layoutPage(int pi) {
             const double cwid = std::min(190.0, (ctrlW - (n - 1) * gap) / n), chh = std::round(cwid * 0.56) + 30;
             for (int o = 0; o < n; o++) chips.push_back({o * (cwid + gap), 0, cwid, chh});
             ch = chh;
-        } else if (r.kind == IconStyle) {
-            const double cwid = (ctrlW - 8) / 2;
-            for (size_t o = 0; o < r.opts.size(); o++) chips.push_back({(o % 2) * (cwid + 8), (o / 2) * (74.0 + 8), cwid, 74});
-            ch = ((r.opts.size() + 1) / 2) * (74.0 + 8) - 8;
         } else if (r.kind == Choice) {
             double x = 0, ly = 0;
             for (const auto& o : r.opts) {
@@ -4318,37 +4272,6 @@ void drawPageBody(cairo_t* cr, int pi, double scroll, bool live) {
                 src(cr, lit ? primary : hot ? mix(danger ? g.color("error") : primary, chip, 0.22) : chip);
                 cairo_fill(cr);
                 icon(cr, names[opt], b.x + 7, b.y + 7, 20, lit ? onPrimary : hot ? (danger ? g.color("error") : primary) : variant);
-            }
-        } else if (r.kind == IconStyle) {
-            const std::string cur = valStr(r);
-            static const char* kSample[4] = {"home-2", "music-note", "heart", "settings"};
-            for (size_t o = 0; o < r.opts.size(); o++) {
-                Rect c = rl.chips[o];
-                const bool active = r.opts[o].first == cur;
-                bool hot = false;
-                if (live) {
-                    g.hits.push_back({c, static_cast<int>(i), static_cast<int>(o), IconStyle});
-                    hot = g.hoverHit == static_cast<int>(g.hits.size()) - 1;
-                }
-                c.y += oy;
-                rrect(cr, c.x, c.y, c.w, c.h, 22);
-                src(cr, active ? g.color("secondary_container") : hot ? mix(primary, chip, 0.14) : chip);
-                cairo_fill(cr);
-                if (active) {
-                    rrect(cr, c.x + 1, c.y + 1, c.w - 2, c.h - 2, 21);
-                    src(cr, primary);
-                    cairo_set_line_width(cr, 2);
-                    cairo_stroke(cr);
-                }
-                const double cell = 28, gap = (c.w - 24 - 4 * cell) / 3;
-                for (int k = 0; k < 4; k++) {
-                    if (cairo_surface_t* m = iconMaskIn(r.opts[o].first, kSample[k], static_cast<int>(cell))) {
-                        src(cr, active ? g.color("on_secondary_container") : onSurface);
-                        cairo_mask_surface(cr, m, c.x + 12 + k * (cell + gap), c.y + 12);
-                    }
-                }
-                const double tw = text(cr, r.opts[o].second, c.x + 14, c.y + c.h - 24, 13, active, active ? g.color("on_secondary_container") : variant);
-                (void)tw;
             }
         } else if (r.kind == Scheme) {
             const std::string cur = valStr(r);
@@ -5726,7 +5649,7 @@ void click() {
         sendSet(r.key, screens);
     }
     else if (h.kind == Choice && r.key == "hotCornerScreen") selectHotCornerScreen(r.opts[h.opt].first);
-    else if (h.kind == Choice || h.kind == Scheme || h.kind == IconStyle || h.kind == StyleCards) sendSet(r.key, r.opts[h.opt].first);
+    else if (h.kind == Choice || h.kind == Scheme || h.kind == StyleCards) sendSet(r.key, r.opts[h.opt].first);
     else if (h.kind == Slider) { g.dragHit = g.hoverHit; setSliderFrom(g.dragHit, false); }
     else if (h.kind == Action) {
         if (r.key.compare(0, 10, "integcopy:") == 0)

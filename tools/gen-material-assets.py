@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Builds the Material Symbols assets of the optional "Material Symbols" icon set (Settings -> Interface -> Material Symbols).
+"""Builds the Material Symbols assets: the only icon set of the shell and its programs.
 
   tools/gen-material-assets.py [--font PATH] [--check]
 
@@ -15,7 +15,7 @@ This script is only for developers (it needs python-fonttools); the generated fi
 
 MAP below is the source of truth for the icon names that are NOT already a Material Symbols name (the shell's own icons are the
 Solar set: "sun-2", "gps"...). A name that is itself a Material Symbols name needs no entry. `--check` only prints the coverage:
-which names the code uses, and which of them have no Material Symbols glyph (those keep the built-in icon at run time).
+which names the code uses, and which of them have no Material Symbols glyph (those draw nothing).
 """
 import argparse
 import glob
@@ -102,6 +102,9 @@ MAP = {
     "shield-check": "verified_user", "smartphone-2": "smartphone", "ssd-square": "hard_drive", "stopwatch": "timer",
     "text-field": "text_fields", "text-selection": "select_all", "undo-left-round": "undo", "undo-right-round": "redo",
     "tuning-2": "tune", "stop_circle": "stop_circle", "weigher": "scale", "wi-fi-router-minimalistic": "router", "widget-add": "widgets",
+    # Fil3s git dashboard, Play3r, desktop widget, clock panel
+    "align-vertical-spacing": "density_medium", "branching-paths-up": "alt_route", "cloud-download": "cloud_download", "cloud-upload": "cloud_upload",
+    "programming": "terminal", "sort-vertical": "swap_vert", "ticket": "confirmation_number", "users-group-rounded": "group",
 }
 
 
@@ -114,9 +117,12 @@ def used_names():
     for f in files:
         with open(f, encoding="utf-8", errors="ignore") as fh:
             lits |= set(re.findall(r'"([a-z0-9_\-]{2,40})"', fh.read()))
+    # the names already in the map (an icon new to the code needs an entry in MAP, or must be a Material Symbols name in icon-map.txt)
     assets = set()
-    for d in ("outline", "bold", "broken", "line-duotone", "bold-duotone"):
-        assets |= {os.path.basename(p)[:-4] for p in glob.glob(f"{ROOT}/assets/icons/{d}/*.svg")}
+    tsv = f"{ROOT}/assets/icons/material-map.tsv"
+    if os.path.exists(tsv):
+        with open(tsv, encoding="utf-8") as fh:
+            assets = {line.split("\t")[0] for line in fh if line.strip() and not line.startswith("#")}
     imap = set()
     with open(f"{ROOT}/assets/icon-map.txt", encoding="utf-8") as fh:
         for line in fh:
@@ -211,7 +217,7 @@ def main():
     got, missing = resolve(names, glyph_cp)
     print(f"icon names used by the code: {len(names)}; with a Material Symbols glyph: {len(got)}")
     if missing:
-        print("no glyph (they keep the built-in icon):", ", ".join(missing))
+        print("no glyph (they draw nothing):", ", ".join(missing))
     if a.check:
         return 0
     codes = sorted({cp for _, cp in got.values()})

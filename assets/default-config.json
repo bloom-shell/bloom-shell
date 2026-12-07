@@ -64,7 +64,6 @@
   "weatherCity": "",
   "weatherInterval": 10,
   "weatherTheme": 1,
-  "materialIcons": 0,
   "notificationPosition": "top_right",
   "clock24": 1,
   "clockDate": 1,
@@ -213,6 +212,5 @@
   "dockScreen": "",
   "osdPosition": "right",
   "volumeOsdPosition": "default",
-  "osdTimeout": 2000,
-  "iconStyle": "broken"
+  "osdTimeout": 2000
 }

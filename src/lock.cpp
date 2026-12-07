@@ -1,6 +1,7 @@
 #include <cairo.h>
 #include "i18n.h"
 #include "identity.h"
+#include "matsym.h"
 #include "oled.h"
 #include "shapes.h"
 #include "shellfont.h"
@@ -209,23 +210,8 @@ cairo_surface_t* iconMask(const std::string& name, int size, bool solid = false)
     static std::map<std::string, cairo_surface_t*> cache;
     const std::string key = name + "/" + std::to_string(size) + (solid ? "s" : "");
     if (auto it = cache.find(key); it != cache.end()) return it->second;
-    cairo_surface_t* mask = nullptr;
-    // (two arrays that last: the lists written inside the `for` were gone before its first turn, unless the compiler follows C++23 there)
-    static const char* const kSolidFirst[] = {"bold", "outline", "broken"};
-    static const char* const kBrokenFirst[] = {"broken", "outline", "bold"};
-    for (const char* style : solid ? kSolidFirst : kBrokenFirst) {
-        const std::string path = assetsDir() + "/icons/" + style + "/" + name + ".svg";
-        if (access(path.c_str(), R_OK) != 0) continue;
-        RsvgHandle* h = rsvg_handle_new_from_file(path.c_str(), nullptr);
-        if (!h) continue;
-        mask = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, size, size);
-        cairo_t* cr = mkcr(mask);
-        RsvgRectangle vp = {0, 0, double(size), double(size)};
-        rsvg_handle_render_document(h, cr, &vp, nullptr);
-        cairo_destroy(cr);
-        g_object_unref(h);
-        break;
-    }
+    if (matsym::assetsDir().empty()) matsym::assetsDir() = assetsDir();
+    cairo_surface_t* mask = matsym::makeMask(name, solid, size);
     cache[key] = mask;
     return mask;
 }

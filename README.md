@@ -112,7 +112,7 @@ Other distributions, the packages it needs, updating (`bloom update`) and launch
 
 - Inspired by [end-4's dots-hyprland](https://github.com/end-4/dots-hyprland) (illogical-impulse) and its Material look.
 - Palettes from the wallpaper: [matugen](https://github.com/InioX/matugen).
-- Icons: [Solar Icon Set](https://github.com/480-Design/Solar-Icon-Set) (CC BY 4.0). Glyphs: Material Symbols. Shapes: Material 3 expressive shapes.
+- Icons: Material Symbols (Apache-2.0); workspace numbers from the [Solar Icon Set](https://github.com/480-Design/Solar-Icon-Set) (CC BY 4.0). Shapes: Material 3 expressive shapes.
 - Dotfiles of the installer: based on end-4's dots-hyprland (GPL-3.0). More in [THIRD_PARTY.md](THIRD_PARTY.md).
 
 ## License

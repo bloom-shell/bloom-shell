@@ -372,7 +372,6 @@ int main(int argc, char** argv) {
     loadConfig(app);
     app.renderingOptimized = app.cfg.renderOptimizations;
     matsym::assetsDir() = assetsDir();
-    matsym::enabled() = app.cfg.materialIcons != 0;
     applyShellFont(app.cfg.fontFamily, app.cfg.fontWeightText, app.cfg.fontWeightTitle);
     loadMonitorCollages(app);
     app.collageShown = collageNow(app);
