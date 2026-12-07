@@ -34,9 +34,10 @@ copycap_xml = wp_dir + '/staging/ext-image-copy-capture/ext-image-copy-capture-v
 blur_xml = wp_dir + '/staging/ext-background-effect/ext-background-effect-v1.xml'  # blur behind translucent shell surfaces (niri)
 fscale_xml = wp_dir + '/staging/fractional-scale/fractional-scale-v1.xml'  # sharp drawing at fractional scales (src/hidpi.h)
 viewporter_xml = wp_dir + '/stable/viewporter/viewporter.xml'
+virtual_keyboard_xml = 'protocols/virtual-keyboard-unstable-v1.xml'
 
 generated = []
-foreach xml : [xdg_xml, layer_xml, cursor_xml, tablet_xml, lock_xml, idle_xml, blur_xml, ftl_xml, capsrc_xml, copycap_xml, fscale_xml, viewporter_xml]
+foreach xml : [xdg_xml, layer_xml, cursor_xml, tablet_xml, lock_xml, idle_xml, blur_xml, ftl_xml, capsrc_xml, copycap_xml, fscale_xml, viewporter_xml, virtual_keyboard_xml]
   name = fs.stem(xml)
   generated += custom_target(name + '-header',
     input: xml,
@@ -138,6 +139,12 @@ test('media', executable('media-test', 'tests/media/test_media.cpp',
   install: false))
 
 # Real shell input callbacks without a compositor or input devices.
+test('osk', executable('osk-test', 'tests/osk/test_osk.cpp',
+  'src/notify_dbus.c', 'src/tray_dbus.c', 'src/polkit_dbus.c', generated,
+  cpp_args: ['-O0', '-g0'],
+  dependencies: [wayland_client, pangocairo, pangoft2, fontconfig, gdkpixbuf, rsvg, xkb, sdbus, threads],
+  install: false))
+
 test('tablet', executable('tablet-test', 'tests/tablet/test_tablet.cpp',
   'src/notify_dbus.c', 'src/tray_dbus.c', 'src/polkit_dbus.c', generated,
   cpp_args: ['-O0', '-g0'],
