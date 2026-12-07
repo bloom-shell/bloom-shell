@@ -477,10 +477,26 @@ def preset(name):
     subprocess.run(["hyprctl", "reload"], capture_output=True)
 
 
+def integration_points():
+    """For Settings > System > Integrations (scripts/integration.py)."""
+    xdg = os.environ.get("XDG_CONFIG_HOME") or HOME + "/.config"
+    pts = [(p,) + purpose_of(p) for p in (OVERRIDES, ANIMATIONS, MONITORS, HYPRIDLE)]
+    pts.append((xdg + "/hypr/windowrules.tsv", "Hyprland: window rules made in Settings > Hyprland > Rules", ""))
+    pts.append((xdg + "/hypr/keybinds.tsv", "Hyprland: keybinds edited in Tools > Keybinds", ""))
+    return pts
+
+
+CHANGES = {"--set", "--reset", "--anim-preset", "--restore", "--idle", "--monitor"}
+
+
 def main():
     a = sys.argv[1:]
     if not a:
         print(__doc__)
+        return
+    if a[0] in CHANGES and not integration.group_allowed("hyprland"):
+        # (turned off in Settings > System > Integrations: not saved, and not applied live either)
+        print("Hyprland is not changed from Settings (Settings > System > Integrations)", file=sys.stderr)
         return
     if a[0] == "--dump":
         dump(a[1:])
@@ -521,4 +537,5 @@ def main():
         edit(sets, resets)
 
 
-main()
+if __name__ == "__main__":
+    main()

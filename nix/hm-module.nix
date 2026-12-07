@@ -135,6 +135,25 @@ in
       hypridleFile = pathOption "The hypridle.conf for Settings > Hyprland > Idle (default ~/.config/hypr/hypridle.conf).";
     };
 
+    integrations.off = mkOption {
+      type = types.listOf (
+        types.enum [
+          "hyprland"
+          "terminal"
+          "gtk"
+          "kde"
+          "desktop"
+          "niri"
+        ]
+      );
+      default = [ ];
+      example = [ "hyprland" ];
+      description = ''
+        Groups of other programs' files the shell must never change (Settings > System > Integrations shows them as set in Nix).
+        "hyprland" also hides Settings > Hyprland and stops every live change from it.
+      '';
+    };
+
     environment = mkOption {
       type = types.attrsOf types.str;
       default = { };
@@ -160,6 +179,10 @@ in
 
       xdg.configFile."bloom-shell/managed.json" = mkIf (managed != { }) {
         text = builtins.toJSON managed;
+      };
+
+      xdg.configFile."bloom-shell/integrations-managed.json" = mkIf (cfg.integrations.off != [ ]) {
+        text = builtins.toJSON { groups = lib.genAttrs cfg.integrations.off (_: "deny"); };
       };
 
       systemd.user.services.bloom-shell = mkIf cfg.systemd.enable {

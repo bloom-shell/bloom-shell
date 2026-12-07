@@ -446,6 +446,19 @@ def apply_kde(p, dark):
 
 
 
+def integration_points():
+    """For Settings > System > Integrations (scripts/integration.py): the files of other programs the templates change."""
+    return [
+        (KITTY_CONF, "kitty: the shell's colours", "programs.kitty.extraConfig = ''\n  include " + tilde(KITTY_THEME) + "\n'';"),
+        (GHOSTTY_CONF, "Ghostty: the shell's colours",
+         'programs.ghostty.settings.config-file = [ "?${config.xdg.stateHome}/bloom/generated/terminal/ghostty-theme.conf" ];'),
+        (GTK3_CSS, "GTK: the shell's colours", "gtk.gtk3.extraCss = ''\n  @import url(\"file://${config.xdg.stateHome}/bloom/generated/gtk.css\");\n'';"),
+        (GTK4_CSS, "GTK: the shell's colours", "gtk.gtk4.extraCss = ''\n  @import url(\"file://${config.xdg.stateHome}/bloom/generated/gtk.css\");\n'';"),
+        (KDE_SCHEME_DIR + "/" + KDE_NAME + ".colors", "KDE: the shell's colour scheme", ""),
+    ] + ([(CONFIG + "/fish/config.fish", "fish: print the shell's terminal colours at start (sequences.txt)", "")]
+         if os.path.isfile(CONFIG + "/fish/config.fish") else [])
+
+
 # What each template is, for Settings and for an installer: id -> (config switch, what it writes, what else it touches).
 MANIFEST = {
     "kitty": {"switch": "templateKitty", "writes": [KITTY_THEME, KITTY_SEQUENCES], "touches": [KITTY_CONF + " (one include line, if missing)", "running kitty windows"]},

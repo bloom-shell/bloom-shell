@@ -154,6 +154,18 @@ def get():
 
 
 # ---- writing
+def integration_points():
+    """For Settings > System > Integrations (scripts/integration.py)."""
+    gtk = "gtk.enable = true; # with gtk.theme / iconTheme / cursorTheme / font"
+    pts = [(os.path.join(CONF, v, "settings.ini"), "GTK: theme, icons, cursor and font (settings.ini)", gtk) for v in ("gtk-3.0", "gtk-4.0")]
+    pts.append((os.path.join(HOME, ".icons", "default", "index.theme"), "The default cursor theme (~/.icons/default)",
+                "home.pointerCursor = { name = \"...\"; size = 24; package = ...; };"))
+    pts += [(os.path.join(CONF, a, a + ".conf"), "Qt: " + a + " settings", "") for a in ("qt5ct", "qt6ct") if os.path.isfile(os.path.join(CONF, a, a + ".conf"))]
+    if on_sway():
+        pts.append((os.path.join(CONF, "sway", "appearance"), "sway: the cursor theme", ""))
+    return pts
+
+
 def ini_set(values):
     for v in ("gtk-3.0", "gtk-4.0"):
         d = os.path.join(CONF, v)

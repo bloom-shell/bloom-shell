@@ -112,7 +112,17 @@ std::vector<Kb> kbLoad() {
     return kbParse(t);
 }
 
+// Settings > System > Integrations can turn off every change to Hyprland made from the shell (scripts/integration.py).
+bool kbAllowed() {
+    const std::string dir = envDir("XDG_CONFIG_HOME", homeDir() + "/.config") + "/bloom-shell/";
+    std::ifstream f(dir + "integrations.json"), m(dir + "integrations-managed.json");
+    std::stringstream ss;
+    ss << f.rdbuf() << m.rdbuf();
+    return ss.str().find("\"hyprland\": \"deny\"") == std::string::npos;
+}
+
 bool kbSave(const std::vector<Kb>& rows) {
+    if (!kbAllowed()) return false;
     std::string s =
         "# bloom keybinds (edited in Tools > Keybinds). One bind per line, fields separated by a tab:\n"
         "#   category  keys  action  argument  name  flags  repeat\n"
@@ -129,7 +139,7 @@ bool kbSave(const std::vector<Kb>& rows) {
     }
     return rename(tmp.c_str(), path.c_str()) == 0;
 }
-void kbApply() { (void)!std::system("hyprctl reload >/dev/null 2>&1 &"); }
+void kbApply() { if (kbAllowed()) (void)!std::system("hyprctl reload >/dev/null 2>&1 &"); }
 
 // ---- the names of the keys ------------------------------------------------------------------------------------------------------------
 std::string kbUpper(std::string s) { for (char& c : s) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c))); return s; }

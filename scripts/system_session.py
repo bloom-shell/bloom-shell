@@ -343,6 +343,15 @@ def apps_list(kind):
         print(f"{did}|{name}")
 
 
+def integration_points():
+    """For Settings > System > Integrations (scripts/integration.py)."""
+    return [
+        (os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.join(HOME, ".config"), "mimeapps.list"), "Default apps (mimeapps.list)",
+         'xdg.mimeApps.defaultApplications."inode/directory" = "your-file-manager.desktop";'),
+        (portals_conf(), "xdg-desktop-portal: the file chooser", 'xdg.portal.config.common."org.freedesktop.impl.portal.FileChooser" = ...'),
+    ]
+
+
 def apps_set(kind, desktop):
     if kind not in KINDS or not desktop.endswith(".desktop"):
         return

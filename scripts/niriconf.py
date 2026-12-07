@@ -79,6 +79,14 @@ def read(path):
         return None
 
 
+def integration_points():
+    """For Settings > System > Integrations (scripts/integration.py): only where niri is set up."""
+    if not os.path.isdir(NIRI_DIR):
+        return []
+    return [(CONFIG, "niri: options changed in Settings", 'include "bloom-user.kdl"  // in your niri config.kdl'),
+            (USER_FILE, "niri: options changed in Settings", "")]
+
+
 def write_atomic(path, text):
     if not integration.guard(path, "niri: options changed in Settings", 'include "bloom-user.kdl"  // in your niri config.kdl'):
         raise PermissionError(path + " is managed by Nix (see Settings > System > Integrations)")

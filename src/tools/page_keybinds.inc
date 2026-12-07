@@ -682,6 +682,7 @@ struct KeybindsPage final : ToolPage {
     void restoreDefaults() {
         if (Clock::now() >= restoreArmed) { restoreArmed = Clock::now() + std::chrono::milliseconds(4000); return; }
         restoreArmed = {};
+        if (!kbAllowed()) { say(kbT("Hyprland is not changed from the shell (Settings > System > Integrations)")); return; }
         unlink(kbUserPath().c_str());
         rows = kbLoad();
         kbApply();
