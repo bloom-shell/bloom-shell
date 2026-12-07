@@ -47,18 +47,20 @@ inline std::vector<std::string> iconBaseDirs(const std::string& home) {
 inline IconTheme loadTheme(const std::string& name, const std::string& home) {
     IconTheme t;
     std::string indexPath;
+    // A theme can span multiple icon directories. Only one needs to provide its index.
     for (const auto& base : iconBaseDirs(home)) {
-        if (access((base + "/" + name + "/index.theme").c_str(), R_OK) == 0) {
-            t.roots.push_back(base + "/" + name);
-            if (indexPath.empty()) indexPath = base + "/" + name + "/index.theme";
-        }
+        const std::string root = base + "/" + name;
+        struct stat st{};
+        if (stat(root.c_str(), &st) != 0 || !S_ISDIR(st.st_mode)) continue;
+        t.roots.push_back(root);
+        if (indexPath.empty() && access((root + "/index.theme").c_str(), R_OK) == 0)
+            indexPath = root + "/index.theme";
     }
     if (indexPath.empty()) return t;
     std::ifstream f(indexPath);
     std::string line, section;
     std::vector<std::string> listed;
     std::map<std::string, ThemeDir> dirs;
-    std::map<std::string, std::string> contexts;
     while (std::getline(f, line)) {
         while (!line.empty() && (line.back() == '\r' || line.back() == ' ')) line.pop_back();
         if (line.empty() || line[0] == '#') continue;
@@ -77,7 +79,6 @@ inline IconTheme loadTheme(const std::string& name, const std::string& home) {
             else if (k == "MaxSize") d.maxSize = std::atoi(v.c_str());
             else if (k == "Threshold") d.threshold = std::atoi(v.c_str());
             else if (k == "Type") d.scalable = v == "Scalable";
-            else if (k == "Context") contexts[section] = v;
         }
     }
     for (const auto& name2 : listed) {
@@ -85,8 +86,7 @@ inline IconTheme loadTheme(const std::string& name, const std::string& home) {
         if (it == dirs.end()) continue;
         const std::string path = lowercase(name2);
         if (path.find("symbolic") != std::string::npos) continue;
-        const bool apps = contexts[name2] == "Applications" || path.find("apps") != std::string::npos;
-        if (apps) t.dirs.push_back(it->second);
+        t.dirs.push_back(it->second);
     }
     return t;
 }
@@ -140,22 +140,32 @@ inline std::string lookup(const std::string& name, int size, const std::string& 
     if (name.empty()) return "";
     if (name[0] == '/') return access(name.c_str(), R_OK) == 0 ? name : "";
     static std::map<std::string, IconTheme> cache;
+    const auto theme = [&](const std::string& key) -> const IconTheme& {
+        auto it = cache.find(key);
+        if (it == cache.end()) it = cache.emplace(key, loadTheme(key, home)).first;
+        return it->second;
+    };
     std::vector<std::string> todo = {currentIconTheme(home)}, seen;
     for (size_t i = 0; i < todo.size(); i++) {
         const std::string th = todo[i];
         if (std::find(seen.begin(), seen.end(), th) != seen.end()) continue;
         seen.push_back(th);
-        auto it = cache.find(th);
-        if (it == cache.end()) it = cache.emplace(th, loadTheme(th, home)).first;
-        const std::string hit = findInTheme(it->second, name, size);
+        const IconTheme& entry = theme(th);
+        const std::string hit = findInTheme(entry, name, size);
         if (!hit.empty()) return hit;
-        for (const auto& parent : it->second.inherits) todo.push_back(parent);
-        if (i + 1 == todo.size() && th != "hicolor") todo.push_back("hicolor");
+        for (const auto& parent : entry.inherits) todo.push_back(parent);
+    }
+    if (std::find(seen.begin(), seen.end(), "hicolor") == seen.end()) {
+        const std::string hit = findInTheme(theme("hicolor"), name, size);
+        if (!hit.empty()) return hit;
     }
     for (const char* ext : {".svg", ".png"}) {
         const std::string path = std::string("/usr/share/pixmaps/") + name + ext;
         if (access(path.c_str(), R_OK) == 0) return path;
     }
+    // The installer ships Papirus, which covers applications missing from some themes.
+    if (std::find(seen.begin(), seen.end(), "Papirus") == seen.end())
+        return findInTheme(theme("Papirus"), name, size);
     return "";
 }
 
