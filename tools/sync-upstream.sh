@@ -100,9 +100,10 @@ trap 'rm -f "$attrs"' EXIT
     for ext in png jpg jpeg gif webp ico svgz bgra ttf otf woff woff2 mp3 ogg wav flac pdf zip gz xz zst; do echo "*.$ext -filter"; done
 } > "$attrs"
 
+if [ "$ref" = "$UPSTREAM_REMOTE/main" ]; then title="upstream end4pC"; else title="$ref"; fi
 status=0
 git -c core.attributesFile="$attrs" -c filter.bloomrename.clean="$rename" -c filter.bloomrename.smudge=cat \
-    merge --no-ff --no-commit -X renormalize -m "chore: merge upstream end4pC ($(git rev-parse --short "$ref"))" "$ref" || status=$?
+    merge --no-ff --no-commit -X renormalize -m "chore: merge $title ($(git rev-parse --short "$ref"))" "$ref" || status=$?
 
 if [ -n "$(unmerged)" ]; then
     rebrand_tree
