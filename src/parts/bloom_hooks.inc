@@ -9,12 +9,15 @@ void bloomConfigRead(const std::string& text, Config& next);
 std::string bloomConfigJson(const App& app);
 bool bloomConfigSet(App& app, const std::string& key, const std::string& value, std::string& error);
 std::string bloomBarStyleName(const Config& cfg);
+std::string bloomGroupStyleName(const Config& cfg);
 
 // The Material 3 Expressive bar (barStyle "m3e": the island layout, drawn by the M3E rules).
 bool bloomM3eBar(const App& app);
 double bloomIslandRadius(const App& app, double height, double fallback);
 double bloomIslandPad(const App& app, double fallback);
 const char* bloomBarSurface(const App& app);
+double bloomCellMidRadius(const App& app, double fallback);
+bool bloomPaints(const App& app, const char* module);  // an upstream module our M3E bar draws itself (upstream skips its paint)
 
 // Bar modules of our own: width (-1: not ours), paint, hit test.
 double bloomModuleWidth(const App& app, const std::string& module);
