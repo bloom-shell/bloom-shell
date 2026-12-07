@@ -2784,7 +2784,7 @@ void draw(Bar& bar) {
 
     int tw = 0, th = 0;
 
-    if (hasSlot(bar, "workspaces")) {
+    if (hasSlot(bar, "workspaces") && !bloomPaints(app, "workspaces")) {
         const bool hov = app.hoverBar == &bar;
         const Hit hit = hov ? hitTest(bar, app.pointerX, app.pointerY) : HitNone;
         PangoFontDescription* numFont = pango_font_description_from_string("Sans Bold 11");
