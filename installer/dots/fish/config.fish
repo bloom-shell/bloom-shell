@@ -14,8 +14,8 @@ if status is-interactive
     end
     
     # Colors
-    if test -f ~/.local/state/quickshell/user/generated/terminal/sequences.txt
-        cat ~/.local/state/quickshell/user/generated/terminal/sequences.txt
+    if test -f ~/.local/state/bloom/generated/terminal/sequences.txt
+        cat ~/.local/state/bloom/generated/terminal/sequences.txt
     end
 
     # Aliases

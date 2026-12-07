@@ -420,7 +420,7 @@ if [ "$DO_DOTS" = 1 ]; then
         run cp -a "$HERE/dots/$f" "$CONFIG/$f"
     done
     # the shell reads these from the state folder: make sure they are there
-    run mkdir -p "$HOME/.local/state/bloom/generated" "$HOME/.config/bloom-shell" "$HOME/.local/state/quickshell/user/generated/terminal"
+    run mkdir -p "$HOME/.local/state/bloom/generated/terminal" "$HOME/.local/state/bloom/generated/user/wallpaper" "$HOME/.config/bloom-shell"
     # hypr scripts have to be executable
     [ -d "$CONFIG/hypr" ] && run find "$CONFIG/hypr" -name '*.sh' -exec chmod +x {} +
 fi
