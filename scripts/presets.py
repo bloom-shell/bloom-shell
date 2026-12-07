@@ -22,8 +22,8 @@ import time
 
 DATA = os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share")
 STATE = os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state")
-CONFIG = DATA + "/bloom/config.json"
-PRESETS = DATA + "/bloom/presets"
+CONFIG = (os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config")) + "/bloom-shell/config.json"
+PRESETS = (os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config")) + "/bloom-shell/presets"
 WALLPAPER_FILE = STATE + "/bloom/wallpaper.txt"
 WIDGETS = ["todo", "weather", "player", "resources", "calendar", "clock", "usercard", "image"]  # Each widget keeps its state in ~/.local/state/bloom/NAME.txt
 

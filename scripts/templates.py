@@ -341,7 +341,7 @@ def main():
     if args == ["--manifest"]:
         print(json.dumps(MANIFEST, indent=2))
         return 0
-    cfg = read_json(DATA + "/bloom/config.json")
+    cfg = read_json((os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config")) + "/bloom-shell/config.json")
     palette = read_json(STATE + "/bloom/generated/colors.json")
     if "primary" not in palette:
         return 1

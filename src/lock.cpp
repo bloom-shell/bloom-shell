@@ -94,19 +94,13 @@ std::string projectDir() {
         p = p.substr(0, p.rfind('/'));
         return p.substr(0, p.rfind('/'));
     }
-    return homeDir() + "/Projects/bloom-shell";
+    return BLOOM_PROJECT_DIR;
 }
 std::string assetsDir() { return projectDir() + "/assets"; }
 std::string configFile() {
-    const char* d = std::getenv("XDG_DATA_HOME");
     const char* x = std::getenv("XDG_CONFIG_HOME");
-    const std::string data = d && *d ? std::string(d) : homeDir() + "/.local/share";
     const std::string home = x && *x ? std::string(x) : homeDir() + "/.config";
-    const std::string now = data + "/bloom/config.json";
-    if (access(now.c_str(), F_OK) == 0) return now;
-    for (const std::string& old : {home + "/bloom-user/config.json", home + "/bloom/config.json"})
-        if (access(old.c_str(), F_OK) == 0) return old;
-    return now;
+    return home + "/bloom-shell/config.json";
 }
 std::string readFile(const std::string& path) {
     std::ifstream f(path);

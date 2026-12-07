@@ -11,7 +11,7 @@ struct Rect {
 std::string homeDir() { const char* h = std::getenv("HOME"); return h ? h : ""; }
 std::string envDir(const char* var, const std::string& fallback) { const char* x = std::getenv(var); return x && *x ? x : fallback; }
 std::string stateDir() { return envDir("XDG_STATE_HOME", homeDir() + "/.local/state") + "/bloom"; }
-std::string dataDir() { return envDir("XDG_DATA_HOME", homeDir() + "/.local/share") + "/bloom"; }
+std::string dataDir() { return envDir("XDG_CONFIG_HOME", homeDir() + "/.config") + "/bloom-shell"; }
 std::string cacheDir() { return envDir("XDG_CACHE_HOME", homeDir() + "/.cache") + "/bloom"; }
 std::string runtimeDir() { return envDir("XDG_RUNTIME_DIR", "/tmp"); }
 std::string colorsPath() { return stateDir() + "/generated/colors.json"; }
@@ -24,7 +24,7 @@ std::string projectDir() {
         for (int i = 0; i < 2; i++) p = p.substr(0, p.rfind('/'));
         if (access((p + "/assets").c_str(), R_OK) == 0) return p;
     }
-    return homeDir() + "/Projects/bloom-shell";
+    return BLOOM_PROJECT_DIR;
 }
 std::string assetsDir() { return projectDir() + "/assets"; }
 std::string readFile(const std::string& path) {

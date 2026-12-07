@@ -12,7 +12,7 @@ std::string assetsDir() {
             for (int i = 0; i < 2; i++) p = p.substr(0, p.rfind('/'));
             if (access((p + "/assets").c_str(), R_OK) == 0) return p + "/assets";
         }
-        return homeDir() + "/Projects/bloom-shell/assets";
+        return std::string(BLOOM_PROJECT_DIR) + "/assets";
     }();
     return dir;
 }

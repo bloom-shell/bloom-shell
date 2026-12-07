@@ -95,13 +95,7 @@ std::string xdgConfigHome() {
     const char* d = std::getenv("XDG_CONFIG_HOME");
     return d && *d ? std::string(d) : homeDir() + "/.config";
 }
-std::string xdgDataHome() {
-    const char* d = std::getenv("XDG_DATA_HOME");
-    return d && *d ? std::string(d) : homeDir() + "/.local/share";
-}
-std::string legacyConfigDir() { return xdgConfigHome() + "/bloom"; }
-std::string legacyUserDir() { return xdgConfigHome() + "/bloom-user"; }
-std::string configDir() { return xdgDataHome() + "/bloom"; }
+std::string configDir() { return xdgConfigHome() + "/bloom-shell"; }
 std::string configPath() { return configDir() + "/config.json"; }
 
 std::string assetsDir();
@@ -127,7 +121,7 @@ void migrateConfig() {
         }
         bool seedDefaults = false;
     } seed;
-    if (!fs::exists(configPath(), ec) && !fs::exists(legacyUserDir() + "/config.json", ec) && !fs::exists(legacyConfigDir() + "/config.json", ec)) {
+    if (!fs::exists(configPath(), ec)) {
         const std::string defaults = assetsDir() + "/default-config.json";
         if (fs::exists(defaults, ec) && fs::copy_file(defaults, configPath(), ec)) {
             seed.seedDefaults = true;
@@ -136,12 +130,6 @@ void migrateConfig() {
                 if (e.path().extension() == ".txt" && !fs::exists(stateDir() + "/" + e.path().filename().string(), ec))
                     fs::copy_file(e.path(), stateDir() + "/" + e.path().filename().string(), ec);
         }
-    }
-    for (const std::string& from : {legacyUserDir(), legacyConfigDir()}) {
-        if (!fs::exists(configPath(), ec) && fs::exists(from + "/config.json", ec)) fs::copy_file(from + "/config.json", configPath(), ec);
-        for (const char* sub : {"themes", "actions", "i18n"})
-            if (!fs::exists(configDir() + "/" + sub, ec) && fs::is_directory(from + "/" + sub, ec))
-                fs::copy(from + "/" + sub, configDir() + "/" + sub, fs::copy_options::recursive, ec);
     }
 }
 

@@ -87,17 +87,15 @@ std::string projectDir() {
         for (int i = 0; i < 2; i++) p = p.substr(0, p.rfind('/'));
         if (access((p + "/assets").c_str(), R_OK) == 0) return p;
     }
-    return homeDir() + "/Projects/bloom-shell";
+    return BLOOM_PROJECT_DIR;
 }
 std::string assetsDir() { return projectDir() + "/assets"; }
 std::string configHome() { const char* x = std::getenv("XDG_CONFIG_HOME"); return x && *x ? std::string(x) : homeDir() + "/.config"; }
 std::string dataHome() { const char* x = std::getenv("XDG_DATA_HOME"); return x && *x ? std::string(x) : homeDir() + "/.local/share"; }
-std::string configDir() { return dataHome() + "/bloom"; }
+std::string configDir() { return configHome() + "/bloom-shell"; }
 std::string configPath() {
     const std::string now = configDir() + "/config.json";
     if (access(now.c_str(), F_OK) == 0) return now;
-    for (const std::string& old : {configHome() + "/bloom-user/config.json", projectDir() + "/config.json"})
-        if (access(old.c_str(), F_OK) == 0) return old;
     return now;
 }
 std::string pageFile() { return stateDir() + "/settings-page"; }

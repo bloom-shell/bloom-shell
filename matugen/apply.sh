@@ -15,8 +15,11 @@ source_image="$(realpath "${9:-$wall}")"
 action="${10:-external}"
 state="${XDG_STATE_HOME:-$HOME/.local/state}/bloom"
 mkdir -p "$state/generated"
-cfg="$HOME/Projects/bloom-shell/matugen/config.toml"
-if [[ "$theme" =~ ^[A-Za-z0-9_-]+$ ]] && python3 -I "$HOME/Projects/bloom-shell/matugen/named_scheme.py" --apply "$theme" "$mode" "${picks[@]}"; then
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# (config.toml names the template by the default project folder: point it at this checkout, wherever it lives)
+sed "s|~/Projects/bloom-shell/|$root/|g" "$root/matugen/config.toml" > "$state/matugen.toml"
+cfg="$state/matugen.toml"
+if [[ "$theme" =~ ^[A-Za-z0-9_-]+$ ]] && python3 -I "$root/matugen/named_scheme.py" --apply "$theme" "$mode" "${picks[@]}"; then
     :  # the theme's own colours are in place
 elif [[ "$accent" =~ ^#[0-9a-fA-F]{6}$ ]]; then
     # Neutral is nearly grey by design, so an accent would barely show: it gets Tonal Spot instead (Monochrome stays grey).
@@ -30,11 +33,11 @@ if [[ "$action" != palette-only ]]; then
 fi
 if [[ "$action" == external ]]; then
     bin="$(command -v bloom-shell || true)"
-    [ -n "$bin" ] || bin="$HOME/Projects/bloom-shell/build/bloom"
+    [ -n "$bin" ] || bin="$root/build/bloom"
     "$bin" wallpaper "$wall" >/dev/null 2>&1 || true
 fi
 # The palette written for the other programs (kitty...): only the templates switched on in Settings -> Appearance -> Templates.
-python3 -I "$HOME/Projects/bloom-shell/scripts/templates.py" >/dev/null 2>&1 || true
+python3 -I "$root/scripts/templates.py" >/dev/null 2>&1 || true
 # The user's own matugen templates (~/.config/matugen/config.toml, for the apps the shell has no template for): the same wallpaper,
 # mode and type. With an accent, or a named theme (which matugen cannot read), they get a palette built from that colour instead.
 user_cfg="${XDG_CONFIG_HOME:-$HOME/.config}/matugen/config.toml"

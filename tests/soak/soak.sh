@@ -9,7 +9,7 @@ dur=${1:-480}; warm=${WARMUP:-90}
 root="$(cd "$(dirname "$0")/../.." && pwd)"
 exe="$root/build/bloom"
 out="${SOAK_DIR:-${TMPDIR:-/tmp}/bloom-soak}"; mkdir -p "$out"
-cfg="${XDG_DATA_HOME:-$HOME/.local/share}/bloom/config.json"
+cfg="${XDG_CONFIG_HOME:-$HOME/.config}/bloom-shell/config.json"
 cp "$cfg" "$out/config.before.json"
 log="$out/stderr.txt"; csv="$out/samples.csv"; : > "$log"; echo "t,rss_kb,fds,threads,children" > "$csv"
 

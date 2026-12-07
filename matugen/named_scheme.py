@@ -21,7 +21,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 PROJECT = HERE.parent
 BUILTIN = PROJECT / "schemes"
-USER = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share") / "bloom" / "themes"
+USER = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "bloom-shell" / "themes"
 STATE = Path(os.environ.get("XDG_STATE_HOME", Path.home() / ".local/state")) / "bloom"
 TEMPLATE = HERE / "colors.json.tpl"
 HEX = re.compile(r"^#[0-9a-fA-F]{6}$")

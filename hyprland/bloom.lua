@@ -1,7 +1,8 @@
 -- bloom-shell: Hyprland rules and possible keybinds for this shell.
 -- Loaded from ~/.config/hypr/hyprland.lua (see the "bloom" block there). Edit here, then `hyprctl reload`.
 
-local E = os.getenv("HOME") .. "/Projects/bloom-shell/build/bloom"   -- the shell binary (also acts as its own CLI)
+local ROOT = (debug.getinfo(1, "S").source:match("^@(.*)/hyprland/[^/]*$")) or (os.getenv("HOME") .. "/Projects/bloom-shell")
+local E = ROOT .. "/build/bloom"   -- the shell binary (also acts as its own CLI)
 
 ------------------------------------------------------------------------------------------------------------------
 -- Layer rules. Namespaces: bloom-bar, bloom-frame (the black screen frame), bloom-wallpaper.
@@ -71,7 +72,7 @@ hl.layer_rule({match = {namespace = "bloom-desk-viz"}, no_anim = true})
 -- See hyprland/binds.lua. Your own Lua binds can still go in hypr/custom/keybinds.lua.
 ------------------------------------------------------------------------------------------------------------------
 do
-    local ok, err = pcall(dofile, os.getenv("HOME") .. "/Projects/bloom-shell/hyprland/binds.lua")
+    local ok, err = pcall(dofile, ROOT .. "/hyprland/binds.lua")
     if not ok then print("bloom keybinds: " .. tostring(err)) end
 end
 
@@ -166,14 +167,14 @@ hl.window_rule({
 
 -- Window rules made in Settings > Hyprland > Rules: a table (~/.config/hypr/windowrules.tsv). See hyprland/rules.lua.
 do
-    local ok, err = pcall(dofile, os.getenv("HOME") .. "/Projects/bloom-shell/hyprland/rules.lua")
+    local ok, err = pcall(dofile, ROOT .. "/hyprland/rules.lua")
     if not ok then print("bloom rules: " .. tostring(err)) end
 end
 -- (Loaded after the rules of the shell's own windows above: the last rule that matches wins, so a rule made here can change what they set, like the blur.)
 
 -- Start the shell with the session.
 hl.on("hyprland.start", function()
-    hl.exec_cmd(os.getenv("HOME") .. "/Projects/bloom-shell/build/bloom")
+    hl.exec_cmd(ROOT .. "/build/bloom")
 end)
 
 -- Power menu (overlay with lock, logout, suspend, shutdown, hibernate, reboot).
@@ -243,7 +244,7 @@ hl.layer_rule({match = {namespace = "bloom-widget-.*"}, no_anim = true})
 
 -- Settings that only make sense on one machine go in hyprland/local.lua (not in git): this file is the same for everybody.
 do
-    local path = os.getenv("HOME") .. "/Projects/bloom-shell/hyprland/local.lua"
+    local path = ROOT .. "/hyprland/local.lua"
     local f = io.open(path, "r")
     if f then
         f:close()

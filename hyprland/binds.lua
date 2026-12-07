@@ -5,8 +5,8 @@
 local home = os.getenv("HOME")
 local here = (debug.getinfo(1, "S").source:match("^@(.*)/[^/]*$")) or (home .. "/Projects/bloom-shell/hyprland")
 local vars = {
-    E    = home .. "/Projects/bloom-shell/build/bloom",        -- the shell binary (it is its own CLI)
-    lock = home .. "/Projects/bloom-shell/build/bloom-lock",
+    E    = here .. "/../build/bloom",        -- the shell binary (it is its own CLI)
+    lock = here .. "/../build/bloom-lock",
 }
 
 local function split(line)

@@ -50,7 +50,7 @@ night_tool() {
 
 # Night light: off | on | auto. Auto turns it on between nightFrom and nightTo (config.json, default 19:00-06:30).
 state_file="${XDG_STATE_HOME:-$HOME/.local/state}/bloom/night-mode"
-cfg="${XDG_DATA_HOME:-$HOME/.local/share}/bloom/config.json"
+cfg="${XDG_CONFIG_HOME:-$HOME/.config}/bloom-shell/config.json"
 [ -f "$cfg" ] || cfg="$(dirname "$0")/../config.json"   # (the old place, until the shell has copied it over)
 night_mode() { local m; m="$(cat "$state_file" 2>/dev/null)"; case "$m" in on|auto) echo "$m" ;; *) echo off ;; esac; }
 cfg_str() { sed -n "s/.*\"$1\": *\"\([^\"]*\)\".*/\1/p" "$cfg" 2>/dev/null | head -n1; }

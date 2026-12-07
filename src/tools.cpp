@@ -83,7 +83,7 @@ constexpr double kWinRadius = 36, kPad = 14, kBarH = 76, kSegH = 48, kCloseSize 
 std::string homeDir() { const char* h = std::getenv("HOME"); return h ? h : ""; }
 std::string envDir(const char* var, const std::string& fallback) { const char* x = std::getenv(var); return x && *x ? x : fallback; }
 std::string stateDir() { return envDir("XDG_STATE_HOME", homeDir() + "/.local/state") + "/bloom"; }
-std::string configDir() { return envDir("XDG_DATA_HOME", homeDir() + "/.local/share") + "/bloom"; }
+std::string configDir() { return envDir("XDG_CONFIG_HOME", homeDir() + "/.config") + "/bloom-shell"; }
 std::string runtimeDir() { return envDir("XDG_RUNTIME_DIR", "/tmp"); }
 std::string colorsPath() { return stateDir() + "/generated/colors.json"; }
 std::string projectDir() {
@@ -95,14 +95,12 @@ std::string projectDir() {
         for (int i = 0; i < 2; i++) p = p.substr(0, p.rfind('/'));
         if (access((p + "/assets").c_str(), R_OK) == 0) return p;
     }
-    return homeDir() + "/Projects/bloom-shell";
+    return BLOOM_PROJECT_DIR;
 }
 std::string assetsDir() { return projectDir() + "/assets"; }
 std::string configPath() {
     const std::string now = configDir() + "/config.json";
     if (access(now.c_str(), F_OK) == 0) return now;
-    for (const std::string& old : {envDir("XDG_CONFIG_HOME", homeDir() + "/.config") + "/bloom-user/config.json", projectDir() + "/config.json"})
-        if (access(old.c_str(), F_OK) == 0) return old;
     return now;
 }
 

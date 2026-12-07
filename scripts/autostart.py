@@ -22,7 +22,7 @@ import time
 HOME = os.path.expanduser("~")
 DATA = os.environ.get("XDG_DATA_HOME") or HOME + "/.local/share"
 STATE = os.environ.get("XDG_STATE_HOME") or HOME + "/.local/state"
-TABLE = DATA + "/bloom/autostart.tsv"
+TABLE = (os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config")) + "/bloom-shell/autostart.tsv"
 LOG = STATE + "/bloom/autostart.log"
 WAIT = float(os.environ.get("BLOOM_AUTOSTART_WAIT", "8"))  # seconds to wait for the window of each app
 MAX_WS = 20  # two monitors, ten workspaces each

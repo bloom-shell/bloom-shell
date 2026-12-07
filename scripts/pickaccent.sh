@@ -3,5 +3,5 @@
 hex="$(hyprpicker -b -f hex 2>/dev/null | head -n1)"
 [[ "$hex" =~ ^#[0-9a-fA-F]{6}$ ]] || exit 0
 bin="$(command -v bloom-shell || true)"
-[ -n "$bin" ] || bin="$HOME/Projects/bloom-shell/build/bloom"
+[ -n "$bin" ] || bin="$(cd "$(dirname "$0")/.." && pwd)/build/bloom"
 "$bin" "set accent $hex" >/dev/null 2>&1
