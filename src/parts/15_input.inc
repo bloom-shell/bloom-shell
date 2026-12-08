@@ -532,7 +532,11 @@ void dispatchButton(void* d, wl_pointer*, uint32_t, uint32_t, uint32_t button, u
         return;
     }
     for (DeskWidget* w : deskList(*app)) if (w->open() && w->typing && w->typing(*w) && w->blur) w->blur(*app, *w);
-    if (app->onDmenu) { if (button == kBtnLeft) dmenuClick(*app); return; }
+    if (app->onDmenu) {
+        if (button == kBtnLeft) dmenuClick(*app);
+        else if (button == kBtnRight) retractDesktopMenu(*app);
+        return;
+    }
     if (button == kBtnRight && app->wallBar) { openDesktopMenu(*app, app->wallBar); return; }
     if (app->hoverBar) {  // an app of the bar's dock panel
         const Hit dockHit = hitTest(*app->hoverBar, app->pointerX, app->pointerY);
