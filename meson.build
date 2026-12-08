@@ -268,3 +268,6 @@ endif
 
 # The XDG data folders the launcher and the tools search (src/xdgdirs.h): `meson test -C build`
 test('xdgdirs', executable('xdgdirs-test', 'tests/xdg/test_xdgdirs.cpp', install: false))
+
+# The scroll position with its rubber band and smooth wheel (src/elastic.h): `meson test -C build`
+test('elastic', executable('elastic-test', 'tests/elastic/test_elastic.cpp', install: false))
