@@ -196,6 +196,7 @@ namespace {
 #include "parts/bloom_watchers.inc"
 #include "parts/bloom_focus.inc"
 #include "parts/bloom_launch.inc"
+#include "parts/bloom_framepace.inc"
 }
 
 int runShellDetached() {
@@ -815,6 +816,7 @@ int main(int argc, char** argv) {
         fds[22].fd = app.amenu.job.fd;
         fds[26].fd = app.cap.windowFd;
         fds[27].fd = app.privacy.fd;
+        bloomFramePace(timeoutMs);
         if (poll(fds, std::size(fds), timeoutMs) < 0 && errno != EINTR) {
             wl_display_cancel_read(app.display);
             break;
