@@ -208,20 +208,19 @@ void drawHeader(cairo_t* cr, int W) {
     discButton(cr, {x, y, h, h}, BtnUp, "alt-arrow-up", false, false, 0, pane().cwd != "/" && !inTrash());
     x += h + 12;
     const double right = W - kPad;
-    const double closeX = right - h, hiddenX = closeX - 6 - h, styleX = hiddenX - 6 - h, sortX = styleX - 6 - h, viewX = sortX - 6 - h;
-    const double splitX = viewX - 6 - h;
+    const double closeX = right - h, settingsX = closeX - 6 - h, sortX = settingsX - 6 - h;
+    const double splitX = sortX - 6 - h;
     const bool repo = !g.pick.on && isRepoRoot(pane().cwd);
-    const double gitX = splitX - 6 - h, leftEdge = repo ? gitX : splitX;  // a repository has one more button: the dashboard
+    const double gitX = splitX - 6 - h;
+    const double leftEdge = g.pick.on ? sortX : repo ? gitX : splitX;
     const double searchW = g.split ? leftEdge - 12 - x : std::clamp(W * 0.2, 150.0, 260.0);
     const double searchX = leftEdge - 12 - searchW;
     if (!g.split) drawCrumbs(cr, {x, y, searchX - 12 - x, h});
     if (repo) discButton(cr, {gitX, y, h, h}, BtnGit, "branching-paths-up", dashboardOpen());
     if (!g.pick.on) discButton(cr, {splitX, y, h, h}, BtnSplit, "sidebar-minimalistic", g.split);
     drawField(cr, {searchX, y, searchW, h}, SearchField, pane().search, 1, i18n::tr("Search"), true);
-    discButton(cr, {viewX, y, h, h}, BtnView, pane().mode == ViewMode::Icons ? "widget" : pane().mode == ViewMode::Compact ? "widget-2" : "list");
     discButton(cr, {sortX, y, h, h}, BtnSort, pane().descending ? "sort-from-top-to-bottom" : "sort-from-bottom-to-top");
-    discButton(cr, {styleX, y, h, h}, BtnStyle, "palette");
-    discButton(cr, {hiddenX, y, h, h}, BtnHidden, pane().showHidden ? "eye" : "eye-closed", pane().showHidden);
+    discButton(cr, {settingsX, y, h, h}, BtnSettings, "settings");
     discButton(cr, {closeX, y, h, h}, BtnClose, "close-circle", false, true);
 }
 

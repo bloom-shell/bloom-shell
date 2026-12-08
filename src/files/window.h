@@ -69,9 +69,17 @@ void rebuildView() {
     g.dirty = true;
 }
 void markFavorites(std::vector<Entry>& entries) { for (Entry& e : entries) e.favorite = e.dir && g.favorites.count(e.path) > 0; }
-void sortPaneEntries() {
-    markFavorites(pane().entries);
-    sortEntries(pane().entries, pane().sort, pane().descending, pane().foldersFirst, pane().hiddenLast, g.favoritesFirst);
+void sortPaneEntries(Pane& p) {
+    markFavorites(p.entries);
+    sortEntries(p.entries, p.sort, p.descending, p.foldersFirst, p.hiddenLast, g.favoritesFirst);
+}
+bool applyInheritedSort(Pane& p) {
+    const Sort sort = p.directoryView.sort.value_or(g.defaultView.sort);
+    const bool descending = p.directoryView.descending.value_or(p.directoryView.sort ? false : g.defaultView.descending);
+    const bool changed = p.sort != sort || p.descending != descending;
+    p.sort = sort;
+    p.descending = descending;
+    return changed;
 }
 void applyListing(Listing& l) {
     if (l.dir != pane().cwd) return;
@@ -80,14 +88,13 @@ void applyListing(Listing& l) {
         p.directoryView = l.view;
         static_cast<FolderView&>(p) = g.defaultView;
         p.mode = l.view.mode.value_or(p.mode);
-        p.sort = l.view.sort.value_or(p.sort);
-        p.descending = l.view.descending.value_or(l.view.sort ? false : p.descending);
+        applyInheritedSort(p);
         p.foldersFirst = l.view.foldersFirst.value_or(p.foldersFirst);
         p.hiddenLast = l.view.hiddenLast.value_or(p.hiddenLast);
         p.showHidden = l.view.showHidden.value_or(p.showHidden);
     }
     pane().entries = std::move(l.entries);
-    sortPaneEntries();
+    sortPaneEntries(p);
     pane().loading = false;
     pane().loadError = l.error;
     std::set<std::string> present;
@@ -104,7 +111,7 @@ void applyListing(Listing& l) {
 void saveViewPrefs(bool updateDefaults = false);
 void resort(bool updateDefaults = false) {
     saveViewPrefs(updateDefaults);
-    sortPaneEntries();
+    sortPaneEntries(pane());
     rebuildView();
 }
 
@@ -155,6 +162,14 @@ std::optional<Sort> sortByName(const std::string& name) {
     return static_cast<Sort>(it - std::begin(sortNames));
 }
 
+std::optional<std::pair<Sort, bool>> readSortPrefs() {
+    std::ifstream sort(sortPrefsFile());
+    std::string name, order;
+    if (sort >> name >> order && (order == "0" || order == "1"))
+        if (const auto by = sortByName(name)) return std::pair{*by, order == "1"};
+    return std::nullopt;
+}
+
 void saveViewPrefs(bool updateDefaults) {
     if (g.pick.on) return;
     static const char* modes[] = {"icons", "details", "compact"};
@@ -196,13 +211,9 @@ void loadViewPrefs() {
         else if (k == "icons") g.iconStyle = v == "classic" ? IconStyle::Classic : v == "manila" ? IconStyle::Manila : v == "tonal" ? IconStyle::Tonal : v == "stack" ? IconStyle::Stack : v == "squircle" ? IconStyle::Squircle : IconStyle::Expressive;
     }
     // Older installations keep both settings in the shared preference file.
-    std::ifstream sort(sortPrefsFile());
-    std::string name, order;
-    if (sort >> name >> order && (order == "0" || order == "1")) {
-        if (const auto by = sortByName(name)) {
-            g.defaultView.sort = *by;
-            g.defaultView.descending = order == "1";
-        }
+    if (const auto sort = readSortPrefs()) {
+        g.defaultView.sort = sort->first;
+        g.defaultView.descending = sort->second;
     }
     std::ifstream places(placesViewFile());
     if (std::getline(places, line) && (line == "compact" || line == "normal"))
@@ -220,6 +231,37 @@ void setView(ViewMode mode) {
     saveViewPrefs(true);
 }
 
+void setDefaultSort(std::optional<Sort> field, std::optional<bool> direction) {
+    std::error_code ec;
+    fs::create_directories(dataDir(), ec);
+    // Keep a change to just one setting from racing a save in another window.
+    const std::string lockPath = sortPrefsFile() + ".lock";
+    auto lock = std::unique_ptr<FILE, decltype(&std::fclose)>(std::fopen(lockPath.c_str(), "ae"), std::fclose);
+    if (!lock || flock(fileno(lock.get()), LOCK_EX) != 0) {
+        say(i18n::tr("Could not save the sort order"));
+        return;
+    }
+    const auto [savedField, savedDirection] = readSortPrefs().value_or(std::pair{g.defaultView.sort, g.defaultView.descending});
+    const Sort by = field.value_or(savedField);
+    const bool descending = direction.value_or(savedDirection);
+    const std::string value = std::string(sortNames[static_cast<int>(by)]) + (descending ? " 1\n" : " 0\n");
+    if (!g_file_set_contents(sortPrefsFile().c_str(), value.c_str(), -1, nullptr)) {
+        say(i18n::tr("Could not save the sort order"));
+        return;
+    }
+    lock.reset();
+    g.defaultView.sort = by;
+    g.defaultView.descending = descending;
+    for (int index = 0; index < 2; ++index) {
+        if (!g.split && index != g.activePane) continue;
+        Pane& p = g.panes[index];
+        if (!applyInheritedSort(p)) continue;
+        sortPaneEntries(p);
+        p.viewDirty = true;
+        g.dirty = true;
+    }
+}
+
 void rememberSort() {
     if (g.pick.on) return;
     const DirectoryView overrides = inTrash() ? DirectoryView{} : directoryView(pane().cwd);
@@ -235,20 +277,14 @@ void rememberSort() {
         } else say(i18n::tr("Could not save the folder view"));
         return;
     }
-    g.defaultView.sort = pane().sort;
-    g.defaultView.descending = pane().descending;
-    std::error_code ec;
-    fs::create_directories(dataDir(), ec);
-    const std::string value = std::string(sortNames[static_cast<int>(pane().sort)]) + (pane().descending ? " 1\n" : " 0\n");
-    if (!g_file_set_contents(sortPrefsFile().c_str(), value.c_str(), -1, nullptr))
-        say(i18n::tr("Could not save the sort order"));
+    setDefaultSort(pane().sort, pane().descending);
 }
 
 void applySort(Sort by, bool descending) {
     pane().sort = by;
     pane().descending = descending;
     rememberSort();
-    sortPaneEntries();
+    sortPaneEntries(pane());
     rebuildView();
 }
 
@@ -689,45 +725,77 @@ MenuItem folderColorMenu(const std::string& path, const std::string& current) {
     return menu;
 }
 
-void openViewMenu(bool sortMenu, bool styleMenu = false) {
-    g.menu.clear();
-    auto choice = [](const char* label, const char* icon, Act action, int arg, bool checked) {
-        auto row = item(i18n::tr(label), icon, action, arg);
-        row.checked = checked;
-        g.menu.push_back(std::move(row));
-    };
-    if (styleMenu) {
-        const char* labels[] = {"Classic tiles", "Manila folders", "Flat and tonal", "Paper stack", "Squircle sheets", "Expressive"};
-        const char* icons[] = {"widget", "folder", "box-minimalistic", "documents", "document-text", "stars"};
-        for (int i = 0; i < static_cast<int>(std::size(labels)); ++i) choice(labels[i], icons[i], Act::SetIconStyle, i, i == static_cast<int>(g.iconStyle));
-    } else if (sortMenu) {
-        const char* labels[] = {"Name", "Size", "Date Modified", "Type", "Extension", "Last Accessed", "Date Created"};
-        for (int i = 0; i < static_cast<int>(std::size(labels)); ++i)
-            choice(labels[i], "", Act::SetSort, i, i == static_cast<int>(pane().sort));
-        g.menu.push_back(separatorItem());
-        choice("Ascending", "alt-arrow-up", Act::SortOrder, 0, !pane().descending);
-        choice("Descending", "alt-arrow-down", Act::SortOrder, 1, pane().descending);
-        g.menu.push_back(separatorItem());
-        choice("Folders First", "folder", Act::FoldersFirst, 0, pane().foldersFirst);
-        choice("Favorites First", "star", Act::FavoritesFirst, 0, g.favoritesFirst);
-        choice("Hidden Files Last", "eye-closed", Act::HiddenLast, 0, pane().hiddenLast);
-    } else {
-        choice("Icons", "widget", Act::SetView, static_cast<int>(ViewMode::Icons), pane().mode == ViewMode::Icons);
-        choice("Details", "list", Act::SetView, static_cast<int>(ViewMode::Details), pane().mode == ViewMode::Details);
-        choice("Compact", "widget-2", Act::SetView, static_cast<int>(ViewMode::Compact), pane().mode == ViewMode::Compact);
-        if (!g.pick.on && !inTrash()) {
-            g.menu.push_back(separatorItem());
-            g.menu.push_back(item(i18n::tr("Save View for This Folder"), "diskette", Act::SaveFolderView));
-        }
-    }
+MenuItem checkedItem(const char* label, const char* icon, Act action, int arg, bool checked) {
+    auto row = item(i18n::tr(label), icon, action, arg);
+    row.checked = checked;
+    return row;
+}
+
+std::vector<MenuItem> sortChoices(const FolderView& view, Act fieldAction, Act directionAction) {
+    std::vector<MenuItem> rows;
+    const char* labels[] = {"Name", "Size", "Date Modified", "Type", "Extension", "Last Accessed", "Date Created"};
+    for (int i = 0; i < static_cast<int>(std::size(labels)); ++i)
+        rows.push_back(checkedItem(labels[i], "", fieldAction, i, i == static_cast<int>(view.sort)));
+    rows.push_back(separatorItem());
+    rows.push_back(checkedItem("Ascending", "alt-arrow-up", directionAction, 0, !view.descending));
+    rows.push_back(checkedItem("Descending", "alt-arrow-down", directionAction, 1, view.descending));
+    return rows;
+}
+
+void openToolbarMenu() {
     g.menuOpen = true;
     g.menuSub = -1; g.menuNested = -1; g.menuOffset = 0;
     g.subPending = -2;
     g.menuX = g.px;
     g.menuY = g.py;
-    for (const Hit& h : g.hits)  // dropped under the toolbar button, never over it
+    for (const Hit& h : g.hits)  // Drop the menu below its toolbar button.
         if (h.id == g.hoverId && h.arg == 0) { g.menuX = h.r.x; g.menuY = h.r.y + h.r.h + 6; break; }
     g.dirty = true;
+}
+
+void openSortMenu() {
+    g.menu = sortChoices(pane(), Act::SetSort, Act::SortOrder);
+    g.menu.push_back(separatorItem());
+    g.menu.push_back(checkedItem("Folders First", "folder", Act::FoldersFirst, 0, pane().foldersFirst));
+    g.menu.push_back(checkedItem("Favorites First", "star", Act::FavoritesFirst, 0, g.favoritesFirst));
+    g.menu.push_back(checkedItem("Hidden Files Last", "eye-closed", Act::HiddenLast, 0, pane().hiddenLast));
+    openToolbarMenu();
+}
+
+void openSettingsMenu() {
+    auto view = item(i18n::tr("View"), "widget", Act::None);
+    view.children = {
+        checkedItem("Icons", "widget", Act::SetView, static_cast<int>(ViewMode::Icons), pane().mode == ViewMode::Icons),
+        checkedItem("Details", "list", Act::SetView, static_cast<int>(ViewMode::Details), pane().mode == ViewMode::Details),
+        checkedItem("Compact", "widget-2", Act::SetView, static_cast<int>(ViewMode::Compact), pane().mode == ViewMode::Compact),
+    };
+    if (!g.pick.on && !inTrash()) {
+        view.children.push_back(separatorItem());
+        view.children.push_back(item(i18n::tr("Save View for This Folder"), "diskette", Act::SaveFolderView));
+    }
+
+    auto style = item(i18n::tr("Icon Style"), "palette", Act::None);
+    const char* labels[] = {"Classic tiles", "Manila folders", "Flat and tonal", "Paper stack", "Squircle sheets", "Expressive"};
+    const char* icons[] = {"widget", "folder", "box-minimalistic", "documents", "document-text", "stars"};
+    for (int i = 0; i < static_cast<int>(std::size(labels)); ++i)
+        style.children.push_back(checkedItem(labels[i], icons[i], Act::SetIconStyle, i, i == static_cast<int>(g.iconStyle)));
+
+    g.menu.clear();
+    g.menu.push_back(std::move(view));
+    g.menu.push_back(std::move(style));
+    g.menu.push_back(checkedItem("Show Hidden Files", "eye", Act::Hidden, 0, pane().showHidden));
+    if (!g.pick.on) {
+        auto sort = item(i18n::tr("Default Sort"), "sort-from-top-to-bottom", Act::None);
+        FolderView defaults = g.defaultView;
+        if (const auto saved = readSortPrefs()) {
+            defaults.sort = saved->first;
+            defaults.descending = saved->second;
+        }
+        sort.children = sortChoices(defaults, Act::SetDefaultSort, Act::DefaultSortOrder);
+        g.menu.push_back(separatorItem());
+        g.menu.push_back(std::move(sort));
+    }
+    openToolbarMenu();
 }
 
 void buildMenu(bool onItem) {
@@ -913,6 +981,8 @@ void runAct(const MenuItem& m) {
         case Act::SetIconStyle: g.iconStyle = static_cast<IconStyle>(std::clamp(m.arg, 0, 5)); saveViewPrefs(); g.dirty = true; break;
         case Act::SetSort: if (pane().sort != static_cast<Sort>(m.arg)) setSort(static_cast<Sort>(m.arg)); break;
         case Act::SortOrder: applySort(pane().sort, m.arg != 0); break;
+        case Act::SetDefaultSort: setDefaultSort(static_cast<Sort>(m.arg), std::nullopt); break;
+        case Act::DefaultSortOrder: setDefaultSort(std::nullopt, m.arg != 0); break;
         case Act::ToggleFavorite: {
             const auto sel = selectedEntries();
             if (sel.size() == 1 && sel[0]->dir) {
@@ -1426,10 +1496,8 @@ void onClick(uint32_t button) {
             if (g.pick.save) openDialog(Dlg::SaveAs, g.pick.name);
             else if (auto targets = pickTargets(); !targets.empty()) commitPick(std::move(targets));
             break;
-        case BtnView: openViewMenu(false); break;
-        case BtnStyle: openViewMenu(false, true); break;
+        case BtnSettings: openSettingsMenu(); break;
         case BtnSplit: toggleSplit(); break;
-        case BtnHidden: toggleHidden(); break;
         case BtnGit: setGitDashboard(pane().cwd, !gitDashboardPreferred(pane().cwd)); pane().scroll = 0; break;
         case GitBtn: gitDo(static_cast<GitAct>(g.hoverArg)); break;
         case GitCommit: copyCommit(g.hoverArg); break;
@@ -1439,7 +1507,7 @@ void onClick(uint32_t button) {
         case BtnGo: submitAddress(); break;
         case BtnSort:
             if (g.hoverArg >= 10) setSort(static_cast<Sort>(g.hoverArg - 10));
-            else openViewMenu(true);
+            else openSortMenu();
             break;
         case SearchField: g.focus = 1; clickField(1); break;
         case SearchClear: pane().search = {}; pane().viewDirty = true; g.dirty = true; break;
