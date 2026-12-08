@@ -1832,6 +1832,17 @@ void musicDiscM3(cairo_t* cr, const App& app, double x, double y, double w, doub
     }
 }
 
+void drawPlayerMuteBadge(cairo_t* cr, const App& app, const Rect& r, int diameter = 16) {
+    const int glyph = diameter - 4;
+    const double x = std::min(r.x + r.w / 2 + 5, r.x + r.w - diameter);
+    const double y = std::min(r.y + r.h / 2 + 5, r.y + r.h - diameter);
+    roundedRect(cr, x, y, diameter, diameter, diameter / 2);
+    setSource(cr, app.color("error_container"));
+    cairo_fill(cr);
+    drawIcon(cr, "volume_off", x + (diameter - glyph) / 2,
+             y + (diameter - glyph) / 2, glyph, app.color("on_error_container"));
+}
+
 void drawSide(Bar& bar) {
     App& app = *bar.app;
     BarInkScope inkScope(app);
@@ -1856,6 +1867,8 @@ void drawSide(Bar& bar) {
     PangoLayout* layout = pango_cairo_create_layout(cr);
     int tw = 0, th = 0;
     const std::vector<SideItem> items = sideItems(bar);
+    const bool showPlayerMute = app.cfg.mediaMuteBadge && app.muted && std::none_of(items.begin(), items.end(),
+        [](const SideItem& item) { return item.id == HitVolume; });
     Rect aiBox;
     int aiFirst = -1;
     for (const SideItem& s : items)
@@ -1891,7 +1904,11 @@ void drawSide(Bar& bar) {
         if (it.id == HitDrives) { drivesSidePaint(cr, app, r, hot); continue; }
         if (it.id == HitPrivacy) { privacySidePaint(cr, app, r); continue; }
         if (it.id == HitActiveWindow) { awinPaint(cr, app, layout, r.x, r.y, r.w, r.h, true, hot); continue; }
-        if (it.id == HitMedia && !app.musicStatus.empty() && musicM3(app)) { musicDiscM3(cr, app, r.x, r.y, r.w, r.h, hot); continue; }
+        if (it.id == HitMedia && !app.musicStatus.empty() && musicM3(app)) {
+            musicDiscM3(cr, app, r.x, r.y, r.w, r.h, hot);
+            if (showPlayerMute) drawPlayerMuteBadge(cr, app, r);
+            continue;
+        }
         if (it.id == HitKeyboard) { kbdPaint(cr, app, layout, r.x, r.y, r.w, r.h, true, hot); continue; }
         if (it.id >= kHitAi && it.id < kHitAi + 2) {
             if (it.id == aiFirst && paintStyle(app, "aiusage") == "m3") {
@@ -2084,7 +2101,7 @@ void drawSide(Bar& bar) {
                 } else setSource(cr, app.color("surface_container_high"));
                 cairo_fill(cr);
             }
-            const char* ic = "music-note";
+            const char* ic = showPlayerMute && app.musicStatus.empty() ? "volume_off" : "music-note";
             Color ink = app.color(app.musicStatus == "Playing" ? "primary" : "on_surface");
             if (it.id == HitNetwork) {
                 ic = app.netKind == "wifi" ? "wifi" : app.netKind == "ethernet" ? "settings_ethernet" : app.netKind == "vpn" ? "vpn_lock" : "link_broken";
@@ -2102,6 +2119,7 @@ void drawSide(Bar& bar) {
                 if (netIconShown(app)) drawIcon(cr, ic, r.x + (r.w - 22) / 2.0, r.y + (40 - 22) / 2.0, 22, ink, hot);
                 if (netSpeedShown(app)) drawNetSpeed(cr, app, r.x, r.y + (netIconShown(app) ? 40 : 0), r.w, kNetSpeedH, false, genericFrame(frameStyle) || m3Frame ? &framed : nullptr);
             } else drawIcon(cr, ic, r.x + (r.w - 22) / 2.0, r.y + (r.h - 22) / 2.0, 22, ink, hot || rec);
+            if (it.id == HitMedia && showPlayerMute && !app.musicStatus.empty()) drawPlayerMuteBadge(cr, app, r);
         } else if (it.id == HitLauncher || it.id == HitPower || it.id == HitTools) {
             const std::string style = paintStyle(app, it.id == HitLauncher ? "launcher" : it.id == HitTools ? "tools" : "power");
             Color ink = app.color("on_surface");
@@ -2917,6 +2935,8 @@ void draw(Bar& bar) {
                 {base + placement.closed, y, wsSpecialCompactWidth(bar, app.closedSpecial), kSpecialWsHeight}, false, HitSpecialWsClosed);
     }
 
+    const bool showPlayerMute = app.cfg.mediaMuteBadge && app.muted && hasSlot(bar, "media") && !hasSlot(bar, "volume");
+    const char* playerIcon = showPlayerMute && app.musicStatus.empty() ? "volume_off" : "music_note";
     if (hasSlot(bar, "media") && mediaHorizontalCompact(app)) {
         const double x = musicX(bar), y = (bar.height - kQuickBox) / 2.0;
         const bool hot = app.hoverBar == &bar && hitTest(bar, app.pointerX, app.pointerY) == HitMedia;
@@ -2926,11 +2946,11 @@ void draw(Bar& bar) {
             const std::string style = paintStyle(app, "media");
             Color ink = styleFrame(cr, app, style, x, y, kMediaCompactWidth, kQuickBox, hot);
             if (!genericFrame(style) && app.musicStatus == "Playing") ink = app.color("primary");
-            drawIcon(cr, "music-note", x + (kMediaCompactWidth - 22) / 2.0, y + (kQuickBox - 22) / 2.0, 22, ink, hot);
+            drawIcon(cr, playerIcon, x + (kMediaCompactWidth - 22) / 2.0, y + (kQuickBox - 22) / 2.0, 22, ink, hot);
         }
     }
-    if (hasSlot(bar, "media") && !mediaHorizontalCompact(app) && musicProgress(app)) musicPaintProgress(cr, app, bar, layout, font);
-    if (hasSlot(bar, "media") && !mediaHorizontalCompact(app) && musicM3(app)) musicPaintM3(cr, app, bar, layout, font);
+    if (hasSlot(bar, "media") && !mediaHorizontalCompact(app) && musicProgress(app)) musicPaintProgress(cr, app, bar, layout, font, playerIcon);
+    if (hasSlot(bar, "media") && !mediaHorizontalCompact(app) && musicM3(app)) musicPaintM3(cr, app, bar, layout, font, playerIcon);
     if (hasSlot(bar, "media") && !mediaHorizontalCompact(app) && !musicM3(app) && !musicProgress(app)) {
         const std::string style = widgetStyle(app, "media");
         const Hit hit = app.hoverBar == &bar ? hitTest(bar, app.pointerX, app.pointerY) : HitNone;
@@ -2962,7 +2982,7 @@ void draw(Bar& bar) {
             cairo_fill(cr);
             cairo_restore(cr);
             const double noteS = 18 * scale;
-            drawIcon(cr, "music_note", mx + (cov - noteS) / 2.0, artY + (cov - noteS) / 2.0, noteS, framed ? ink : app.color("on_surface_variant"));
+            drawIcon(cr, playerIcon, mx + (cov - noteS) / 2.0, artY + (cov - noteS) / 2.0, noteS, framed ? ink : app.color("on_surface_variant"));
         }
 
         if (musicHasText(app)) {
@@ -3023,6 +3043,20 @@ void draw(Bar& bar) {
                 cairo_fill(cr);
             }
             drawIcon(cr, icons[i], ix + (kQuickBox - 18) / 2.0, by + (kQuickBox - 18) / 2.0, 18, framed ? ink : app.color("on_surface"), hot);
+        }
+    }
+
+    if (showPlayerMute && !app.musicStatus.empty()) {
+        const double height = bar.height, x = musicX(bar);
+        if (mediaHorizontalCompact(app))
+            drawPlayerMuteBadge(cr, app, {x, 0, kMediaCompactWidth, height});
+        else if (musicProgress(app))
+            drawPlayerMuteBadge(cr, app, {x, 0, kProgRing + kProgGap, height});
+        else if (musicM3(app))
+            drawPlayerMuteBadge(cr, app, {x + kM3SidePad, 0, kM3Disc, height});
+        else {
+            const double cover = musicCoverPx(app);
+            drawPlayerMuteBadge(cr, app, {x + musicPad(app), (height - cover) / 2, cover + 2, cover + 2}, 13);
         }
     }
 

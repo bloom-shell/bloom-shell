@@ -598,7 +598,7 @@ void drawProgressDisc(cairo_t* cr, const App&, double cx, double cy, double radi
     cairo_paint(cr);
 }
 double mediaPositionNow(const MediaPanel& M);  // (13_media_panel.inc)
-void musicPaintProgress(cairo_t* cr, const App& app, const Bar& bar, PangoLayout* layout, PangoFontDescription* restore) {
+void musicPaintProgress(cairo_t* cr, const App& app, const Bar& bar, PangoLayout* layout, PangoFontDescription* restore, const char* playerIcon) {
     const double cy = static_cast<double>(bar.height) / 2.0, x0 = musicX(bar), R = kProgRing / 2.0;
     const bool playing = app.musicStatus == "Playing";
     const double frac = app.media.length > 0 ? std::clamp(mediaPositionNow(app.media) / app.media.length, 0.0, 1.0) : 0.0;
@@ -618,7 +618,7 @@ void musicPaintProgress(cairo_t* cr, const App& app, const Bar& bar, PangoLayout
     }
     cairo_restore(cr);
     constexpr double icon = 12;
-    drawIcon(cr, playing ? "pause" : "music_note", x0 + R - icon / 2, cy - icon / 2, icon, app.color("on_surface"), true);
+    drawIcon(cr, playing ? "pause" : playerIcon, x0 + R - icon / 2, cy - icon / 2, icon, app.color("on_surface"), true);
 
     PangoFontDescription* font = pango_font_description_from_string(kProgFont);
     pango_layout_set_font_description(layout, font);
@@ -635,7 +635,7 @@ void musicPaintProgress(cairo_t* cr, const App& app, const Bar& bar, PangoLayout
     pango_layout_set_ellipsize(layout, PANGO_ELLIPSIZE_NONE);
     pango_layout_set_font_description(layout, restore);
 }
-void musicPaintM3(cairo_t* cr, const App& app, const Bar& bar, PangoLayout* layout, PangoFontDescription* restore) {
+void musicPaintM3(cairo_t* cr, const App& app, const Bar& bar, PangoLayout* layout, PangoFontDescription* restore, const char* playerIcon) {
     const Hit hit = app.hoverBar == &bar ? hitTest(bar, app.pointerX, app.pointerY) : HitNone;
     const double cy = static_cast<double>(bar.height) / 2.0, x0 = musicX(bar);
     const double artD = kM3Disc, artR = artD / 2.0, cov0 = x0 + kM3SidePad, px = x0 + musicCtrlX(app), nx = px + kMediaNextX;
@@ -659,7 +659,7 @@ void musicPaintM3(cairo_t* cr, const App& app, const Bar& bar, PangoLayout* layo
         cairo_paint(cr);
         cairo_restore(cr);
     } else {
-        drawIcon(cr, "music_note", cov0 + (artD - kMediaIcon) / 2.0, cy - kMediaIcon / 2.0, kMediaIcon, app.color("on_secondary_container"));
+        drawIcon(cr, playerIcon, cov0 + (artD - kMediaIcon) / 2.0, cy - kMediaIcon / 2.0, kMediaIcon, app.color("on_secondary_container"));
     }
 
     PangoFontDescription* artistFont = pango_font_description_from_string("Sans 9");

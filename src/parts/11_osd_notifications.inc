@@ -46,7 +46,8 @@ void drawOsd(App& app) {
 
     const double v = std::clamp(o.shown, 0.0, 1.0);
     const double fillH = v > 0 ? std::max(h * v, w) : 0;
-    const bool loud = o.kind != OsdBrightness && !app.muted && volLoud(app.volume);  // above 100 % the fill changes colour
+    const bool muted = o.kind != OsdBrightness && app.muted;
+    const bool loud = o.kind != OsdBrightness && !muted && volLoud(app.volume);  // above 100 % the fill changes colour
     const Color track = app.color("secondary_container"), fill = app.color(loud ? "tertiary" : "primary");
     const char* onFillName = loud ? "on_tertiary" : "on_primary";
     const double trackH = std::max(0.0, h - fillH - (v > 0 ? kOsdGap : 0));
@@ -74,16 +75,16 @@ void drawOsd(App& app) {
     const double ox = kOsdShadowRoom, oy = kOsdShadowRoom;
 
     {
-        const int percent = o.kind == OsdBrightness ? std::clamp(app.brightness, 0, 100) : (app.muted ? 0 : std::max(0, app.volume));
+        const int percent = o.kind == OsdBrightness ? std::clamp(app.brightness, 0, 100) : std::max(0, app.volume);
         PangoLayout* layout = pango_cairo_create_layout(cr);
         PangoFontDescription* fd = pango_font_description_from_string("Sans Bold 9");
         pango_layout_set_font_description(layout, fd);
-        const std::string label = std::to_string(percent) + "%";
+        const std::string label = muted ? i18n::tr("Muted") : std::to_string(percent) + "%";
         pango_layout_set_text(layout, label.c_str(), -1);
         int tw = 0, th = 0;
         pango_layout_get_pixel_size(layout, &tw, &th);
         const bool onTrack = trackH >= 16 + 10 + th + 8;
-        setSource(cr, app.color(onTrack ? "on_secondary_container" : onFillName));
+        setSource(cr, app.color(muted ? "error" : onTrack ? "on_secondary_container" : onFillName));
         if (horiz) cairo_move_to(cr, ox + h - 16 - 10 - tw, oy + (w - th) / 2.0);
         else cairo_move_to(cr, ox + (w - tw) / 2.0, oy + 16 + 10);
         pango_cairo_show_layout(cr, layout);
@@ -93,10 +94,10 @@ void drawOsd(App& app) {
 
     const char* icon;
     if (o.kind == OsdBrightness) icon = "brightness_6";
-    else icon = app.muted || app.volume == 0 ? "volume_off" : app.volume < 50 ? "volume_down" : "volume_up";
+    else icon = muted ? "volume_off" : app.volume < 50 ? "volume_down" : "volume_up";
     const double isz = 28, ix = horiz ? ox + 17 : ox + (w - isz) / 2, iy = horiz ? oy + (w - isz) / 2 : oy + h - isz - 17;
     const bool onFill = fillH > isz + 17 + 6;
-    drawIcon(cr, icon, ix, iy, static_cast<int>(isz), app.color(onFill ? onFillName : "on_secondary_container"), true);
+    drawIcon(cr, icon, ix, iy, static_cast<int>(isz), app.color(muted ? "error" : onFill ? onFillName : "on_secondary_container"), true);
 
     {
         const double rev = std::clamp(o.anim.reveal, 0.0, 1.0), dist = 36;
@@ -166,6 +167,9 @@ void showOsd(App& app, int kind) {
     if (o.open() && osdPosition(app, o.kind) != osdPosition(app, kind)) closeOsd(app);
     o.kind = kind;
     o.target = osdLevel(app, kind);
+    // The fill has a minimum size above zero, so easing to zero keeps a full
+    // circle visible until the last frame. Clear it as soon as volume hits zero.
+    if (kind == OsdVolume && o.target == 0) o.shown = 0;
     o.hideAt = std::chrono::steady_clock::now() + std::chrono::milliseconds(app.cfg.osdTimeout);
     if (o.open()) {
         if (popIsOut(o.anim)) popReverse(o.anim, std::chrono::steady_clock::now());
