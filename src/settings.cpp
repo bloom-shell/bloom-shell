@@ -421,6 +421,7 @@ std::vector<Page> makePages() {
         {Slider, "groupSpacing", "Spacing", "The space between the cells of the bar. 2 px by default.", {}, 2, 6, 1, "px"},
         {Slider, "sideBarSpacing", "Spacing", "The space between the widgets of the bar. 4 px by default.", {}, 0, 24, 1, "px"},
         {Widgets, "layoutEditor", "Widgets", "Drag a widget to move it between the left, center and right of the bar (top, middle and bottom in a vertical one). Right-click one to hide it, or drop it on Hidden."},
+        {Choice, "barCenterAnchor", "Pin to the middle", "Keeps this widget of the center exactly in the middle of the screen; the others of the center move around it. None centers the whole group.", {{"", "None"}}},
         {Choice, "workspaceStyle", "Workspaces", "Icons, numbered squares, dots, a pill, ticks or numbered rings.", {{"icons", "Icons"}, {"default", "Squares"}, {"gnome", "Dots"}, {"pill", "Pill"}, {"bar", "Bars"}, {"ring", "Rings"}, {"m3", "M3"}}},
         {Choice, "workspaceStyle", "Workspaces", "Dots or M3: the group styles use these two.", {{"gnome", "Dots"}, {"m3", "M3"}}},
         {Choice, "workspaceNumbers", "Numbers style", "How the workspaces are numbered: 1 2 3, Roman numerals (I II III) or Chinese characters (一 二 三). Only the looks that show numbers.", {{"normal", "Normal"}, {"roman", "Roman"}, {"han", "Han chars"}}},
@@ -1074,6 +1075,7 @@ void loadConfig() {
     g.val.insert({"aiWindow", "weekly"});
     g.val.insert({"launchWrapper", ""});
     g.val.insert({"launchWrapperArg", "command"});
+    g.val.insert({"barCenterAnchor", ""});
     g.val.insert({"barShadow", "0"});
     g.val.insert({"dynamicIsland", "0"});
     g.val.insert({"islandClick", "0"});
@@ -1234,6 +1236,14 @@ void loadConfig() {
         const size_t b = t.find(key), e = b == std::string::npos ? b : t.find('}', b);
         g.otherLayout = e == std::string::npos ? "" : t.substr(b, e - b);
     }
+    for (auto& pg : g.pages)  // the widgets of the center that can be pinned to the middle
+        for (auto& r : pg.rows) {
+            if (r.key != "barCenterAnchor") continue;
+            r.opts = {{"", "None"}};
+            for (const std::string& id : g.lay[1])
+                for (const ModInfo& m : kMods)
+                    if (id == m.id && id != "divider") r.opts.push_back({id, m.label});
+        }
     loadWidgetStates();
     if (g.focusRow < 0) g.configStamp = mtimeOf(configPath());
     loadColors();
@@ -3122,6 +3132,7 @@ bool rowAvailable(const Row& r) {
     if (r.key == "aiCodexWindow" || r.key == "aiCodexResetFormat" || r.key == "aiCodexPercent" || r.key == "aiCodexResets") return moduleUsed("aiusage");
     if (r.key == "aiClaude" || r.key == "aiCodex" || r.key == "aiTokenLimit") return moduleUsed("aiusage");
     if (r.key == "aiMain" || r.key == "aiWindow") return moduleUsed("aiusage");
+    if (r.key == "barCenterAnchor") return g.val["barStyle"] == "m3e" && g.val["layoutFor"] != "v" && g.lay[1].size() > 1;
     if (r.key == "launchWrapperArg") return g.val["launchWrapper"].find_first_not_of(" \t") != std::string::npos;
     return true;
 }
