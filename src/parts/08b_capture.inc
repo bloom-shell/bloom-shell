@@ -842,6 +842,42 @@ void captureRecordStart(App& app) {
     drawAll(app);
 }
 
+// The frozen frame, as grim writes it to a pipe: a binary PPM (P6, 8 bits), read straight into an image. No file on the disk, and no PNG
+// to compress and decode (about half a second on a big screen).
+cairo_surface_t* capFromPpm(const std::string& ppm) {
+    size_t at = 0;
+    auto field = [&](long& v) {
+        while (at < ppm.size()) {
+            if (ppm[at] == '#') { while (at < ppm.size() && ppm[at] != '\n') at++; }
+            else if (std::isspace(static_cast<unsigned char>(ppm[at]))) at++;
+            else break;
+        }
+        const size_t from = at;
+        while (at < ppm.size() && std::isdigit(static_cast<unsigned char>(ppm[at]))) at++;
+        if (at == from) return false;
+        v = std::strtol(ppm.c_str() + from, nullptr, 10);
+        return true;
+    };
+    long w = 0, h = 0, max = 0;
+    if (ppm.compare(0, 2, "P6") != 0) return nullptr;
+    at = 2;
+    if (!field(w) || !field(h) || !field(max) || w <= 0 || h <= 0 || max != 255 || at >= ppm.size()) return nullptr;
+    at++;  // (one white space, then the pixels)
+    if (ppm.size() - at < static_cast<size_t>(w) * h * 3) return nullptr;
+    cairo_surface_t* out = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, w, h);
+    if (cairo_surface_status(out) != CAIRO_STATUS_SUCCESS) { cairo_surface_destroy(out); return nullptr; }
+    cairo_surface_flush(out);
+    unsigned char* px = cairo_image_surface_get_data(out);
+    const int stride = cairo_image_surface_get_stride(out);
+    const unsigned char* src = reinterpret_cast<const unsigned char*>(ppm.data()) + at;
+    for (long y = 0; y < h; y++) {
+        uint32_t* row = reinterpret_cast<uint32_t*>(px + y * stride);
+        for (long x = 0; x < w; x++, src += 3) row[x] = 0xff000000u | (uint32_t(src[0]) << 16) | (uint32_t(src[1]) << 8) | src[2];
+    }
+    cairo_surface_mark_dirty(out);
+    return out;
+}
+
 void openCapture(App& app, bool record, int autoAct) {
     Capture& c = app.cap;
     if (c.open() || !app.compositor || !app.layerShell || !app.shm) return;
@@ -855,14 +891,10 @@ void openCapture(App& app, bool record, int autoAct) {
         in >> mon >> monX >> monY;
     }
     if (mon.empty()) return;
-    std::filesystem::create_directories(capCacheDir());
-    const std::string shot = capCacheDir() + "/capture-shot.png";
-    unlink(shot.c_str());
     const std::string windowMonitor = app.cfg.screenshotWindows && !record && !autoAct && wmKind() == Wm::Hyprland
         ? capWindowMonitor(mon) : "";
-    captureArgv({"grim", "-o", mon, shot});
-    GdkPixbuf* pb = gdk_pixbuf_new_from_file(shot.c_str(), nullptr);
-    if (!pb) { runDetached({"notify-send", "-a", "bloom", "Screenshot", "The screen could not be captured (is grim installed?)"}); return; }
+    cairo_surface_t* frame = capFromPpm(captureArgv({"grim", "-t", "ppm", "-o", mon, "-"}));
+    if (!frame) { runDetached({"notify-send", "-a", "bloom", "Screenshot", "The screen could not be captured (is grim installed?)"}); return; }
     c = Capture{};
     c.record = record;
     c.autoAct = autoAct;
@@ -872,9 +904,7 @@ void openCapture(App& app, bool record, int autoAct) {
     c.monName = mon;
     c.monX = monX;
     c.monY = monY;
-    c.shot = surfaceFromPixbuf(pb);
-    g_object_unref(pb);
-    c.shotFile = shot;
+    c.shot = frame;
     capLoadWindows(c, windowMonitor);
     c.surface = wl_compositor_create_surface(app.compositor);
     attachScale(app, c.scale, c.surface, [&app] { captureRedraw(app); });
