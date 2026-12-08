@@ -527,9 +527,16 @@ void commitDialog() {
         const std::string to = (fs::path(pane().cwd) / name).string();
         if (fs::exists(fs::symlink_status(to, ec))) { say(i18n::tr("A file with that name already exists")); return; }
         ec.clear();  // (looking for a name that is not there leaves "No such file" in ec: that is the good answer, not an error of the creation)
-        if (kind == Dlg::NewFolder) fs::create_directory(to, ec);
+        if (kind == Dlg::NewFolder) {
+            if (!fs::create_directory(to, ec) && !ec) ec = std::make_error_code(std::errc::file_exists);
+        }
         else { const int fd = open(to.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW, 0644); if (fd >= 0) close(fd); else ec = std::error_code(errno, std::generic_category()); }
         if (ec) { say(ec.message()); return; }
+        if (kind == Dlg::NewFolder && g.pick.on) {
+            closeDialog();
+            navigate(to);
+            return;
+        }
         pane().selectAfter = {to};
     }
     closeDialog();
@@ -1223,7 +1230,7 @@ bool handleKey(uint32_t key) {
     if (ctrl && (sym == XKB_KEY_q || sym == XKB_KEY_w)) { g.running = false; return false; }
     if (g.pick.on && g.focus == 0 && sym == XKB_KEY_Escape) { g.running = false; return false; }
     if (g.pick.on && (sym == XKB_KEY_F3 || sym == XKB_KEY_F2 || sym == XKB_KEY_Delete ||
-        (ctrl && (sym == XKB_KEY_x || sym == XKB_KEY_v || (shift && xkb_keysym_to_lower(sym) == XKB_KEY_n)))))
+        (ctrl && (sym == XKB_KEY_x || sym == XKB_KEY_v))))
         return false;
     if (sym == XKB_KEY_F3) {
         if (ctrl && g.split) focusPane(1 - g.activePane);
@@ -1255,8 +1262,9 @@ bool handleKey(uint32_t key) {
                 return true;
             }
             case XKB_KEY_space: if (pane().cursor >= 0 && pane().cursor < static_cast<int>(pane().view.size())) toggleOne(pane().cursor); return false;  // Ctrl+Space: toggles the one in focus
-            case XKB_KEY_N: if (shift) openDialog(Dlg::NewFolder, i18n::tr("New folder")); return false;
-            case XKB_KEY_n: if (shift) openDialog(Dlg::NewFolder, i18n::tr("New folder")); return false;
+            case XKB_KEY_N: case XKB_KEY_n:
+                if (shift && !inTrash()) openDialog(Dlg::NewFolder, i18n::tr("New folder"));
+                return false;
             default: return false;
         }
     }
@@ -1492,6 +1500,7 @@ void onClick(uint32_t button) {
         case BtnForward: goForward(); break;
         case BtnUp: goUp(); break;
         case BtnClose: g.running = false; break;
+        case BtnNew: openDialog(Dlg::NewFolder, i18n::tr("New folder")); break;
         case PickOpen:
             if (g.pick.save) openDialog(Dlg::SaveAs, g.pick.name);
             else if (auto targets = pickTargets(); !targets.empty()) commitPick(std::move(targets));
@@ -1959,7 +1968,7 @@ int run(int argc, char** argv) {
     g_measure = pango_cairo_create_layout(dcr);
 
     int wake[2];
-    if (pipe2(wake, O_CLOEXEC | O_NONBLOCK) < 0) return 1;
+    if (pipe2(wake, O_CLOEXEC | O_NONBLOCK) < 0) return g.pick.on ? 2 : 1;
     g_wakeFd = wake[1];
     for (Pane& p : g.panes) {
         p.lister->wakeFd = wake[1];

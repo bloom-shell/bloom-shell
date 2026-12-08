@@ -43,7 +43,7 @@ When you press Ctrl+O in Geany, save a download in Firefox or attach a file in a
 
 While the script runs it restarts `xdg-desktop-portal` once; programs that are already open pick the new dialog the next time they ask. Programs that bypass the portal (some Wine and old GTK 2 programs) keep their own dialog.
 
-**What the dialog does:** the same window as Fil3s, without the file operations, with a button at the bottom (*Open*, *Select* for folders or *Save*). It shows only the files the program asked for (its filter), lets you choose several files when the program allows it, and when saving asks for the name, with the one the program suggested already typed in; if the file exists you are asked to press *Save* again to replace it. Esc, or closing the window, cancels. The window is a floating one: the size is a window rule (`end4pC-fil3s-picker` in `hyprland/end4pC.lua`, 60 % of the screen wide and 70 % tall, centred).
+**What the dialog does** depends on what the program asks for. It can filter by file type, accept multiple files, select a folder, or ask for a filename when saving. Use *New folder* to create and enter a folder. If the filename already exists, press *Save* again to replace the file. Esc or closing the window cancels. The `end4pC-fil3s-picker` rule in `hyprland/end4pC.lua` centres the floating window at 60% of the screen width and 70% of its height.
 
 **Using it yourself:** `end4pC-fil3s --pick [--dir] [--save NAME] [--multiple] [--title TEXT] [--filter "*.png;*.jpg"] [folder]` prints the chosen paths, one per line, and exits with 1 when nothing was chosen, so a script can use it like `zenity --file-selection`:
 

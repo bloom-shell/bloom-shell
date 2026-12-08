@@ -984,10 +984,22 @@ void drawStatus(cairo_t* cr, const Rect& bar) {
         src(cr, ready ? mix(ink, color("primary"), hovered ? 0.12 : 0) : color("surface_container_high"));
         cairo_fill(cr);
         text(cr, verb, open.x, open.y + (open.h - 19) / 2, 14, true, ink, ready ? 1 : 0.55, open.w, 1);
+        double labelEnd = open.x;
+        if (!inTrash()) {
+            const char* folderLabel = i18n::tr("New folder");
+            const double width = textWidth(folderLabel, 14, true) + 32;
+            const Rect create{open.x - 8 - width, bar.y, width, bar.h};
+            const bool hovered = hot(create, BtnNew);
+            src(cr, color(hovered ? "surface_container_highest" : "surface_container_high"));
+            rrect(cr, create.x, create.y, create.w, create.h, create.h / 2);
+            cairo_fill(cr);
+            text(cr, folderLabel, create.x, create.y + (create.h - 19) / 2, 14, true, color("on_surface"), 1, create.w, 1);
+            labelEnd = create.x;
+        }
         std::string label = g.pick.title;
         if (targets.size() == 1) label = fs::path(targets[0]).filename().string();
         else if (targets.size() > 1) label = std::to_string(targets.size()) + " " + i18n::tr("selected");
-        text(cr, label, bar.x + 8, bar.y + (bar.h - 18) / 2, 13, false, color("on_surface_variant"), 1, bar.w - open.w - 20);
+        text(cr, label, bar.x + 8, bar.y + (bar.h - 18) / 2, 13, false, color("on_surface_variant"), 1, std::max(0.0, labelEnd - bar.x - 20));
         return;
     }
     std::string summary;
