@@ -580,14 +580,22 @@ int main(int argc, char** argv) {
             if (before >= app.updatesCheckEnd) { app.updatesChecking = false; drawAll(app); }
             else wakeIn(before + std::chrono::seconds(2));
         }
-        if ((resourcesInLayout(app) && !resItems(app).empty()) || app.resW.open()) {
-            const auto interval = std::chrono::milliseconds(app.cfg.resInterval);
-            if (app.resLast == std::chrono::steady_clock::time_point{} || before >= app.resLast + interval) {
+        const bool barResources = inBarLayout(app, "resources") && !resItems(app).empty();
+        if (barResources || app.resW.open()) {
+            const bool onBattery = app.batPresent && !app.batPlugged;
+            const auto interval = std::chrono::milliseconds(onBattery ? std::max(app.cfg.resInterval, 10000) : app.cfg.resInterval);
+            if (app.resLast == std::chrono::steady_clock::time_point{} || before >= app.resLast + interval ||
+                (app.resW.open() && !app.resW.primed)) {
                 app.resLast = before;
-                if (updateResources(app)) { drawAll(app); if (app.resW.open()) resWSync(app); }
+                const bool changed = updateResources(app);
+                if (changed && barResources) {
+                    for (auto& bar : app.bars)
+                        if (sideBar(app) || hasSlot(*bar, "resources")) draw(*bar);
+                }
+                if (app.resW.open()) resWSync(app);
             }
             wakeIn(app.resLast + interval);
-        }
+        } else app.resLast = {};
         if (netSpeedShown(app) && networkInLayout(app)) {
             const auto interval = std::chrono::milliseconds(1000);
             if (app.netPrevAt == std::chrono::steady_clock::time_point{} || before >= app.netPrevAt + interval) {

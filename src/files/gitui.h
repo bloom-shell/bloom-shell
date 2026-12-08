@@ -250,7 +250,7 @@ void drawRepoDashboard(cairo_t* cr, const Rect& area) {
     {
         std::lock_guard<std::mutex> lock(g_git.mutex);
         const auto it = g_git.repos.find(root);
-        if (it != g_git.repos.end()) info = it->second;
+        if (it != g_git.repos.end()) info = it->second.info;
         running = g_git.running;
     }
     if (!info.loaded) {

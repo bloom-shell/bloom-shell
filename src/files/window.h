@@ -1227,7 +1227,7 @@ void gitDo(GitAct act) {
         case GitAct::Web: {
             std::lock_guard<std::mutex> lock(g_git.mutex);
             const auto it = g_git.repos.find(root);
-            if (it != g_git.repos.end() && !it->second.remoteUrl.empty()) launchDetached("xdg-open", it->second.remoteUrl.c_str());
+            if (it != g_git.repos.end() && !it->second.info.remoteUrl.empty()) launchDetached("xdg-open", it->second.info.remoteUrl.c_str());
             break;
         }
         case GitAct::Files: setGitDashboard(root, false); pane().scroll = 0; break;
@@ -1238,7 +1238,7 @@ void copyCommit(int index) {
     {
         std::lock_guard<std::mutex> lock(g_git.mutex);
         const auto it = g_git.repos.find(pane().cwd);
-        if (it != g_git.repos.end() && index >= 0 && index < static_cast<int>(it->second.commits.size())) hash = it->second.commits[static_cast<size_t>(index)].hash;
+        if (it != g_git.repos.end() && index >= 0 && index < static_cast<int>(it->second.info.commits.size())) hash = it->second.info.commits[static_cast<size_t>(index)].hash;
     }
     if (!hash.empty()) { copyText({hash}); say(i18n::tr("Copied")); }
 }
