@@ -143,22 +143,33 @@ void focusPane(int index) {
     g.dirty = true;
 }
 
-// The way the lists are shown (view, order, the disk meter) is kept between runs, in ~/.local/share/end4pC/fil3s.txt.
+// Sort has its own file so saving other preferences from another window can't overwrite it.
+constexpr const char* sortNames[] = {"name", "size", "date", "type", "extension", "accessed", "created"};
+std::string sortPrefsFile() { return dataDir() + "/fil3s-sort.txt"; }
 std::string viewPrefsFile() { return dataDir() + "/fil3s.txt"; }
 std::string placesViewFile() { return dataDir() + "/fil3s-places-view"; }
 
+std::optional<Sort> sortByName(const std::string& name) {
+    const auto it = std::find(std::begin(sortNames), std::end(sortNames), name);
+    if (it == std::end(sortNames)) return std::nullopt;
+    return static_cast<Sort>(it - std::begin(sortNames));
+}
+
 void saveViewPrefs(bool updateDefaults) {
     if (g.pick.on) return;
-    static const char* sorts[] = {"name", "size", "date", "type", "extension", "accessed", "created"};
     static const char* modes[] = {"icons", "details", "compact"};
-    if (updateDefaults && pane().directoryView == DirectoryView{}) g.defaultView = pane();
+    if (updateDefaults && pane().directoryView == DirectoryView{}) {
+        g.defaultView.mode = pane().mode;
+        g.defaultView.foldersFirst = pane().foldersFirst;
+        g.defaultView.hiddenLast = pane().hiddenLast;
+    }
     const FolderView& p = g.defaultView;
     std::error_code ec;
     fs::create_directories(dataDir(), ec);
     const std::string tmp = viewPrefsFile() + ".tmp";
     {
         std::ofstream f(tmp, std::ios::trunc);
-        f << "view=" << modes[static_cast<int>(p.mode)] << "\nsort=" << sorts[static_cast<int>(p.sort)] << "\ndescending=" << (p.descending ? 1 : 0)
+        f << "view=" << modes[static_cast<int>(p.mode)] << "\nsort=" << sortNames[static_cast<int>(p.sort)] << "\ndescending=" << (p.descending ? 1 : 0)
           << "\nfoldersFirst=" << (p.foldersFirst ? 1 : 0) << "\nhiddenLast=" << (p.hiddenLast ? 1 : 0) << "\ndiskPercent=" << (g.spaceAsPercent ? 1 : 0)
           << "\ncompactPlaces=" << (g.compactPlaces ? 1 : 0) << "\nicons=" << (g.iconStyle == IconStyle::Classic ? "classic" : g.iconStyle == IconStyle::Manila ? "manila" : g.iconStyle == IconStyle::Tonal ? "tonal" : g.iconStyle == IconStyle::Stack ? "stack" : g.iconStyle == IconStyle::Squircle ? "squircle" : "expressive") << "\n";
         if (!f) return;
@@ -175,7 +186,7 @@ void loadViewPrefs() {
         {
             FolderView& p = g.defaultView;
             if (k == "view") p.mode = v == "details" ? ViewMode::Details : v == "compact" ? ViewMode::Compact : ViewMode::Icons;
-            else if (k == "sort") p.sort = v == "size" ? Sort::Size : v == "date" ? Sort::Date : v == "type" ? Sort::Type : v == "extension" ? Sort::Extension : v == "accessed" ? Sort::Accessed : v == "created" ? Sort::Created : Sort::Name;
+            else if (k == "sort") p.sort = sortByName(v).value_or(Sort::Name);
             else if (k == "descending") p.descending = v == "1";
             else if (k == "foldersFirst") p.foldersFirst = v != "0";
             else if (k == "hiddenLast") p.hiddenLast = v == "1";
@@ -184,7 +195,15 @@ void loadViewPrefs() {
         else if (k == "diskPercent") g.spaceAsPercent = v != "0";
         else if (k == "icons") g.iconStyle = v == "classic" ? IconStyle::Classic : v == "manila" ? IconStyle::Manila : v == "tonal" ? IconStyle::Tonal : v == "stack" ? IconStyle::Stack : v == "squircle" ? IconStyle::Squircle : IconStyle::Expressive;
     }
-    // The separately saved layout takes precedence over the legacy shared preference.
+    // Older installations keep both settings in the shared preference file.
+    std::ifstream sort(sortPrefsFile());
+    std::string name, order;
+    if (sort >> name >> order && (order == "0" || order == "1")) {
+        if (const auto by = sortByName(name)) {
+            g.defaultView.sort = *by;
+            g.defaultView.descending = order == "1";
+        }
+    }
     std::ifstream places(placesViewFile());
     if (std::getline(places, line) && (line == "compact" || line == "normal"))
         g.compactPlaces = line == "compact";
@@ -201,13 +220,40 @@ void setView(ViewMode mode) {
     saveViewPrefs(true);
 }
 
-void setSort(Sort by) {
-    if (pane().sort == by) pane().descending = !pane().descending;
-    else {
-        pane().sort = by;
-        pane().descending = sortsNewestFirst(by);
+void rememberSort() {
+    if (g.pick.on) return;
+    const DirectoryView overrides = inTrash() ? DirectoryView{} : directoryView(pane().cwd);
+    if (overrides.sort || overrides.descending) {
+        const bool saved = editDirectoryFile(pane().cwd, [](GKeyFile* keys) {
+            setDirectorySort(keys, pane());
+            return true;
+        });
+        if (saved) {
+            pane().directoryView.sort = pane().sort;
+            pane().directoryView.descending = pane().descending;
+            reload(true);
+        } else say(i18n::tr("Could not save the folder view"));
+        return;
     }
-    resort(true);
+    g.defaultView.sort = pane().sort;
+    g.defaultView.descending = pane().descending;
+    std::error_code ec;
+    fs::create_directories(dataDir(), ec);
+    const std::string value = std::string(sortNames[static_cast<int>(pane().sort)]) + (pane().descending ? " 1\n" : " 0\n");
+    if (!g_file_set_contents(sortPrefsFile().c_str(), value.c_str(), -1, nullptr))
+        say(i18n::tr("Could not save the sort order"));
+}
+
+void applySort(Sort by, bool descending) {
+    pane().sort = by;
+    pane().descending = descending;
+    rememberSort();
+    sortPaneEntries();
+    rebuildView();
+}
+
+void setSort(Sort by) {
+    applySort(by, pane().sort == by ? !pane().descending : sortsNewestFirst(by));
 }
 
 // ---- selection -------------------------------------------------------------------------------------------------------------------------
@@ -866,7 +912,7 @@ void runAct(const MenuItem& m) {
         case Act::TogglePlacesView: togglePlacesView(); break;
         case Act::SetIconStyle: g.iconStyle = static_cast<IconStyle>(std::clamp(m.arg, 0, 5)); saveViewPrefs(); g.dirty = true; break;
         case Act::SetSort: if (pane().sort != static_cast<Sort>(m.arg)) setSort(static_cast<Sort>(m.arg)); break;
-        case Act::SortOrder: pane().descending = m.arg != 0; resort(true); break;
+        case Act::SortOrder: applySort(pane().sort, m.arg != 0); break;
         case Act::ToggleFavorite: {
             const auto sel = selectedEntries();
             if (sel.size() == 1 && sel[0]->dir) {
