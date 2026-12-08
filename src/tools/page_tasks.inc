@@ -15,7 +15,7 @@ struct TkProc {
     long rssKb = 0;
 };
 struct TkApp {
-    std::string key, name, iconName;
+    std::string key, name, iconName, argv0;
     double cpu = 0, disk = 0;
     long rssKb = 0;
     std::vector<TkProc> procs;
@@ -33,6 +33,19 @@ std::string tkRead(const std::string& path, size_t max = 8192) {
     return out;
 }
 std::string tkBase(const std::string& path) { const size_t s = path.rfind('/'); return s == std::string::npos ? path : path.substr(s + 1); }
+// The real name of a program behind a wrapper script (makeWrapper on NixOS runs ".firefox-wrapped", wrapped twice
+// "..firefox-wrapped-wrapped"). Other names are returned as they are.
+std::string tkUnwrap(std::string name) {
+    while (name.size() > 9 && name[0] == '.' && name.compare(name.size() - 8, 8, "-wrapped") == 0) name = name.substr(1, name.size() - 9);
+    return name;
+}
+// The program the process was started as (argv[0] without its folder): the wrapper's name, which the desktop entry runs.
+std::string tkArgv0(const std::string& procDir) {
+    const std::string cmd = tkRead(procDir + "/cmdline", 1024);
+    std::string arg0 = cmd.substr(0, cmd.find('\0'));
+    arg0 = arg0.substr(0, arg0.find(' '));  // (a title set by the process itself, "sshd: user", keeps only its first word)
+    return tkBase(arg0);
+}
 
 // The desktop entries: "Name", "Icon" and the program of "Exec", so a process shows as the app it belongs to.
 std::map<std::string, TkEntry> tkLoadEntries() {
@@ -274,10 +287,13 @@ struct TkProcessSample {
                 p.cpu = 100.0 * dticks / (double(clkTck) * dt * cores);
                 p.disk = p.io >= b->second.second ? double(p.io - b->second.second) / dt : 0;
             }
-            const std::string prog = tkBase(exe);
+            const std::string prog = tkUnwrap(tkBase(exe));
+            if (prog != tkBase(exe) && tkBase(exe).rfind(p.comm, 0) == 0) p.comm = prog;  // (the kernel cuts the name at 15 characters)
+            else p.comm = tkUnwrap(p.comm);  // (a wrapped script: the interpreter runs, the process is named after the script)
             TkApp& a = groups[exe];
             if (a.key.empty()) {
                 a.key = exe;
+                a.argv0 = tkUnwrap(tkArgv0(base));
                 a.name = p.comm.empty() ? prog : p.comm;
                 a.iconName = prog;
             }
@@ -383,7 +399,9 @@ struct TasksPage : ToolPage, TkProcessSample {
 
     void applyAppNames() {
         for (TkApp& app : apps) {
-            if (const auto entry = entries.find(tkBase(app.key)); entry != entries.end()) {
+            auto entry = entries.find(tkUnwrap(tkBase(app.key)));
+            if (entry == entries.end() && !app.argv0.empty()) entry = entries.find(app.argv0);
+            if (entry != entries.end()) {
                 app.name = entry->second.name;
                 app.iconName = entry->second.icon;
             }
