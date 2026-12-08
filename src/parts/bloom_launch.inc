@@ -14,8 +14,7 @@ bool bloomLaunchApp(const std::string& desktopId, const std::string& exec, bool 
     };
     std::string line = "exec " + wrapper + " ";
     if (bloomGet("launchWrapperArg") == "desktop" && !desktopId.empty()) {
-        const bool hasExt = desktopId.size() > 8 && desktopId.compare(desktopId.size() - 8, 8, ".desktop") == 0;
-        line += quote(hasExt ? desktopId : desktopId + ".desktop");
+        line += quote(desktopId + ".desktop");  // (always: an id may end in ".desktop" itself, org.telegram.desktop)
     } else {
         if (exec.empty()) return false;  // (nothing to run: upstream's gtk-launch takes it)
         const std::string cmd = stripFieldCodes(exec);
