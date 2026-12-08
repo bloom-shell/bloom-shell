@@ -265,3 +265,6 @@ if 'softwar3' in apps
     cpp_args: software_args, dependencies: software_deps, install: false)
   test('software', executable('software-test', 'tests/software/test_software.cpp', cpp_args: ['-O1'], install: false), timeout: 30)
 endif
+
+# The XDG data folders the launcher and the tools search (src/xdgdirs.h): `meson test -C build`
+test('xdgdirs', executable('xdgdirs-test', 'tests/xdg/test_xdgdirs.cpp', install: false))

@@ -8,6 +8,7 @@
 #include "i18n.h"
 #include "oled.h"
 #include "units.h"
+#include "xdgdirs.h"
 #include <arpa/inet.h>
 #include <dirent.h>
 #include <ifaddrs.h>

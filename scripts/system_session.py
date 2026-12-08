@@ -27,8 +27,9 @@ import integration  # noqa: E402
 
 HOME = os.path.expanduser("~")
 DATA = os.environ.get("XDG_DATA_HOME", os.path.join(HOME, ".local/share"))
-APP_DIRS = [os.path.join(DATA, "applications"), "/usr/local/share/applications", "/usr/share/applications",
-            "/var/lib/flatpak/exports/share/applications", os.path.join(DATA, "flatpak/exports/share/applications")]
+APP_DIRS = list(dict.fromkeys(os.path.join(d, "applications") for d in
+                [DATA] + [d for d in (os.environ.get("XDG_DATA_DIRS") or "/usr/local/share:/usr/share").split(":") if d.startswith("/")]
+                + ["/var/lib/flatpak/exports/share", os.path.join(HOME, ".local/share/flatpak/exports/share")]))
 
 # kind -> (the mime types it sets, the one that decides which apps are offered)
 KINDS = {

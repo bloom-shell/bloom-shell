@@ -106,8 +106,7 @@ std::string trayIconFile(const std::string& name, const std::string& themePath) 
     if (name[0] == '/') return access(name.c_str(), R_OK) == 0 ? name : "";
     std::vector<std::string> roots;
     if (!themePath.empty()) roots.push_back(themePath);
-    roots.push_back(homeDir() + "/.local/share/icons/hicolor");
-    roots.push_back("/usr/share/icons/hicolor");
+    for (const auto& dir : xdg::iconDirs(homeDir())) roots.push_back(dir + "/hicolor");
     const char* sizes[] = {"scalable", "48x48", "64x64", "32x32", "24x24", "22x22", "128x128", "256x256", "16x16"};
     const char* cats[] = {"apps", "status", "panel", "devices", "actions", "mimetypes", "categories"};
     for (const char* ext : {".svg", ".png"}) {
@@ -120,8 +119,8 @@ std::string trayIconFile(const std::string& name, const std::string& themePath) 
                     if (access(f.c_str(), R_OK) == 0) return f;
                 }
         }
-        const std::string pix = std::string("/usr/share/pixmaps/") + name + ext;
-        if (access(pix.c_str(), R_OK) == 0) return pix;
+        for (const auto& dir : xdg::pixmapDirs(homeDir()))
+            if (const std::string pix = dir + "/" + name + ext; access(pix.c_str(), R_OK) == 0) return pix;
     }
     return "";
 }

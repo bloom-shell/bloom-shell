@@ -1,5 +1,5 @@
 // Tools: the file of an icon by name, found as the desktop finds it (shell: src/parts/06_desktop_entries.inc): the icon theme in use (gsettings), the themes it inherits
-// from, hicolor, then /usr/share/pixmaps. Used for the apps of the Autostart page, whose entries often name a theme icon that hicolor does not have.
+// from, hicolor, then the pixmaps folders. Used for the apps of the Autostart page, whose entries often name a theme icon that hicolor does not have.
 // Included by src/tools.cpp (inside its anonymous namespace), before autostart_store.inc.
 
 std::vector<std::string> thSplit(const std::string& v, char sep = ',') {
@@ -27,8 +27,7 @@ struct ThIconTheme {
 };
 
 std::vector<std::string> thBaseDirs() {
-    return {homeDir() + "/.local/share/icons", homeDir() + "/.icons", "/usr/share/icons", "/usr/local/share/icons",
-            "/var/lib/flatpak/exports/share/icons", homeDir() + "/.local/share/flatpak/exports/share/icons"};
+    return xdg::iconDirs(homeDir());
 }
 
 ThIconTheme thLoad(const std::string& name) {
@@ -139,9 +138,10 @@ std::string thLookupIcon(const std::string& name, int size) {
         for (const auto& parent : it->second.inherits) todo.push_back(parent);
         if (i + 1 == todo.size() && th != "hicolor") todo.push_back("hicolor");
     }
-    for (const char* ext : {".svg", ".png"}) {
-        const std::string path = std::string("/usr/share/pixmaps/") + name + ext;
-        if (access(path.c_str(), R_OK) == 0) return path;
-    }
+    for (const auto& dir : xdg::pixmapDirs(homeDir()))
+        for (const char* ext : {".svg", ".png"}) {
+            const std::string path = dir + "/" + name + ext;
+            if (access(path.c_str(), R_OK) == 0) return path;
+        }
     return "";
 }
