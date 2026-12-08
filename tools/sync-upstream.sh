@@ -20,10 +20,10 @@ rename="$root/tools/rename.pl"
 
 die() { echo "error: $*" >&2; exit 1; }
 
-# Files the rebrand must never touch (licenses keep the original copyright; the script holds the old name on purpose).
+# Files the rebrand must never touch (licenses keep the original copyright; AGENTS.md and the script name the old name on purpose).
 skip_file() {
     case "$1" in
-        LICENSE | THIRD_PARTY.md | tools/rename.pl | tools/sync-upstream.sh) return 0 ;;
+        LICENSE | THIRD_PARTY.md | AGENTS.md | tools/rename.pl | tools/sync-upstream.sh) return 0 ;;
     esac
     return 1
 }
@@ -52,7 +52,7 @@ finish() {
     git add -u
     [ -z "$(unmerged)" ] || die "conflicts are still unresolved:$(printf '\n  %s' $(unmerged))"
     local left
-    left="$(git grep -I -n -i 'end4pc' -- . ':!LICENSE' ':!THIRD_PARTY.md' ':!tools/rename.pl' ':!tools/sync-upstream.sh' |
+    left="$(git grep -I -n -i 'end4pc' -- . ':!LICENSE' ':!THIRD_PARTY.md' ':!AGENTS.md' ':!tools/rename.pl' ':!tools/sync-upstream.sh' |
         grep -vE 'pctrade/end4pC|End4pC Material Symbols' || true)"
     [ -z "$left" ] || printf 'note: lines that still say end4pC (extend tools/rename.pl?):\n%s\n' "$left"
     git commit --no-edit --quiet
