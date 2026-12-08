@@ -12,8 +12,9 @@ void onOutputName(void* d, wl_output*, const char* name) {
 }
 const wl_output_listener kOutputListener = {
     [](void*, wl_output*, int32_t, int32_t, int32_t, int32_t, int32_t, const char*, const char*, int32_t) {},
-    [](void* d, wl_output*, uint32_t flags, int32_t, int32_t height, int32_t) {
+    [](void* d, wl_output*, uint32_t flags, int32_t, int32_t height, int32_t refresh) {
         auto* info = static_cast<OutInfo*>(d);
+        bloomOutputRefresh(d, flags, refresh);
         if ((flags & WL_OUTPUT_MODE_CURRENT) && height > info->app->screenH) info->app->screenH = height;
     },
     [](void*, wl_output*) {},

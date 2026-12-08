@@ -43,3 +43,7 @@ void dockGridClose(App& app);  // (upstream's, declared for the grab of the app 
 
 // Starting apps through the user's wrapper command (bloom_launch.inc). False: no wrapper set, upstream starts the app as before.
 bool bloomLaunchApp(const std::string& desktopId, const std::string& exec, bool terminal);
+
+// Animation frames at the screen's refresh rate (bloom_framepace.inc): the refresh of each screen's mode, and the loop's wait for a frame.
+void bloomOutputRefresh(const void* output, uint32_t flags, int32_t mHz);
+void bloomFramePace(int& timeoutMs);
