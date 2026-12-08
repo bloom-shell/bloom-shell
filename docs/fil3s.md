@@ -46,7 +46,7 @@ While the script runs it restarts `xdg-desktop-portal` once; programs that are a
 
 **What the dialog does** depends on what the program asks for. It can filter by file type, accept multiple files, select a folder, or ask for a filename when saving. Use *New folder* to create and enter a folder. If the filename already exists, press *Save* again to replace the file. Esc or closing the window cancels. The `end4pC-fil3s-picker` rule in `hyprland/end4pC.lua` centres the floating window at 60% of the screen width and 70% of its height.
 
-Use the toolbar’s **Places** button or press **Ctrl+B** to toggle the sidebar in the main window or file picker. When it’s collapsed, the file list spans the window directly below the toolbar.
+Use the sidebar icon at the left of the toolbar or press **Ctrl+B** to toggle Places in the main window or file picker. When it’s collapsed, the file list spans the window directly below the toolbar.
 
 **Using it yourself:** `end4pC-fil3s --pick [--dir] [--save NAME] [--multiple] [--title TEXT] [--filter "*.png;*.jpg"] [folder]` prints the chosen paths, one per line, and exits with 1 when nothing was chosen, so a script can use it like `zenity --file-selection`:
 
