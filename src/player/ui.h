@@ -667,8 +667,10 @@ void drawTabs(cairo_t* cr, double W, double minX, double maxX, double y, double 
     for (int k = 0; k < kTabs; k++) if (order[k] == g.tab) on = k;
     if (g.tabHw <= 0) { g.tabHx = xs[on]; g.tabHw = widths[on]; }
     g.tabBusy = std::abs(g.tabHx - xs[on]) > 0.4 || std::abs(g.tabHw - widths[on]) > 0.4;
-    g.tabHx += (xs[on] - g.tabHx) * 0.3;
-    g.tabHw += (widths[on] - g.tabHw) * 0.3;
+    static framepace::Ease tabEase;  // (the same speed at any refresh rate)
+    const double tabK = framepace::Ease::share(0.3, tabEase.dt());
+    g.tabHx += (xs[on] - g.tabHx) * tabK;
+    g.tabHw += (widths[on] - g.tabHw) * tabK;
     if (!g.tabBusy) { g.tabHx = xs[on]; g.tabHw = widths[on]; }
     rrect(cr, g.tabHx, by, g.tabHw, btnH, btnH / 2);
     src(cr, color("primary"));

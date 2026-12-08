@@ -154,15 +154,17 @@ void drawLyricList(cairo_t* cr, const Rect& area, int style, int cur) {
     const double curH = cur >= 0 ? g.lyHeights[static_cast<size_t>(cur)] : 0;
     const double target = offsetOfCur + curH / 2 - area.h * sp.frac;
     g.lyBusy = std::abs(target - g.lyScroll) > 0.4;
-    g.lyScroll += (target - g.lyScroll) * 0.14;
+    static framepace::Ease lyEase;  // (the same speed at any refresh rate)
+    const double lyDt = lyEase.dt();
+    g.lyScroll += (target - g.lyScroll) * framepace::Ease::share(0.14, lyDt);
     g.lyCurrentDrawn = cur;
     // The pill of the expressive style glides to the current row (its own easing, a little slower).
     if (style == LyPill && cur >= 0) {
         const double ty = offsetOfCur - g.lyScroll, th = curH;
         if (g.lyPillH <= 0) { g.lyPillY = ty; g.lyPillH = th; }
         if (std::abs(ty - g.lyPillY) > 0.3 || std::abs(th - g.lyPillH) > 0.3) g.lyBusy = true;
-        g.lyPillY += (ty - g.lyPillY) * 0.2;
-        g.lyPillH += (th - g.lyPillH) * 0.2;
+        g.lyPillY += (ty - g.lyPillY) * framepace::Ease::share(0.2, lyDt);
+        g.lyPillH += (th - g.lyPillH) * framepace::Ease::share(0.2, lyDt);
     }
     cairo_save(cr);
     cairo_rectangle(cr, area.x, area.y, area.w, area.h);
