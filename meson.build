@@ -278,3 +278,10 @@ test('rechenkern', executable('rechenkern-test', 'tests/rechenkern/test_rechenke
 
 # What a QR code found by the snip overlay holds (src/qrcontent.h): `meson test -C build qrcontent`
 test('qrcontent', executable('qrcontent-test', 'tests/qrcontent/test_qrcontent.cpp', install: false))
+
+# The expressive QR code stays readable through its animation (src/m3qr.h): `meson test -C build m3qr`
+if zxing.found()
+  test('m3qr', executable('m3qr-test', 'tests/m3qr/test_m3qr.cpp',
+    cpp_args: ['-DSOURCE_ROOT="' + meson.current_source_dir() + '"'],
+    dependencies: [pangocairo, zxing], install: false))
+endif
