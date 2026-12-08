@@ -727,7 +727,8 @@ void drawTile(cairo_t* cr, const Entry& e, double x, double y, double size, doub
     const double opacity = e.hidden ? kHiddenInk : 1.0;
     const bool thumbnail = canThumbnail(e);
     const bool isPicture = thumbnail && e.kind == Kind::Image;
-    cairo_surface_t* th = thumbnail ? g.thumbs.get(e.path) : nullptr;
+    const auto thumbnailSurface = thumbnail ? g.thumbs.get(e.path) : nullptr;
+    cairo_surface_t* th = thumbnailSurface.get();
     double alpha = 1;
     if (th) {  // the picture is there: if the tile was drawn without it a moment ago, it fades in
         auto fade = pane().fadingThumbs.find(e.path);
@@ -796,7 +797,7 @@ void prefetchThumbs(double itemH, int perRow, double off, double viewH) {
     const int total = static_cast<int>(pane().view.size());
     const int firstVisible = std::max(0, static_cast<int>(off / itemH)) * perRow, lastVisible = std::min(total, (static_cast<int>((off + viewH) / itemH) + 1) * perRow);
     const int reach = std::max(1, static_cast<int>(viewH / itemH * 1.5)) * perRow;
-    auto ask = [&](int i) { const Entry& e = entryAt(i); if (canThumbnail(e)) g.thumbs.get(e.path); };
+    auto ask = [&](int i) { const Entry& e = entryAt(i); if (canThumbnail(e)) g.thumbs.get(e.path, true); };
     for (int d = reach; d > 0; d -= 1) {  // farthest first
         if (lastVisible - 1 + d < total) ask(lastVisible - 1 + d);
         if (firstVisible - d >= 0) ask(firstVisible - d);

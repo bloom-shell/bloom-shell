@@ -537,6 +537,18 @@ int main(int argc, char** argv) {
             const int ms = std::max<int>(1, std::chrono::duration_cast<std::chrono::milliseconds>(when - before).count());
             timeoutMs = timeoutMs < 0 ? ms : std::min(timeoutMs, ms);
         };
+#ifdef END4PC_HAVE_WALLPAPER_EGL
+        static std::chrono::steady_clock::time_point eglIdleSince{};
+        if (app.wallpaperEgl && !app.cc.open() &&
+            std::none_of(app.bars.begin(), app.bars.end(), [](const auto& bar) { return bar->wpTransition != nullptr; })) {
+            if (eglIdleSince == std::chrono::steady_clock::time_point{}) eglIdleSince = before;
+            const auto releaseAt = eglIdleSince + std::chrono::seconds(15);
+            if (before >= releaseAt) {
+                app.wallpaperEgl.reset();
+                malloc_trim(0);
+            } else wakeIn(releaseAt);
+        } else eglIdleSince = {};
+#endif
         awinTitleTick(app, before);
         if (app.awin.titleDue != std::chrono::steady_clock::time_point{}) wakeIn(app.awin.titleDue);
         if (app.conflictCheckAt != std::chrono::steady_clock::time_point{}) {

@@ -626,7 +626,8 @@ GdkPixbuf* pixbufFromImageBytes(const std::string& bytes) {
 // ---- thumbnails ------------------------------------------------------------------------------------------------------------------------
 constexpr int kThumbPx = 256;      // the size of the thumbnails on disk ("large" of the freedesktop spec)
 constexpr int kMemoryPx = 192;     // what is kept in memory: the biggest tile (96 px) at a scale of 2
-constexpr size_t kMemoryMax = 400; // thumbnails kept in memory (about 60 MB at the most); the disk cache has the rest
+constexpr size_t kThumbMemoryBytes = 16 * 1024 * 1024;
+constexpr size_t kThumbMemoryEntries = 400;  // also bound metadata and failed decodes
 bool haveTool(const std::string& name);
 
 bool canThumbnail(const Entry& e) {
@@ -650,7 +651,7 @@ GdkPixbuf* videoThumbnail(const std::string& path) {
     return nullptr;
 }
 
-struct Thumb { cairo_surface_t* surface = nullptr; bool failed = false; uint64_t used = 0; };
+struct Thumb { std::shared_ptr<cairo_surface_t> surface; size_t bytes = 0; uint64_t used = 0; };
 
 cairo_surface_t* surfaceFromPixbuf(GdkPixbuf* pb) {
     const int pw = gdk_pixbuf_get_width(pb), ph = gdk_pixbuf_get_height(pb), nch = gdk_pixbuf_get_n_channels(pb), rs = gdk_pixbuf_get_rowstride(pb);
@@ -724,6 +725,7 @@ struct Thumbnailer {
     std::atomic<bool> stop{false};
     int wakeFd = -1;
     uint64_t clock = 0;
+    size_t cachedBytes = 0;
 
     void start(int wake) {
         wakeFd = wake;
@@ -733,13 +735,13 @@ struct Thumbnailer {
         stop = true;
         cv.notify_all();
         for (auto& t : threads) t.join();
-        for (auto& [p, th] : done) if (th.surface) cairo_surface_destroy(th.surface);
     }
     // The thumbnail of a file when it is ready (nullptr until then, or when it cannot be decoded); asking for it queues the work.
-    cairo_surface_t* get(const std::string& path) {
+    std::shared_ptr<cairo_surface_t> get(const std::string& path, bool prefetch = false) {
         std::lock_guard<std::mutex> lock(mutex);
         auto it = done.find(path);
-        if (it != done.end()) { it->second.used = ++clock; return it->second.surface; }
+        if (it != done.end()) { if (!prefetch) it->second.used = ++clock; return it->second.surface; }
+        if (prefetch && cachedBytes >= kThumbMemoryBytes * 3 / 4) return {};
         if (queued.insert(path).second) { pending.push_back(path); cv.notify_one(); }
         else {  // asked again: it is on screen now, so it moves to the front of the line
             auto p = std::find(pending.begin(), pending.end(), path);
@@ -747,26 +749,23 @@ struct Thumbnailer {
         }
         return nullptr;
     }
-    // The oldest quarter goes when there are too many (what is on screen is the most recently asked for, so it stays). Call with the mutex held.
+    // The drawing code holds a reference if a worker evicts a thumbnail mid-frame.
     void evictLocked() {
-        if (done.size() <= kMemoryMax) return;
+        if (cachedBytes <= kThumbMemoryBytes && done.size() <= kThumbMemoryEntries) return;
         std::vector<std::pair<uint64_t, std::string>> order;
-        for (auto& [p, th] : done) order.push_back({th.used, p});
+        for (const auto& [path, thumbnail] : done) order.emplace_back(thumbnail.used, path);
         std::sort(order.begin(), order.end());
-        for (size_t i = 0; i < order.size() / 4; i++) {
-            auto it = done.find(order[i].second);
-            if (it->second.surface) cairo_surface_destroy(it->second.surface);
-            queued.erase(it->first);
+        for (const auto& entry : order) {
+            if (cachedBytes <= kThumbMemoryBytes && done.size() <= kThumbMemoryEntries) break;
+            auto it = done.find(entry.second);
+            cachedBytes -= it->second.bytes;
             done.erase(it);
         }
     }
-    void forgetPending() {  // another folder: what was queued for the old one is not needed
+    void forgetPending() {
         std::lock_guard<std::mutex> lock(mutex);
+        for (const auto& path : pending) queued.erase(path);
         pending.clear();
-        queued.clear();
-        for (auto& [p, th] : done) queued.insert(p);
-        // keep the decoded ones (cheap to reuse when going back) but bound them
-        evictLocked();
     }
     void work() {
         while (true) {
@@ -805,13 +804,17 @@ struct Thumbnailer {
                     GdkPixbuf* small = gdk_pixbuf_scale_simple(pb, std::max(1, w * kMemoryPx / big), std::max(1, h * kMemoryPx / big), GDK_INTERP_BILINEAR);
                     if (small) { g_object_unref(pb); pb = small; }
                 }
-                th.surface = surfaceFromPixbuf(pb);
+                th.surface = std::shared_ptr<cairo_surface_t>(surfaceFromPixbuf(pb), cairo_surface_destroy);
+                th.bytes = static_cast<size_t>(cairo_image_surface_get_stride(th.surface.get())) *
+                           cairo_image_surface_get_height(th.surface.get());
                 g_object_unref(pb);
-            } else th.failed = true;
+            }
             {
                 std::lock_guard<std::mutex> lock(mutex);
                 th.used = ++clock;
-                done[path] = th;
+                queued.erase(path);
+                cachedBytes += th.bytes;
+                done[path] = std::move(th);
                 evictLocked();
             }
             const char c = 1;

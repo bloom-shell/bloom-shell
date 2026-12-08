@@ -227,15 +227,28 @@ void placeholder(cairo_t* cr, const Rect& r, const char* ic, const std::string& 
     text(cr, msg, r.x, top + size + 22, 18, false, color("on_surface_variant"), 1, r.w, 1);
 }
 
-void dropFarImages(int first, int last) {
+size_t pageImageBytes(const PageImage& image) {
+    return image.s ? static_cast<size_t>(cairo_image_surface_get_stride(image.s)) *
+                     cairo_image_surface_get_height(image.s) : 0;
+}
+
+size_t dropFarImages(int first, int last) {
     const int centre = (first + last) / 2;
     const size_t limit = std::max(kKeepImages, static_cast<size_t>(last - first + 3));
-    while (g.images.size() > limit) {
-        auto far = g.images.begin();
-        for (auto it = g.images.begin(); it != g.images.end(); ++it) if (std::abs(it->first - centre) > std::abs(far->first - centre)) far = it;
+    size_t bytes = 0;
+    for (const auto& [page, image] : g.images) bytes += pageImageBytes(image);
+    while (g.images.size() > limit || bytes > kPageCacheBytes) {
+        auto far = g.images.end();
+        for (auto it = g.images.begin(); it != g.images.end(); ++it) {
+            if (it->first >= first && it->first <= last) continue;
+            if (far == g.images.end() || std::abs(it->first - centre) > std::abs(far->first - centre)) far = it;
+        }
+        if (far == g.images.end()) break;  // visible pages take priority over the cache budget
+        bytes -= pageImageBytes(far->second);
         far->second.clear();
         g.images.erase(far);
     }
+    return bytes;
 }
 
 void drawPage(cairo_t* cr, int i, double x, double y, double w, double h, int curMatchPage, const pv::Box& curMatch, bool hasCur) {
@@ -312,15 +325,25 @@ void drawPages(cairo_t* cr, const Rect& r) {
         drawPage(cr, i, pageLeft(i), pageTop(i), g.layout.w[static_cast<size_t>(i)], g.layout.h[static_cast<size_t>(i)], curMatchPage, curMatch, hasCur);
         want(i);
     }
-    if (last + 1 < n) want(last + 1);
-    if (first > 0) want(first - 1);
+    const size_t cachedBytes = dropFarImages(first, last);
+    if (cachedBytes < kPageCacheBytes / 2) {
+        if (last + 1 < n) want(last + 1);
+        if (first > 0) want(first - 1);
+    }
     cairo_restore(cr);
     desired.insert(desired.end(), g.wantThumbs.begin(), g.wantThumbs.end());  // (the side panel was drawn first)
     requestPages(desired);
-    dropFarImages(first, last);
-    while (g.thumbs.size() > 80) {  // the thumbnails far from the page in view go first
-        auto far = g.thumbs.begin();
-        for (auto it = g.thumbs.begin(); it != g.thumbs.end(); ++it) if (std::abs(it->first - currentPage()) > std::abs(far->first - currentPage())) far = it;
+    size_t thumbBytes = 0;
+    for (const auto& [page, image] : g.thumbs) thumbBytes += pageImageBytes(image);
+    const int thumbCentre = g.firstVisibleThumb >= 0 ? (g.firstVisibleThumb + g.lastVisibleThumb) / 2 : currentPage();
+    while (g.thumbs.size() > 80 || thumbBytes > 8 * 1024 * 1024) {
+        auto far = g.thumbs.end();
+        for (auto it = g.thumbs.begin(); it != g.thumbs.end(); ++it) {
+            if (it->first >= g.firstVisibleThumb && it->first <= g.lastVisibleThumb) continue;
+            if (far == g.thumbs.end() || std::abs(it->first - thumbCentre) > std::abs(far->first - thumbCentre)) far = it;
+        }
+        if (far == g.thumbs.end()) break;
+        thumbBytes -= pageImageBytes(far->second);
         far->second.clear();
         g.thumbs.erase(far);
     }
@@ -392,6 +415,8 @@ void drawSide(cairo_t* cr, const Rect& r) {
             if (i == cur) { curTop = y - startY; curH = itemH; }
             y += itemH + 4;
             if (item.y + item.h < list.y || item.y > list.y + list.h) continue;
+            if (g.firstVisibleThumb < 0) g.firstVisibleThumb = i;
+            g.lastVisibleThumb = i;
             const bool on = i == cur, hov = hot(item, Thumb, i);
             if (on || hov) { src(cr, color(on ? "secondary_container" : "on_surface"), on ? 1.0 : 0.06); rrect(cr, item.x - 8, item.y, item.w + 16, item.h, 16); cairo_fill(cr); }
             const double px = item.x + (item.w - tw) / 2, py = item.y + 8;
@@ -658,6 +683,7 @@ void drawMenu(cairo_t* cr, int W, int H) {
 void drawWindow(cairo_t* cr, int W, int H) {
     g.hits.clear();
     g.wantThumbs.clear();
+    g.firstVisibleThumb = g.lastVisibleThumb = -1;
     cairo_rectangle(cr, 0, 0, W, H);
     src(cr, color(g.fullscreen ? "surface_container_lowest" : "background"));
     cairo_fill(cr);
