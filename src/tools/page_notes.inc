@@ -36,6 +36,7 @@ struct NotesPage final : ToolPage {
     std::vector<int> order;
     std::string query;
     double W = 0, H = 0, scrollPos = 0, scrollTarget = 0, edScroll = 0, edViewH = 400;
+    framepace::Ease scrollEase;
     Elastic listEl, edEl;
     bool follow = false, blinkShown = true;
     Clock::time_point blinkBase = Clock::now();
@@ -830,7 +831,7 @@ struct NotesPage final : ToolPage {
         if (!saveBlocked && !status.empty() && now - statusAt > std::chrono::milliseconds(4000)) { status.clear(); redraw = true; }
         if ((view == View::Edit || !query.empty()) && blinkOn() != blinkShown) { blinkShown = blinkOn(); redraw = true; }
         if (std::abs(scrollTarget - scrollPos) > 0.5) {
-            scrollPos += (scrollTarget - scrollPos) * 0.35;
+            scrollPos += (scrollTarget - scrollPos) * framepace::Ease::share(0.35, scrollEase.dt());  // (the same speed at any refresh rate)
             redraw = true;
         } else if (scrollPos != scrollTarget) { scrollPos = scrollTarget; redraw = true; }
         if (listEl.step() | edEl.step()) redraw = true;

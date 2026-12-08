@@ -55,6 +55,7 @@
 #include "tablet_window.h"
 #include "xdg-shell-client-protocol.h"
 #include "hidpi.h"
+#include "framepace.h"
 #include "text-input-unstable-v3-client-protocol.h"
 
 static cairo_t* mkcr(cairo_surface_t* s) {
@@ -1081,7 +1082,7 @@ void render() {
     if (menuVisible) drawAnimatedTabMenu(cr);
     cairo_destroy(cr);
     cairo_surface_flush(slot->frame.surface);
-    if (g.switchT < 1 || menuVisible) {
+    if (g.switchT < 1 || menuVisible || cur().animating()) {
         g.animationFrame = wl_surface_frame(g.surface);
         if (g.animationFrame) wl_callback_add_listener(g.animationFrame, &kAnimationFrameListener, nullptr);
     }
