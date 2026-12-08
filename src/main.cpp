@@ -199,6 +199,7 @@ namespace {
 #include "parts/bloom_framepace.inc"
 #include "parts/bloom_launcher.inc"
 #include "parts/bloom_math.inc"
+#include "parts/bloom_capture.inc"
 }
 
 int runShellDetached() {

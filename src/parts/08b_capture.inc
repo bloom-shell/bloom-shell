@@ -123,6 +123,7 @@ void closeCapture(App& app) {
     wl_surface_destroy(c.surface);
     if (c.shot) cairo_surface_destroy(c.shot);
     if (c.base) cairo_surface_destroy(c.base);
+    bloomCaptureReset();
     for (CapBuf& b : c.bufs) {
         if (b.buf) wl_buffer_destroy(b.buf);
         if (b.data) munmap(b.data, b.size);
@@ -337,7 +338,7 @@ void capMakeBase(Capture& c) {
     cairo_pattern_set_filter(cairo_get_source(bc), CAIRO_FILTER_BILINEAR);
     cairo_paint(bc);
     cairo_identity_matrix(bc);
-    cairo_set_source_rgba(bc, 0, 0, 0, 0.52);
+    cairo_set_source_rgba(bc, 0, 0, 0, bloomCaptureDim());
     cairo_paint(bc);
     cairo_destroy(bc);
 }
@@ -348,7 +349,7 @@ void captureFrameDone(void* d, wl_callback* cb, uint32_t) {
     Capture& c = app->cap;
     c.frame = nullptr;
     // Animate on compositor frames. A busy buffer will retry on release.
-    c.dirty = c.dirty || c.bubbleMoving;
+    c.dirty = bloomCaptureAnimating(*app) || c.dirty || c.bubbleMoving;
     if (c.dirty) drawCapture(*app);
 }
 const wl_callback_listener kCapFrameListener = {captureFrameDone};
@@ -375,7 +376,8 @@ void drawCapture(App& app) {
     int left = 0, top = 0, right = PW, bottom = PH;
     // Reused buffers already contain this scene. Only replace the tooltip
     // footprint during animation, including its largest spring overshoot.
-    if (cb->scene == c.scene && c.bubbleBounds.right > c.bubbleBounds.left) {
+    const bool ownClip = bloomCaptureClip(app, cr, cb, left, top, right, bottom);
+    if (!ownClip && cb->scene == c.scene && c.bubbleBounds.right > c.bubbleBounds.left) {
         const BubbleBounds& b = c.bubbleBounds;
         left = std::clamp(static_cast<int>(std::floor(b.left * sc)), 0, PW);
         top = std::clamp(static_cast<int>(std::floor(b.top * sc)), 0, PH);
@@ -389,6 +391,7 @@ void drawCapture(App& app) {
     cairo_set_source_surface(cr, c.base, 0, 0);
     cairo_paint(cr);
     cairo_set_operator(cr, CAIRO_OPERATOR_OVER);
+    bloomCapturePaintVeil(app, cr);
     if (c.has) {
         cairo_save(cr);
         cairo_rectangle(cr, c.sx, c.sy, c.sw, c.sh);
@@ -428,7 +431,8 @@ void drawCapture(App& app) {
         return std::pair<int, int>(tw, th);
     };
 
-    if (!c.has) {
+    if (!c.has && bloomCaptureHint(app, cr, layout)) {
+    } else if (!c.has) {
         const std::string hint = c.record ? "Drag to select the area to record   ·   Enter: the whole screen   ·   Esc: cancel" : "Drag to select an area   ·   Enter: the whole screen   ·   Esc: cancel";
         const auto [tw, th] = measure(hint, "Sans Bold 11");
         const double bw = tw + 40, bh = th + 22, bx = (W - bw) / 2, by = 36;
@@ -438,11 +442,12 @@ void drawCapture(App& app) {
         cairo_fill(cr);
         text(hint, "Sans Bold 11", bx + 20, by + 11, app.color("on_surface"));
     } else {
-        cairo_rectangle(cr, c.sx - 1, c.sy - 1, c.sw + 2, c.sh + 2);
+        const bool ownFrame = bloomCaptureFrame(app, cr, layout);
+        if (!ownFrame) cairo_rectangle(cr, c.sx - 1, c.sy - 1, c.sw + 2, c.sh + 2);
         setSource(cr, app.color("primary"));
         cairo_set_line_width(cr, 2);
         cairo_stroke(cr);
-        if (c.tool == bSelect && !c.windowShot)
+        if (c.tool == bSelect && !c.windowShot && !ownFrame)
             for (int i = 0; i < 8; i++) {
                 double hx, hy;
                 capHandlePos(c, i, hx, hy);
@@ -455,7 +460,7 @@ void drawCapture(App& app) {
                 setSource(cr, app.color("primary"));
                 cairo_fill(cr);
             }
-        {
+        if (!ownFrame) {
             const Rect area = capImageArea(c);
             const double kx = cairo_image_surface_get_width(capSource(c)) / area.w;
             const double ky = cairo_image_surface_get_height(capSource(c)) / area.h;
@@ -618,6 +623,7 @@ void drawCapture(App& app) {
         }
     }
 
+    bloomCaptureOverlay(app, cr, layout);
     {
         static const char* names[kCapBtnCount] = {"Select the area", "Arrow", "Line", "Rectangle", "Ellipse", "Brush", "Text  (Enter to finish)", "Numbered marker", "Pixelate", "Undo  (Ctrl+Z)", "Redo  (Ctrl+Y)", "Copy  (Enter)", "Save  (Ctrl+S)", "Copy the text in the area (OCR)", "Search the area with Google Lens", "Read a QR code in the area", "Close  (Esc)"};
         if (c.record && c.hoverBtn >= 0 && c.hoverBtn < kRecBtnCount && capBarsShown(c)) {
@@ -890,6 +896,7 @@ void openCapture(App& app, bool record, int autoAct) {
         },
         [](void* d, zwlr_layer_surface_v1*) { closeCapture(*static_cast<App*>(d)); }};
     zwlr_layer_surface_v1_add_listener(c.layer, &kCaptureListener, &app);
+    bloomCaptureOpened(app);
     wl_surface_commit(c.surface);
     bloomFocusGrab(app, c.surface, [](App& a) { closeCapture(a); });
 }
@@ -932,7 +939,8 @@ void captureMotion(App& app) {
     const int hoverStyle = capStyleAt(c, app.pointerX, app.pointerY);
     const int windowHover = c.mode == kCapIdle ? capTargetAt(c, x, y) : -1;
     const bool windowButtonHot = capWindowTargets(c) && capWindowsButton(c).contains(x, y);
-    if (c.mode != 0 || hoverBtn != c.hoverBtn || hoverStyle != c.hoverStyle ||
+    const bool follow = bloomCaptureFollow(app, hoverBtn != c.hoverBtn || hoverStyle != c.hoverStyle || windowHover != c.windowHover || windowButtonHot != c.windowButtonHot);
+    if (follow || c.mode != 0 || hoverBtn != c.hoverBtn || hoverStyle != c.hoverStyle ||
         windowHover != c.windowHover || windowButtonHot != c.windowButtonHot) {
         c.windowHover = windowHover;
         c.windowButtonHot = windowButtonHot;

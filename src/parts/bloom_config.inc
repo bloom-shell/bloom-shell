@@ -19,6 +19,7 @@ std::vector<BloomKey>& bloomKeys() {
         {"launcherPosition", "top", {"top", "center", "bottom"}, nullptr, "value must be top, center or bottom"},
         {"launcherSize", "normal", {"normal", "large"}, nullptr, "value must be normal or large"},
         {"mathEngine", "qalc", {"qalc", "rechenkern"}, nullptr, "value must be qalc or rechenkern"},
+        {"captureStyle", "standard", {"standard", "expressive"}, nullptr, "value must be standard or expressive"},
         {"barCenterAnchor", "", {}, [](const std::string& v) { return v.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789_-") == std::string::npos; }, "value must be a widget name, or empty for none"},
     };
     return keys;

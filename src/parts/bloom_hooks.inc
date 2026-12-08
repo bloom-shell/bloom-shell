@@ -72,3 +72,20 @@ double bloomMathCardExtra(const App& app);
 bool bloomDrawMathCard(App& app, cairo_t* cr, PangoLayout* layout, const LauncherResult& r, const Rect& it, bool sel, bool hot);
 void bloomMathExec(const std::string& expr, bool clock24);
 void bloomMathTick(App& app, std::chrono::steady_clock::time_point now, int& timeoutMs);
+
+// The look of the snip overlay (bloom_capture.inc): upstream's, or the QML shell's (each returns false / does nothing for upstream's).
+// The open and the close, the veil's dimness, the frame's clip and damage, the veil fading in, the hint, the windows, the area's frame,
+// the aim lines and the guide on top, a pointer move that only moves them, the guide's animation.
+struct CapBuf;
+void bloomCaptureOpened(App& app);
+void bloomCaptureReset();
+double bloomCaptureDim();
+bool bloomCaptureClip(App& app, cairo_t* cr, const CapBuf* cb, int& left, int& top, int& right, int& bottom);
+void bloomCapturePaintVeil(App& app, cairo_t* cr);
+bool bloomCaptureHint(App& app, cairo_t* cr, PangoLayout* layout);
+bool bloomCaptureWindows(cairo_t* cr, const App& app);
+bool bloomCaptureFrame(App& app, cairo_t* cr, PangoLayout* layout);
+void bloomCaptureOverlay(App& app, cairo_t* cr, PangoLayout* layout);
+bool bloomCaptureFollow(App& app, bool other);
+bool bloomCaptureAnimating(App& app);
+void bloomCaptureTick(App& app, std::chrono::steady_clock::time_point now, int& timeoutMs);

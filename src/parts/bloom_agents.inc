@@ -612,6 +612,7 @@ void bloomTick(App& app, std::chrono::steady_clock::time_point now, int& timeout
     m3e::reducedMotion() = !g_animEnabled;
     auto soon = [&](int ms) { timeoutMs = timeoutMs < 0 ? ms : std::min(timeoutMs, ms); };
     bloomMathTick(app, now, timeoutMs);  // (bloom_math.inc: Rechenkern's clock answers and rates)
+    bloomCaptureTick(app, now, timeoutMs);  // (bloom_capture.inc: the snip overlay's guide)
 
     const bool inLayout = aiInBar(app);
     agentsWant(inLayout || g_card.surface, false, app.cfg.aiCodexResets);

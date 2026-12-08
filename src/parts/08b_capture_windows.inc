@@ -324,7 +324,7 @@ void capPaintWindowPicker(cairo_t* cr, const App& app, PangoLayout* layout, cons
         pango_layout_set_single_paragraph_mode(layout, FALSE);
     };
     const Rect toggle = capWindowsButton(c);
-    if (!c.windowMenu && c.windowHover >= 0) {
+    if (!bloomCaptureWindows(cr, app) && !c.windowMenu && c.windowHover >= 0) {
         const auto& window = c.windows[c.windowHover];
         const Rect r = capWindowRect(c, window);
         const char* accent = window.special ? "tertiary" : "primary";
