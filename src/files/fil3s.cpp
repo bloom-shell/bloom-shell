@@ -101,7 +101,6 @@ enum class Dlg { None, NewFolder, NewFile, Rename, ConfirmDelete, SaveAs, NewBra
 // Fil3s as the file chooser of other programs (--pick): the choice is printed, one path per line, and the exit code is 1 when nothing was chosen.
 struct Pick {
     bool on = false, dir = false, save = false, multiple = false;
-    bool placesOpen = true;
     std::string title, name;         // the window title; the name suggested when saving
     std::vector<std::string> globs;  // the files that can be chosen (empty: any)
     std::vector<std::string> paths;  // what was chosen
@@ -202,7 +201,7 @@ struct App {
     int activePane = 0, hitPane = -1, hoverPane = -1;
     bool split = false;
     FolderView defaultView;
-    bool compactPlaces = false, spaceAsPercent = true, favoritesFirst = true;
+    bool placesOpen = true, compactPlaces = false, spaceAsPercent = true, favoritesFirst = true;
     IconStyle iconStyle = IconStyle::Expressive;
     std::set<std::string> favorites;  // folders marked as favorites
     std::string terminal = "kitty";
