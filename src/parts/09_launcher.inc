@@ -1,15 +1,15 @@
 
 
 constexpr int kLaunPadTop = 16;
-constexpr int kLaunW = 500 + 2 * 20, kLaunH = 700;
-constexpr double kLaunCollapsedW = 370, kLaunExpandedW = 500;
-constexpr double kLaunBarH = 56, kLaunRadius = 28;
-constexpr double kLaunPreviewH = 420;
-constexpr double kLaunItemH = 48, kLaunItemGap = 2, kLaunListPad = 10, kLaunListMax = 600;
+int kLaunW = 500 + 2 * 20, kLaunH = 700;  // (these sizes are set on open by bloomLauncherMetrics: Settings' launcher size)
+double kLaunCollapsedW = 370, kLaunExpandedW = 500;
+double kLaunBarH = 56, kLaunRadius = 28;
+double kLaunPreviewH = 420;
+double kLaunItemH = 48, kLaunItemGap = 2, kLaunListPad = 10, kLaunListMax = 600, kLaunIcon = 32;
 constexpr int kLaunMaxResults = 15;
-constexpr const char* kLaunFieldFont = "Sans 11";
-constexpr const char* kLaunNameFont = "Sans 11";
-constexpr const char* kLaunSmallFont = "Sans 9";
+const char* kLaunFieldFont = "Sans 11";
+const char* kLaunNameFont = "Sans 11";
+const char* kLaunSmallFont = "Sans 9";
 
 void closeLauncher(App& app);
 void closeOverview(App& app);
@@ -21,7 +21,8 @@ double launcherTopMargin(const App& app) {
 }
 void launcherApplyMargin(App& app) {
     if (!app.launcher.layer || !app.launcher.surface) return;
-    zwlr_layer_surface_v1_set_margin(app.launcher.layer, static_cast<int>(launcherTopMargin(app)), 0, 0, 0);
+    if (bloomLauncherPlace(app, app.launcher.layer)) {}
+    else zwlr_layer_surface_v1_set_margin(app.launcher.layer, static_cast<int>(launcherTopMargin(app)), 0, 0, 0);
     wl_surface_commit(app.launcher.surface);
 }
 void drawLauncher(App& app);
@@ -874,7 +875,7 @@ void launcherActivate(App& app, int index) {
 
 constexpr double kLaunFooterGap = 8;
 
-double launcherPy(const App& app) { return app.pointerY - kLaunPadTop; }
+double launcherPy(const App& app) { return bloomLauncherPy(app); }
 
 struct LaunButton { const char* icon; const char* key; };
 const LaunButton kLaunButtons[] = {{"clipboard-list", "prefixClipboard"}, {"qr-code", "scanQr"}};
@@ -1008,8 +1009,8 @@ cairo_surface_t* launcherAppIcon(App& app, const std::string& name) {
     Launcher& L = app.launcher;
     if (auto it = L.icons.find(name); it != L.icons.end()) return it->second;
     cairo_surface_t* surf = nullptr;
-    const std::string path = lookupIcon(name, picturePx(32));
-    if (!path.empty()) surf = loadIconScaled(path, 32);
+    const std::string path = lookupIcon(name, picturePx(static_cast<int>(kLaunIcon)));
+    if (!path.empty()) surf = loadIconScaled(path, static_cast<int>(kLaunIcon));
     L.icons[name] = surf;
     return surf;
 }
@@ -1247,8 +1248,8 @@ void paintLauncher(App& app, cairo_surface_t* surface, const LaunLayout& g) {
         L.shadowH = static_cast<int>(g.ph);
     }
     setSource(cr, app.color("shadow"), 0.3);
-    cairo_mask_surface(cr, L.shadow, g.px - kLaunShadow, kLaunPadTop - kLaunShadow + 2);
-    cairo_translate(cr, 0, kLaunPadTop);
+    cairo_mask_surface(cr, L.shadow, g.px - kLaunShadow, bloomLauncherPillTop(app, g) - kLaunShadow + 2);
+    cairo_translate(cr, 0, bloomLauncherPillTop(app, g));
     cairo_save(cr);
     roundedRect(cr, g.px, 0, g.pw, g.ph, kLaunRadius);
     cairo_set_operator(cr, CAIRO_OPERATOR_CLEAR);
@@ -1265,6 +1266,8 @@ void paintLauncher(App& app, cairo_surface_t* surface, const LaunLayout& g) {
         pango_font_description_free(fd2);
     };
 
+    cairo_save(cr);
+    cairo_translate(cr, 0, bloomLauncherFieldShift(app, g));  // (0, or down to the bottom of the pill)
     std::string shape, icon;
     launcherPrefixStyle(L.text, shape, icon);
     const double sx = g.px + 10, sy = (kLaunBarH - 40) / 2.0;
@@ -1320,11 +1323,13 @@ void paintLauncher(App& app, cairo_surface_t* surface, const LaunLayout& g) {
         }
     }
 
+    cairo_restore(cr);
     if (!L.text.empty()) {
-        cairo_rectangle(cr, g.px + 1, kLaunBarH, g.pw - 2, 1);
+        cairo_rectangle(cr, g.px + 1, bloomLauncherDividerY(app, g), g.pw - 2, 1);
         setSource(cr, app.color("outline_variant"));
         cairo_fill(cr);
         cairo_save(cr);
+        cairo_translate(cr, 0, bloomLauncherListShift(app, g));  // (0, or up above the field)
         roundedRect(cr, g.px, g.listTop, g.pw, g.ph - g.listTop, kLaunRadius);
         cairo_clip(cr);
         cairo_push_group(cr);
@@ -1415,40 +1420,40 @@ void paintLauncher(App& app, cairo_surface_t* surface, const LaunLayout& g) {
             }
             const Color ink = app.color(sel ? "on_primary_container" : "on_surface");
             const Color sub = app.color(sel ? "on_primary_container" : "on_surface_variant");
-            const double ix = it.x + 12, iy = it.y + (it.h - 32) / 2.0;
+            const double ix = it.x + 12, iy = it.y + (it.h - kLaunIcon) / 2.0;
             cairo_surface_t* appIcon = nullptr;
             if (r.kind == ResApp) appIcon = launcherAppIcon(app, r.icon);
             else if (r.kind == ResClip && r.image) {
                 const std::string id = clipId(r.payload), key = "clip:" + id;
                 if (auto cached = L.icons.find(key); cached != L.icons.end()) appIcon = cached->second;
-                else if (access(clipThumbPath(id).c_str(), R_OK) == 0) appIcon = L.icons[key] = loadIconScaled(clipThumbPath(id), 32);
+                else if (access(clipThumbPath(id).c_str(), R_OK) == 0) appIcon = L.icons[key] = loadIconScaled(clipThumbPath(id), static_cast<int>(kLaunIcon));
                 else requestClipThumb(L, id);
                 if (appIcon) {
                     cairo_save(cr);
-                    roundedRect(cr, ix, iy, 32, 32, 7);
+                    roundedRect(cr, ix, iy, kLaunIcon, kLaunIcon, 7);
                     cairo_clip(cr);
-                    paintPictureBox(cr, appIcon, ix, iy, 32);
+                    paintPictureBox(cr, appIcon, ix, iy, kLaunIcon);
                     cairo_restore(cr);
                     appIcon = nullptr;
                 } else {
-                    drawIcon(cr, "image", ix + 3, iy + 3, 26, ink, sel);
+                    drawIcon(cr, "image", ix + 3, iy + 3, kLaunIcon - 6, ink, sel);
                 }
             }
             if (r.kind == ResEmoji) {
                 font("Sans 18");
                 pango_layout_set_text(layout, r.payload.c_str(), -1);
                 pango_layout_get_pixel_size(layout, &tw, &th);
-                cairo_move_to(cr, ix + (32 - tw) / 2.0, iy + (32 - th) / 2.0);
+                cairo_move_to(cr, ix + (kLaunIcon - tw) / 2.0, iy + (kLaunIcon - th) / 2.0);
                 pango_cairo_show_layout(cr, layout);
             } else if (appIcon) {
-                paintPictureBox(cr, appIcon, ix, iy, 32);
+                paintPictureBox(cr, appIcon, ix, iy, kLaunIcon);
             } else if (!(r.kind == ResClip && r.image)) {
-                drawIcon(cr, r.kind == ResApp ? "apps" : r.icon, ix + 3, iy + 3, 26, ink, sel);
+                drawIcon(cr, r.kind == ResApp ? "apps" : r.icon, ix + 3, iy + 3, kLaunIcon - 6, ink, sel);
             }
             const bool clip = r.kind == ResClip;
             const bool showButtons = clip && (sel || idx == L.hover);
             const double right = it.x + it.w - 10;
-            const double tx = ix + 32 + 12;
+            const double tx = ix + kLaunIcon + 12;
             double verbW = 0;
             if (showButtons) {
                 const Rect del{right - 30, it.y + (it.h - 30) / 2.0, 30, 30}, pin{right - 64, it.y + (it.h - 30) / 2.0, 30, 30};
@@ -1498,7 +1503,14 @@ void paintLauncher(App& app, cairo_surface_t* surface, const LaunLayout& g) {
             pango_layout_set_ellipsize(layout, PANGO_ELLIPSIZE_END);
             pango_layout_set_text(layout, r.name.c_str(), -1);
             pango_layout_get_pixel_size(layout, &tw, &nameH);
-            const double top = it.y + (it.h - (typeH + nameH)) / 2.0;
+            const std::string desc = bloomLauncherDescription(r);  // (the large launcher: an app's comment under its name)
+            int descH = 0;
+            if (!desc.empty()) {
+                font(kLaunSmallFont);
+                pango_layout_set_text(layout, desc.c_str(), -1);
+                pango_layout_get_pixel_size(layout, &tw, &descH);
+            }
+            const double top = it.y + (it.h - (typeH + nameH + descH)) / 2.0;
             if (showType) {
                 font(kLaunSmallFont);
                 pango_layout_set_text(layout, r.type.c_str(), -1);
@@ -1511,6 +1523,13 @@ void paintLauncher(App& app, cairo_surface_t* surface, const LaunLayout& g) {
             setSource(cr, ink);
             cairo_move_to(cr, tx, top + typeH);
             pango_cairo_show_layout(cr, layout);
+            if (!desc.empty()) {
+                font(kLaunSmallFont);
+                pango_layout_set_text(layout, desc.c_str(), -1);
+                setSource(cr, sub);
+                cairo_move_to(cr, tx, top + typeH + nameH);
+                pango_cairo_show_layout(cr, layout);
+            }
             pango_layout_set_width(layout, -1);
             pango_layout_set_ellipsize(layout, PANGO_ELLIPSIZE_NONE);
         }
@@ -1552,7 +1571,7 @@ void presentLauncher(App& app) {
         L.sliding = std::chrono::duration<double, std::milli>(now - L.hStart).count() < kLaunHMs || std::chrono::duration<double, std::milli>(now - L.wStart).count() < kLaunWMs;
     }
     const LaunLayout g = launcherLayout(app);
-    const double rev = std::max(0.0, L.anim.reveal), ox = W / 2.0, oy = kLaunPadTop + 24.0;
+    const double rev = std::max(0.0, L.anim.reveal), ox = W / 2.0, oy = bloomLauncherOriginY(app, g);
     if (rev == 1) {
         paintLauncher(app, frame.surface, g);
         if (L.animatedContent) {
@@ -1580,7 +1599,7 @@ void presentLauncher(App& app) {
     updateBlurRegion(app, L.surface, L.blur, W, H, [&](cairo_t* m) {
         if (rev <= 0.001) return;
         popPaintGrown(m, rev, ox, oy, 1.0, [&] {
-            cairo_translate(m, 0, kLaunPadTop);
+            cairo_translate(m, 0, bloomLauncherPillTop(app, g));
             roundedRect(m, g.px, 0, g.pw, g.ph, kLaunRadius);
             cairo_fill(m);
         });
@@ -1654,8 +1673,10 @@ void openLauncher(App& app) {
     L.surface = wl_compositor_create_surface(app.compositor);
     attachScale(app, L.scale, L.surface, [&app] { drawLauncher(app); });
     L.layer = zwlr_layer_shell_v1_get_layer_surface(app.layerShell, L.surface, nullptr, ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY, "bloom-launcher");
+    bloomLauncherMetrics(app);
     zwlr_layer_surface_v1_set_anchor(L.layer, ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP);
     zwlr_layer_surface_v1_set_margin(L.layer, static_cast<int>(launcherTopMargin(app)), 0, 0, 0);
+    bloomLauncherPlace(app, L.layer);
     zwlr_layer_surface_v1_set_size(L.layer, kLaunW, kLaunH);
     zwlr_layer_surface_v1_set_exclusive_zone(L.layer, -1);
     // (with the overview open its strip may hold the keyboard: the launcher takes it for itself)
