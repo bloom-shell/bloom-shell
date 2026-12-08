@@ -589,6 +589,7 @@ struct Launcher {
     std::chrono::steady_clock::time_point hStart, wStart;
     int btnHover = -1;
     std::string mathResult;
+    std::string mathAsked;  // the expression last sent to the calculator: its answer redraws the results, which must not ask again
     pid_t mathPid = 0;
     int mathFd = -1;
     pid_t filePid = 0;  // `fd` looking for files by name (the results of a search come when it ends)

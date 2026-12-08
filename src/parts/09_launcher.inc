@@ -306,6 +306,8 @@ bool looksLikeMath(const std::string& q) {
 
 void requestMath(App& app, const std::string& expr) {
     Launcher& L = app.launcher;
+    if (expr == L.mathAsked) return;
+    L.mathAsked = expr;
     if (L.mathPid > 0) { kill(L.mathPid, SIGKILL); L.mathPid = 0; }
     if (L.mathFd >= 0) { close(L.mathFd); L.mathFd = -1; }
     L.mathBuf.clear();
@@ -647,6 +649,7 @@ void updateLauncherResults(App& app, bool keepSelection = false) {
             L.trFailed = false;
             if (L.mathPid > 0) { kill(L.mathPid, SIGKILL); L.mathPid = 0; }
             if (L.mathFd >= 0) { close(L.mathFd); L.mathFd = -1; }
+            L.mathAsked.clear();
             L.trPending = !phrase.empty();
             L.trDue = std::chrono::steady_clock::now() + std::chrono::milliseconds(400);
             L.trFor.clear();
@@ -655,7 +658,7 @@ void updateLauncherResults(App& app, bool keepSelection = false) {
     }
 
     const bool queryIsMath = looksLikeMath(q);
-    if (!queryIsMath) L.mathResult.clear();
+    if (!queryIsMath) { L.mathResult.clear(); L.mathAsked.clear(); }
     auto mathRow = [&] {
         if (!queryIsMath || L.mathResult.empty() || L.mathResult.find("error") != std::string::npos) return;
         LauncherResult r;
