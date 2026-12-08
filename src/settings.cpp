@@ -51,6 +51,7 @@
 #include "tablet_window.h"
 #include "xdg-shell-client-protocol.h"
 #include "hidpi.h"
+#include "framepace.h"
 
 static cairo_t* mkcr(cairo_surface_t* s) {
     static cairo_font_options_t* fo = nullptr;
@@ -3721,6 +3722,7 @@ void roundedRectCornersS(cairo_t* cr, double x, double y, double w, double h, do
     cairo_close_path(cr);
 }
 
+framepace::Pacer g_pace;  // draws at the screen's refresh rate (src/framepace.h)
 Elastic g_scrollEl, g_searchEl;  // the rubber band at the ends of a page / of the search results (g.scroll stays the real position)
 
 // A dropdown list with more than kSplitSearchMin options gets a search field at its top (M3: a text field inside the menu).
@@ -5033,7 +5035,7 @@ void drawSearchPill(cairo_t* cr) {
 
 void motion();
 void render() {
-    if (!g.configured || !g.surface) return;
+    if (!g.configured || !g.surface || g_pace.waiting()) return;
     g_galMade = 0;
     syncTabAnims();
     const int W = g.width, H = g.height;
@@ -5194,6 +5196,7 @@ void render() {
     wl_buffer* buf = hidpi::buffer(hf, g.shm);
     if (!buf) return;
     wl_buffer_add_listener(buf, &kBufferListener, nullptr);
+    g_pace.request(g.surface);
     hidpi::present(g.surface, buf, hf, g.scale);
     g.dirty = false;
     if (!g.drag.on && g.dragHit < 0 && g.animT >= 1) motion();
