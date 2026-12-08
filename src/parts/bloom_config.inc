@@ -16,6 +16,8 @@ std::vector<BloomKey>& bloomKeys() {
         {"aiWindow", "weekly", {"weekly", "session"}, nullptr, "value must be weekly or session"},
         {"launchWrapper", "", {}, [](const std::string& v) { return v.find_first_of("\"\\\n") == std::string::npos; }, "value must not contain double quotes, backslashes or new lines"},
         {"launchWrapperArg", "command", {"command", "desktop"}, nullptr, "value must be command or desktop"},
+        {"launcherPosition", "top", {"top", "center", "bottom"}, nullptr, "value must be top, center or bottom"},
+        {"launcherSize", "normal", {"normal", "large"}, nullptr, "value must be normal or large"},
         {"barCenterAnchor", "", {}, [](const std::string& v) { return v.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789_-") == std::string::npos; }, "value must be a widget name, or empty for none"},
     };
     return keys;

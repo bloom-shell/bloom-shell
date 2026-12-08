@@ -47,3 +47,16 @@ bool bloomLaunchApp(const std::string& desktopId, const std::string& exec, bool 
 // Animation frames at the screen's refresh rate (bloom_framepace.inc): the refresh of each screen's mode, and the loop's wait for a frame.
 void bloomOutputRefresh(const void* output, uint32_t flags, int32_t mHz);
 void bloomFramePace(int& timeoutMs);
+
+// The launcher's size and place (bloom_launcher.inc): metrics set on open, the surface's anchor (false: upstream's top), where the pill,
+// its field and its list are painted (the field at the bottom when the launcher is), the pointer mapped back, an app's description.
+struct LaunLayout;
+void bloomLauncherMetrics(App& app);
+bool bloomLauncherPlace(App& app, zwlr_layer_surface_v1* layer);
+double bloomLauncherPillTop(const App& app, const LaunLayout& g);
+double bloomLauncherFieldShift(const App& app, const LaunLayout& g);
+double bloomLauncherListShift(const App& app, const LaunLayout& g);
+double bloomLauncherDividerY(const App& app, const LaunLayout& g);
+double bloomLauncherOriginY(const App& app, const LaunLayout& g);
+double bloomLauncherPy(const App& app);
+std::string bloomLauncherDescription(const LauncherResult& r);
