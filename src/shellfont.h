@@ -28,9 +28,13 @@ inline void applyShellFont(const std::string& family, int textWeight = 450, int 
     xml += std::string("<match target=\"pattern\"><test name=\"family\" qual=\"any\"><string>") + kDisplayFamily +
            "</string></test><edit name=\"family\" mode=\"prepend\" binding=\"strong\"><string>Google Sans Flex</string></edit></match>";
     if (!family.empty() && validFontFamily(family)) {
+        // (Not for the icon font: it lists Sans as its fallback, and Google Sans put before it took the private-use code points it
+        // fills, U+E000 its "G" where the "error" icon is.)
+        const std::string kNotIcons = std::string("<test name=\"family\" qual=\"first\" compare=\"not_eq\"><string>") + matsym::kFamilyOutline +
+                                      "</string></test><test name=\"family\" qual=\"first\" compare=\"not_eq\"><string>" + matsym::kFamilyFill + "</string></test>";
         for (const char* alias : {"Sans", "sans-serif", "sans"})
-            xml += std::string("<match target=\"pattern\"><test name=\"family\" qual=\"any\"><string>") + alias +
-                   "</string></test><edit name=\"family\" mode=\"prepend_first\" binding=\"strong\"><string>" + family + "</string>" +
+            xml += std::string("<match target=\"pattern\"><test name=\"family\" qual=\"any\"><string>") + alias + "</string></test>" + kNotIcons +
+                   "<edit name=\"family\" mode=\"prepend_first\" binding=\"strong\"><string>" + family + "</string>" +
                    (family == "Google Sans Flex" ? "<string>Google Sans</string>" : "") + "</edit></match>";  // (Flex has Latin only: Google Sans for the rest)
         // The weights of the variable font (end-4's defaults: 450 for the normal text, 550 for bold and titles; Settings changes them), for the
         // generic text only: whatever asks for the display family or for a script font by its own name keeps its weight. Pattern stage: it sees
