@@ -321,4 +321,22 @@ inline double text(cairo_t* cr, PangoLayout* layout, const std::string& s, const
     return w;
 }
 
+// Draws `text` with its ink (the drawn glyphs, not the line box) centred on (cx, cy): for a lone glyph in a shape, a number in a
+// circle, whose side bearings and place in the line box are not symmetric (CJK numerals sit low and right in theirs).
+inline void textInkCentered(cairo_t* cr, PangoLayout* layout, const std::string& s, const TextStyle& style, double cx, double cy, const Rgb& c, double alpha = 1) {
+    setText(layout, s, style);
+    PangoRectangle ink{}, logical{};
+    pango_layout_get_extents(layout, &ink, &logical);
+    const double ix = double(ink.x) / PANGO_SCALE, iy = double(ink.y) / PANGO_SCALE, iw = double(ink.width) / PANGO_SCALE, ih = double(ink.height) / PANGO_SCALE;
+    source(cr, c, alpha);
+    double ox = cx - ix - iw / 2, oy = cy - iy - ih / 2;
+    cairo_user_to_device(cr, &ox, &oy);  // (whole device pixels, as text() does)
+    ox = std::round(ox);
+    oy = std::round(oy);
+    cairo_device_to_user(cr, &ox, &oy);
+    cairo_move_to(cr, ox, oy);
+    pango_cairo_show_layout(cr, layout);
+    pango_layout_set_attributes(layout, nullptr);
+}
+
 }  // namespace m3e
