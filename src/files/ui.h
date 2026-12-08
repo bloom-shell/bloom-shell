@@ -49,7 +49,7 @@ void discButton(cairo_t* cr, const Rect& r, int id, const char* ic, bool active 
     src(cr, hov ? mix(fg, bg, 0.12) : bg, enabled ? 1.0 : 0.5);
     cairo_arc(cr, r.x + r.w / 2, r.y + r.h / 2, r.w / 2, 0, 2 * M_PI);
     cairo_fill(cr);
-    if (ic) icon(cr, ic, r.x + (r.w - 22) / 2, r.y + (r.h - 22) / 2, 22, fg, enabled ? 1.0 : 0.38);
+    icon(cr, ic, r.x + (r.w - 22) / 2, r.y + (r.h - 22) / 2, 22, fg, enabled ? 1.0 : 0.38);
 }
 
 void drawField(cairo_t* cr, const Rect& r, int id, Field& f, int which, const std::string& placeholder, bool clearButton, bool searchIcon = true) {
@@ -238,31 +238,10 @@ void drawCrumbs(cairo_t* cr, const Rect& r) {
     }
 }
 
-void drawPlacesButton(cairo_t* cr, const Rect& button) {
-    const bool enabled = canTogglePlaces();
-    discButton(cr, button, BtnSidebar, nullptr, g.placesOpen, false, 0, enabled);
-    const Color ink = color(g.placesOpen ? "on_secondary_container" : "on_surface");
-    const double x = button.x + button.w / 2, y = button.y + button.h / 2;
-    const double tip = x + (g.placesOpen ? 0.5 : 5.5), wing = x + (g.placesOpen ? 5.5 : 0.5);
-    cairo_save(cr);
-    src(cr, ink, enabled ? 1 : 0.38);
-    cairo_set_line_width(cr, 1.6);
-    cairo_set_line_cap(cr, CAIRO_LINE_CAP_ROUND);
-    cairo_set_line_join(cr, CAIRO_LINE_JOIN_ROUND);
-    rrect(cr, x - 10, y - 8, 20, 16, 3);
-    cairo_move_to(cr, x - 3, y - 8);
-    cairo_line_to(cr, x - 3, y + 8);
-    cairo_move_to(cr, wing, y - 3.5);
-    cairo_line_to(cr, tip, y);
-    cairo_line_to(cr, wing, y + 3.5);
-    cairo_stroke(cr);
-    cairo_restore(cr);
-}
-
 void drawHeader(cairo_t* cr, int W) {
     const double y = kPad, h = 44;
     double x = kPad;
-    drawPlacesButton(cr, {x, y, h, h});
+    discButton(cr, {x, y, h, h}, BtnSidebar, "sidebar-minimalistic", g.placesOpen, false, 0, canTogglePlaces());
     x += h + 6;
     discButton(cr, {x, y, h, h}, BtnBack, "alt-arrow-left", false, false, 0, !pane().back.empty());
     x += h + 6;
@@ -280,7 +259,7 @@ void drawHeader(cairo_t* cr, int W) {
     const double searchX = leftEdge - 12 - searchW;
     if (!g.split) drawCrumbs(cr, {x, y, searchX - 12 - x, h});
     if (repo) discButton(cr, {gitX, y, h, h}, BtnGit, "branching-paths-up", dashboardOpen());
-    if (!g.pick.on) discButton(cr, {splitX, y, h, h}, BtnSplit, "sidebar-minimalistic", g.split);
+    if (!g.pick.on) discButton(cr, {splitX, y, h, h}, BtnSplit, "mirror-left", g.split);
     drawField(cr, {searchX, y, searchW, h}, SearchField, pane().search, 1, i18n::tr("Search"), true);
     discButton(cr, {sortX, y, h, h}, BtnSort, pane().descending ? "sort-from-top-to-bottom" : "sort-from-bottom-to-top");
     discButton(cr, {settingsX, y, h, h}, BtnSettings, "settings");
