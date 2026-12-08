@@ -212,12 +212,13 @@ void drawHeader(cairo_t* cr, int W) {
     const double splitX = sortX - 6 - h;
     const bool repo = !g.pick.on && isRepoRoot(pane().cwd);
     const double gitX = splitX - 6 - h;
-    const double leftEdge = g.pick.on ? sortX : repo ? gitX : splitX;
+    const double leftEdge = repo ? gitX : splitX;
     const double searchW = g.split ? leftEdge - 12 - x : std::clamp(W * 0.2, 150.0, 260.0);
     const double searchX = leftEdge - 12 - searchW;
     if (!g.split) drawCrumbs(cr, {x, y, searchX - 12 - x, h});
     if (repo) discButton(cr, {gitX, y, h, h}, BtnGit, "branching-paths-up", dashboardOpen());
-    if (!g.pick.on) discButton(cr, {splitX, y, h, h}, BtnSplit, "sidebar-minimalistic", g.split);
+    if (g.pick.on) discButton(cr, {splitX, y, h, h}, BtnSidebar, "sidebar-minimalistic", g.pick.placesOpen);
+    else discButton(cr, {splitX, y, h, h}, BtnSplit, "sidebar-minimalistic", g.split);
     drawField(cr, {searchX, y, searchW, h}, SearchField, pane().search, 1, i18n::tr("Search"), true);
     discButton(cr, {sortX, y, h, h}, BtnSort, pane().descending ? "sort-from-top-to-bottom" : "sort-from-bottom-to-top");
     discButton(cr, {settingsX, y, h, h}, BtnSettings, "settings");
@@ -1503,10 +1504,17 @@ void drawWindow(cairo_t* cr, int W, int H) {
     cairo_fill(cr);
     drawHeader(cr, W);
     const double top = kPad + 44 + 12, bottom = H - kPad;
-    const double sidebarW = g.compactPlaces ? 200 : kSideW;
-    g.sidebar = {kPad, top, sidebarW, bottom - top};
-    drawSidebar(cr, g.sidebar);
-    const double x = kPad + sidebarW + 12, width = W - kPad - x;
+    double x = kPad;
+    if (!g.pick.on || g.pick.placesOpen) {
+        const double sidebarW = g.compactPlaces ? 200 : kSideW;
+        g.sidebar = {kPad, top, sidebarW, bottom - top};
+        drawSidebar(cr, g.sidebar);
+        x += sidebarW + 12;
+    } else {
+        g.sidebar = {};
+        g_sideRows.clear();
+    }
+    const double width = W - kPad - x;
     if (g.split) {
         const double half = (width - 12) / 2;
         g.hitPane = 0;

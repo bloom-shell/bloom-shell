@@ -76,7 +76,7 @@ struct Field {
 constexpr int kDefaultW = 1180, kDefaultH = 720, kMinW = 760, kMinH = 480;
 constexpr double kPad = 16, kHeaderH = 56, kSideW = 248, kRadius = 28;
 
-enum Id { None, PreviewClose, PreviewOpen, PreviewPrev, PreviewNext, BtnBack, BtnForward, BtnUp, BtnClose, BtnSettings, BtnSort, BtnSplit, BtnNew, AddressBar, AddressField, BtnGo, BtnCopyPath, Crumb, SideEmpty, ScrollThumb, ScrollTrack, PlaceRow, Item, SearchField, SearchClear, MenuRow, DialogOk, DialogCancel, DialogField, Scrim, StatusCancel, PickOpen, DiskSpace, EmptyNewFile, EmptyNewFolder, BtnGit, GitBtn, GitCommit, Empty };
+enum Id { None, PreviewClose, PreviewOpen, PreviewPrev, PreviewNext, BtnBack, BtnForward, BtnUp, BtnClose, BtnSettings, BtnSort, BtnSplit, BtnSidebar, BtnNew, AddressBar, AddressField, BtnGo, BtnCopyPath, Crumb, SideEmpty, ScrollThumb, ScrollTrack, PlaceRow, Item, SearchField, SearchClear, MenuRow, DialogOk, DialogCancel, DialogField, Scrim, StatusCancel, PickOpen, DiskSpace, EmptyNewFile, EmptyNewFolder, BtnGit, GitBtn, GitCommit, Empty };
 struct Hit { Rect r; int id, arg, pane; };
 enum class IconStyle { Classic, Manila, Tonal, Stack, Squircle, Expressive };  // how folders and files are drawn
 
@@ -101,6 +101,7 @@ enum class Dlg { None, NewFolder, NewFile, Rename, ConfirmDelete, SaveAs, NewBra
 // Fil3s as the file chooser of other programs (--pick): the choice is printed, one path per line, and the exit code is 1 when nothing was chosen.
 struct Pick {
     bool on = false, dir = false, save = false, multiple = false;
+    bool placesOpen = true;
     std::string title, name;         // the window title; the name suggested when saving
     std::vector<std::string> globs;  // the files that can be chosen (empty: any)
     std::vector<std::string> paths;  // what was chosen

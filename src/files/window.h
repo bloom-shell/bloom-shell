@@ -607,6 +607,11 @@ void updateDrop() {
 }
 void cancelPlacePress() { g.pressedPlace = -1; g.placeDrag = false; g.dirty = true; }
 
+void togglePickerPlaces() {
+    g.pick.placesOpen = !g.pick.placesOpen;
+    cancelPlacePress();
+}
+
 // ---- the menu --------------------------------------------------------------------------------------------------------------------------
 MenuItem item(const std::string& label, const char* ic, Act act, int arg = 0, bool enabled = true) {
     MenuItem m;
@@ -1229,6 +1234,10 @@ bool handleKey(uint32_t key) {
     if (g.previewOpen) { previewKey(sym); return sym == XKB_KEY_Up || sym == XKB_KEY_Down; }
     if (ctrl && (sym == XKB_KEY_q || sym == XKB_KEY_w)) { g.running = false; return false; }
     if (g.pick.on && g.focus == 0 && sym == XKB_KEY_Escape) { g.running = false; return false; }
+    if (g.pick.on && g.dialog == Dlg::None && ctrl && !shift && !alt && xkb_keysym_to_lower(sym) == XKB_KEY_b) {
+        togglePickerPlaces();
+        return false;
+    }
     if (g.pick.on && (sym == XKB_KEY_F3 || sym == XKB_KEY_F2 || sym == XKB_KEY_Delete ||
         (ctrl && (sym == XKB_KEY_x || sym == XKB_KEY_v))))
         return false;
@@ -1506,6 +1515,7 @@ void onClick(uint32_t button) {
             else if (auto targets = pickTargets(); !targets.empty()) commitPick(std::move(targets));
             break;
         case BtnSettings: openSettingsMenu(); break;
+        case BtnSidebar: togglePickerPlaces(); break;
         case BtnSplit: toggleSplit(); break;
         case BtnGit: setGitDashboard(pane().cwd, !gitDashboardPreferred(pane().cwd)); pane().scroll = 0; break;
         case GitBtn: gitDo(static_cast<GitAct>(g.hoverArg)); break;
