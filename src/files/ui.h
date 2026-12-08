@@ -188,7 +188,7 @@ void drawCrumbs(cairo_t* cr, const Rect& r) {
     double x = r.x + padX;
     auto& paths = pane().crumbPaths;
     paths.clear();
-    if (first > 0) { text(cr, "…", x + 6, r.y + (r.h - 20) / 2, 16, true, color("on_surface_variant")); x += 36; }
+    if (first > 0 && room >= 76) { text(cr, "…", x + 6, r.y + (r.h - 20) / 2, 16, true, color("on_surface_variant")); x += 36; }
     for (size_t i = first; i < segs.size(); i++) {
         const bool last = i + 1 == segs.size();
         const double w = std::min(widths[i], copy.x - x);
@@ -202,9 +202,29 @@ void drawCrumbs(cairo_t* cr, const Rect& r) {
     }
 }
 
+constexpr double kPlacesButtonH = 40;
+
+double drawPlacesButton(cairo_t* cr, double x, double y) {
+    const char* label = i18n::tr("Places");
+    const double width = std::clamp(std::ceil(textWidth(label, 14, true)) + 52.0, 96.0, 128.0);
+    const Rect button{x, y, width, kPlacesButtonH};
+    const bool enabled = canTogglePlaces();
+    const bool hovered = enabled && hot(button, BtnSidebar);
+    const Color ink = color(g.placesOpen ? "on_secondary_container" : "on_surface");
+    const Color fill = color(g.placesOpen ? "secondary_container" : "surface_container_high");
+    src(cr, hovered ? mix(ink, fill, 0.08) : fill, enabled ? 1 : 0.5);
+    rrect(cr, x, y, width, button.h, button.h / 2);
+    cairo_fill(cr);
+    const double opacity = enabled ? 1 : 0.38;
+    icon(cr, "hamburger-menu", x + 12, y + 10, 20, ink, opacity);
+    text(cr, label, x + 38, y + (button.h - textHeight(label, 14, true)) / 2, 14, true, ink, opacity, width - 52);
+    return width;
+}
+
 void drawHeader(cairo_t* cr, int W) {
     const double y = kPad, h = 44;
     double x = kPad;
+    x += drawPlacesButton(cr, x, y + (h - kPlacesButtonH) / 2) + 6;
     discButton(cr, {x, y, h, h}, BtnBack, "alt-arrow-left", false, false, 0, !pane().back.empty());
     x += h + 6;
     discButton(cr, {x, y, h, h}, BtnForward, "alt-arrow-right", false, false, 0, !pane().forward.empty());
@@ -217,12 +237,13 @@ void drawHeader(cairo_t* cr, int W) {
     const bool repo = !g.pick.on && isRepoRoot(pane().cwd);
     const double gitX = splitX - 6 - h;
     const double leftEdge = g.pick.on ? sortX : repo ? gitX : splitX;
-    const double searchW = g.split ? leftEdge - 12 - x : std::clamp(W * 0.2, 150.0, 260.0);
+    const double searchW = g.split ? leftEdge - 12 - x :
+        std::clamp(leftEdge - 24 - x - 96, 76.0, std::clamp(W * 0.2, 150.0, 260.0));
     const double searchX = leftEdge - 12 - searchW;
     if (!g.split) drawCrumbs(cr, {x, y, searchX - 12 - x, h});
     if (repo) discButton(cr, {gitX, y, h, h}, BtnGit, "branching-paths-up", dashboardOpen());
     if (!g.pick.on) discButton(cr, {splitX, y, h, h}, BtnSplit, "sidebar-minimalistic", g.split);
-    drawField(cr, {searchX, y, searchW, h}, SearchField, pane().search, 1, i18n::tr("Search"), true);
+    drawField(cr, {searchX, y, searchW, h}, SearchField, pane().search, 1, i18n::tr("Search"), true, searchW >= 120);
     discButton(cr, {sortX, y, h, h}, BtnSort, pane().descending ? "sort-from-top-to-bottom" : "sort-from-bottom-to-top");
     discButton(cr, {settingsX, y, h, h}, BtnSettings, "settings");
     discButton(cr, {closeX, y, h, h}, BtnClose, "close-circle", false, true);
@@ -282,22 +303,6 @@ void placeRow(cairo_t* cr, const Rect& r, const Place& p, int index, bool curren
 }
 
 std::vector<Place> g_sideRows;  // what the rows of the sidebar stand for (the index of a PlaceRow hit)
-constexpr double kPlacesButtonH = 40, kPlacesInsetX = 12, kPlacesInsetY = 8;
-
-void drawPlacesButton(cairo_t* cr, double x, double y) {
-    const char* label = i18n::tr("Places");
-    const double width = std::clamp(std::ceil(textWidth(label, 14, true)) + 52.0, 96.0, 160.0);
-    const Rect button{x, y, width, kPlacesButtonH};
-    const bool enabled = canTogglePlaces();
-    const bool hovered = enabled && hot(button, BtnSidebar);
-    const Color ink = color("on_secondary_container"), fill = color("secondary_container");
-    src(cr, hovered ? mix(ink, fill, 0.08) : fill, enabled ? 1 : 0.5);
-    rrect(cr, x, y, width, button.h, button.h / 2);
-    cairo_fill(cr);
-    const double opacity = enabled ? 1 : 0.38;
-    text(cr, label, x + 16, y + (button.h - textHeight(label, 14, true)) / 2, 14, true, ink, opacity, width - 52);
-    icon(cr, g.placesOpen ? "alt-arrow-left" : "alt-arrow-right", x + width - 32, y + 10, 20, ink, opacity);
-}
 
 void drawSidebar(cairo_t* cr, const Rect& card) {
     src(cr, color("surface_container"));
@@ -305,8 +310,7 @@ void drawSidebar(cairo_t* cr, const Rect& card) {
     cairo_fill(cr);
     g_sideRows.clear();
     hotIn(card, card, SideEmpty);  // The blank part has its own menu. Later row hit areas take precedence.
-    drawPlacesButton(cr, card.x + kPlacesInsetX, card.y + kPlacesInsetY);
-    double y = card.y + kPlacesInsetY + kPlacesButtonH + 6;
+    double y = card.y + 14;
     const double x = card.x + 10, w = card.w - 20, rowH = g.compactPlaces ? 32 : 44, bottomEdge = card.y + card.h - 10;
     auto sectionTitle = [&](const std::string& title) { text(cr, title, x + 14, y + 4, 13, true, color("on_surface_variant"), 0.85); y += 28; };
     auto fixedRow = [&](const Place& p) {
@@ -317,6 +321,7 @@ void drawSidebar(cairo_t* cr, const Rect& card) {
     };
 
     // Places: the ones the user keeps (add with the menu of a folder, remove with the menu of a row, reorder with a long press), then the Trash.
+    sectionTitle(i18n::tr("Places"));
     const int n = static_cast<int>(g.places.size());
     for (const Place& p : g.places) { Place q = p; g_sideRows.push_back(q); }  // (in order: the index of a row is the position of the place)
     g.placeRowsY0 = y;
@@ -1522,8 +1527,8 @@ void drawWindow(cairo_t* cr, int W, int H) {
     src(cr, color("background"));
     cairo_fill(cr);
     drawHeader(cr, W);
-    double x = kPad, top = kPad + 44 + 12;
-    const double bottom = H - kPad;
+    double x = kPad;
+    const double top = kPad + 44 + 12, bottom = H - kPad;
     if (g.placesOpen) {
         const double sidebarW = g.compactPlaces ? 200 : kSideW;
         g.sidebar = {x, top, sidebarW, bottom - top};
@@ -1532,10 +1537,6 @@ void drawWindow(cairo_t* cr, int W, int H) {
     } else {
         g.sidebar = {};
         g_sideRows.clear();
-        const double barH = kPlacesButtonH + 2 * kPlacesInsetY;
-        hot({x, top, W - 2 * kPad, barH}, PlacesBar);
-        drawPlacesButton(cr, x + kPlacesInsetX, top + kPlacesInsetY);
-        top += barH;
     }
     const double width = W - kPad - x;
     if (g.split) {

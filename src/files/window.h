@@ -1388,7 +1388,7 @@ void updateCursor() {
     }
     switch (g.hoverId) {
         case SearchField: case DialogField: case AddressField: case AddressBar: shape = WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_TEXT; break;
-        case None: case Empty: case Scrim: case SideEmpty: case PlacesBar: break;
+        case None: case Empty: case Scrim: case SideEmpty: break;
         case ScrollThumb: case ScrollTrack: break;  // (an arrow over the scroll bar, as everywhere)
         case MenuRow: if (g.hoverArg >= 0) shape = WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_POINTER; break;
         default: shape = WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_POINTER; break;
