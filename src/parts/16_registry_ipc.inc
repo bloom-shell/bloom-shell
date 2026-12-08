@@ -234,14 +234,18 @@ void handleClient(App& app, int listenFd) {
         const bool sized = static_cast<bool>(in >> w >> h >> l >> t);
         DeskWidget* found = nullptr;
         for (DeskWidget* d : deskList(app)) if (d->name == name) found = d;
+        if (found && sized) {
+            w = found->resizable ? std::clamp(w, found->minW, found->maxW) : std::clamp(w, 100, 1600);
+            h = found->resizable ? std::clamp(h, found->minH, found->maxH) : std::clamp(h, 60, 1200);
+        }
         if (found && state == "edit") { if (found->open()) deskToggleEdit(app, *found); reply = "ok"; }
-        else if (found && state == "move" && sized && found->open() && deskGlideTo(app, *found, std::clamp(w, 100, 1600), std::clamp(h, 60, 1200), std::clamp(l, 0, 4000), std::clamp(t, 0, 4000))) reply = "ok";
+        else if (found && state == "move" && sized && found->open() && deskGlideTo(app, *found, w, h, std::clamp(l, 0, 4000), std::clamp(t, 0, 4000))) reply = "ok";
         else if (!found || (state != "on" && state != "off" && state != "move")) reply = "usage: widget NAME on|off|edit|move [W H LEFT TOP]";
         else {
             if (found->open()) deskClose(app, *found);  // ("move" of a widget that cannot glide opens it at the new place, like "on")
             if (sized) {
-                found->w = std::clamp(w, 100, 1600);
-                found->h = std::clamp(h, 60, 1200);
+                found->w = w;
+                found->h = h;
                 found->ml = std::clamp(l, -1, 4000);
                 found->mt = std::clamp(t, 0, 4000);
                 found->pinned = found->ml >= 0;
