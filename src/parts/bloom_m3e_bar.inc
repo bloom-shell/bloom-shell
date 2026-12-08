@@ -93,6 +93,24 @@ bool bloomLayoutBar(Bar& bar) {
     };
     auto footprint = [&](const std::string& m) { return m3eInsetL(app, m) + moduleWidth(app, bar, m) + m3eInsetR(app, m); };
     auto padOf = [](const std::string& group) { return group.empty() ? kM3ePillPad : pillPad(group); };
+    // barCenterAnchor: the centre island moves so that this widget, not the island, sits in the middle of the screen (kept on screen).
+    auto anchoredCenter = [&](const std::vector<Unit>& units, double w, double centred) {
+        const std::string& anchor = bloomGet("barCenterAnchor");
+        if (anchor.empty()) return centred;
+        double x = kM3ePillGap;
+        for (const Unit& u : units) {
+            double cx = x + padOf(u.group);
+            for (const std::string& m : u.mods) {
+                if (m == anchor) {
+                    const double mid = cx + m3eInsetL(app, m) + moduleWidth(app, bar, m) / 2.0;
+                    return std::clamp(bar.width / 2.0 - mid, double(kM3eIslandMargin), std::max(double(kM3eIslandMargin), bar.width - kM3eIslandMargin - w));
+                }
+                cx += footprint(m) + kM3eInnerGap;
+            }
+            x += u.w + kM3ePillGap;
+        }
+        return centred;  // (not in the centre, or hidden right now)
+    };
     auto zone = [&](const std::vector<std::string>& mods, int side) {  // side: -1 left, 0 centre, 1 right
         std::vector<Unit> units;
         for (const std::string& m : mods) {
@@ -108,7 +126,8 @@ bool bloomLayoutBar(Bar& bar) {
         if (units.empty()) return;
         double w = kM3ePillGap;
         for (const Unit& u : units) w += u.w + kM3ePillGap;
-        const double x0 = side < 0 ? kM3eIslandMargin : side > 0 ? bar.width - kM3eIslandMargin - w : (bar.width - w) / 2.0;
+        double x0 = side < 0 ? kM3eIslandMargin : side > 0 ? bar.width - kM3eIslandMargin - w : (bar.width - w) / 2.0;
+        if (side == 0) x0 = anchoredCenter(units, w, x0);
         out.islands.push_back({x0, 0, w, double(bar.height)});
         double x = x0 + kM3ePillGap;
         int viz = 0;
