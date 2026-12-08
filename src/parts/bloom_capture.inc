@@ -25,6 +25,14 @@ struct BloomCapture {
 };
 BloomCapture g_bloomCap;
 
+// The QR codes found on the frozen screen (bloom_capture_qr.inc).
+void bloomQrReset();
+void bloomQrStart(App& app);
+void bloomQrDraw(App& app, cairo_t* cr, PangoLayout* layout);
+void bloomQrDamage(const App& app, cairo_region_t* region, double sc);
+bool bloomQrAnimating(App& app, double dt);
+void bloomRegionAdd(cairo_region_t* r, double x, double y, double w, double h, double sc);
+
 constexpr double kGuideH = 38, kGuidePad = 8, kGuideIcon = 22, kGuideGap = 12, kGuideMargin = 8, kGuideFade = 0.14;
 
 bool bloomCaptureExpressive(const App& app) { return app.cap.open() && g_bloomCap.active; }
@@ -46,6 +54,7 @@ void bloomCaptureReset() {
     for (auto*& r : g.pending) if (r) { cairo_region_destroy(r); r = nullptr; }
     if (g.moving) cairo_region_destroy(g.moving);
     g = BloomCapture{};
+    bloomQrReset();
 }
 
 void bloomCaptureOpened(App& app) {
@@ -57,6 +66,7 @@ void bloomCaptureOpened(App& app) {
     g.text.snap(1);
     g.guide.snap(1);
     g.cleanScene = app.cap.scene;
+    if (g.active) bloomQrStart(app);
 }
 
 // ---- colors (as the QML shell's: light lines over the veil in both modes) ----------------------------------------------------------------
@@ -134,6 +144,7 @@ cairo_region_t* bloomCaptureMoving(const App& app) {
             const Rect w = capWindowRect(c, c.windows[i]);
             bloomRegionAdd(r, w.x, w.y, w.w, w.h, sc);
         }
+    bloomQrDamage(app, r, sc);
     const BubbleBounds& b = c.bubbleBounds;
     if (b.right > b.left) bloomRegionAdd(r, b.left, b.top, b.right - b.left, b.bottom - b.top, sc);
     return r;
@@ -278,6 +289,7 @@ void bloomCaptureOverlay(App& app, cairo_t* cr, PangoLayout* layout) {
     const Capture& c = app.cap;
     BloomCapture& g = g_bloomCap;
     const Color line = bloomCaptureLine(app);
+    bloomQrDraw(app, cr, layout);
     if (bloomCaptureChoosing(app) && app.onCap) {
         setSource(cr, line, 0.2);
         cairo_rectangle(cr, std::floor(app.pointerX), 0, 1, c.h);
@@ -352,6 +364,8 @@ bool bloomCaptureAnimating(App& app) {
     moving = g.width.step(dt) || moving;
     moving = g.text.step(dt) || moving;
     moving = g.guide.step(dt) || moving;
+    moving = bloomQrAnimating(app, dt) || moving;
+    if (!app.cap.open()) return false;  // (a copied code closed the overlay)
     if (!moving) g.clock.rest();
     return moving || bloomCaptureVeil() < 1;
 }

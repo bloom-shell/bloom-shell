@@ -111,6 +111,7 @@ MAP = {
     "bluetooth_connected": "bluetooth_connected", "bluetooth_disabled": "bluetooth_disabled", "lan": "lan",
     # Rechenkern's answer card in the launcher (src/parts/bloom_math.inc)
     "equal": "equal", "more_time": "more_time", "event": "event", "date_range": "date_range", "keyboard_return": "keyboard_return",
+    "check": "check",  # (the copied mark of the snip overlay's QR card)
 }
 
 

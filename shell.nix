@@ -6,6 +6,6 @@ pkgs.mkShell {
     wayland wayland-protocols wlr-protocols hyprland-protocols
     cairo pango fontconfig gdk-pixbuf librsvg glib
     libxkbcommon pam systemd libGL libglvnd
-    poppler ffmpeg taglib pipewire mpv libjxl
+    poppler ffmpeg taglib pipewire mpv libjxl zxing-cpp
   ];
 }
