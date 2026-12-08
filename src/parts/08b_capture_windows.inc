@@ -136,8 +136,11 @@ void capWindowFailed(App& app, const CapWindow& window) {
 void capPickWindow(App& app, int index) {
     Capture& c = app.cap;
     if (index < 0 || index >= static_cast<int>(c.windows.size()) || c.windowFd >= 0) return;
+    if (bloomCaptureCropWindow(app, index)) return;
     const auto& window = c.windows[index];
-    if (window.id.empty()) { capWindowFailed(app, window); return; }
+    std::string id = window.id, script = R"sh(timeout -k 1s 2s grim -l 1 -T "$1" - >&2 2>/dev/null && printf y)sh";
+    bloomCaptureWindowCommand(c, index, id, script);
+    if (id.empty()) { capWindowFailed(app, window); return; }
     int ready[2];
     const int image = memfd_create("bloom-window-shot", MFD_CLOEXEC);
     if (image < 0) { capWindowFailed(app, window); return; }
@@ -152,8 +155,7 @@ void capPickWindow(App& app, int index) {
         if (dup2(ready[1], STDOUT_FILENO) < 0 || dup2(image, STDERR_FILENO) < 0) _exit(1);
         // Keep the PNG and completion signal separate. A compositor may never
         // provide a buffer for a closed or offscreen toplevel.
-        execlp("sh", "sh", "-c", R"sh(timeout -k 1s 2s grim -l 1 -T "$1" - >&2 2>/dev/null && printf y)sh",
-               "sh", window.id.c_str(), nullptr);
+        execlp("sh", "sh", "-c", script.c_str(), "sh", id.c_str(), nullptr);
         _exit(127);
     }
     close(ready[1]);
@@ -204,6 +206,7 @@ void capReadWindow(App& app) {
     const double scale = std::min({1.0, std::max(1.0, c.w - 48.0) / iw, std::max(1.0, c.h - 168.0) / ih});
     c.windowShot.reset(shot, cairo_surface_destroy);
     c.windowImage = {(c.w - iw * scale) / 2, (c.h - ih * scale) / 2 - 20, iw * scale, ih * scale};
+    bloomCaptureWindowPlace(c, window);
     capSetSelection(c, c.windowImage);
     captureRedraw(app);
 }
