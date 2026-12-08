@@ -27,6 +27,8 @@ struct BloomQrCode {
     // Where it was last drawn (screen coordinates): for the pointer and for what the next frame repaints.
     Rect frame{}, card{}, button[2]{};
     bool hasOpen = false, below = true;
+    std::shared_ptr<cairo_surface_t> shadow;  // the card's blurred silhouette, made again when its size changes
+    double shadowW = 0, shadowH = 0;
 };
 
 struct BloomQr {
@@ -240,12 +242,27 @@ void bloomQrDraw(App& app, cairo_t* cr, PangoLayout* layout) {
         cairo_scale(cr, q.cardScale.value, q.cardScale.value);
         cairo_translate(cr, -ox, -oy);
         cairo_push_group(cr);
-        for (int i = 1; i <= 5; i++) {  // (a soft shadow under the card)
-            const double g = 1.6 * i;
-            roundedRect(cr, r.x - g, r.y - g + 2, r.w + 2 * g, r.h + 2 * g, r.h / 2 + g);
-            setSource(cr, app.color("shadow"), 0.05);
-            cairo_fill(cr);
+        // A soft shadow, as the QML shell's elevation (blur 9, spread 1, 1 px down, the shadow role at 30 %).
+        constexpr double kSigma = 4.5, kSpread = 1, kFall = 1;
+        const int m = static_cast<int>(std::ceil(3 * kSigma + kSpread)) + 1;
+        if (!q.shadow || q.shadowW != r.w || q.shadowH != r.h) {
+            const double sc = std::max(1.0, app.cap.scale.factor());
+            const int pw = static_cast<int>(std::ceil((r.w + 2 * m) * sc)), ph = static_cast<int>(std::ceil((r.h + 2 * m) * sc));
+            cairo_surface_t* mask = cairo_image_surface_create(CAIRO_FORMAT_A8, pw, ph);
+            cairo_t* mc = cairo_create(mask);
+            cairo_scale(mc, sc, sc);
+            roundedRect(mc, m - kSpread, m - kSpread, r.w + 2 * kSpread, r.h + 2 * kSpread, r.h / 2 + kSpread);
+            cairo_set_source_rgba(mc, 0, 0, 0, 1);
+            cairo_fill(mc);
+            cairo_destroy(mc);
+            bloomBlurA8(mask, kSigma * sc);
+            cairo_surface_set_device_scale(mask, sc, sc);
+            q.shadow.reset(mask, cairo_surface_destroy);
+            q.shadowW = r.w;
+            q.shadowH = r.h;
         }
+        setSource(cr, app.color("shadow"), 0.3);
+        cairo_mask_surface(cr, q.shadow.get(), r.x - m, r.y - m + kFall);
         roundedRect(cr, r.x, r.y, r.w, r.h, r.h / 2);
         setSource(cr, app.color("surface_container"));
         cairo_fill(cr);
@@ -293,7 +310,7 @@ void bloomQrDamage(const App& app, cairo_region_t* region, double sc) {
         const double gx = f.w * 0.25 + 4, gy = f.h * 0.25 + 4;  // (the frame comes in at 1.4 times its size, the ring goes out to 1.18)
         bloomRegionAdd(region, f.x - gx, f.y - gy, f.w + 2 * gx, f.h + 2 * gy, sc);
         const Rect& r = q.card;
-        bloomRegionAdd(region, r.x - 12, r.y - 12, r.w + 24, r.h + 26, sc);
+        bloomRegionAdd(region, r.x - 18, r.y - 18, r.w + 36, r.h + 38, sc);  // (with its shadow)
     }
     (void)app;
 }
