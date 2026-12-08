@@ -577,6 +577,7 @@ std::vector<Page> makePages() {
         {Text, "screenshotDir", "Screenshots folder", "Where screenshots are saved. Empty: Pictures/Screenshots."},
         {Toggle, "screenshotCopy", "Copy screenshots", "Also put each screenshot in the clipboard, ready to paste."},
         {Toggle, "screenshotWindows", "Select windows in snip", "Highlight windows under the pointer and browse regular and special workspaces with W."},
+        {Choice, "captureStyle", "Snip overlay", "How the screen looks while you choose an area. Expressive: a lighter veil, aim lines through the pointer and a guide that follows it, like the previous bloom-shell.", {{"standard", "Standard"}, {"expressive", "Expressive"}}},
         {Choice, "recordFps", "Recording frame rate", "Frames per second. Automatic lets the recorder decide. It can also be changed before recording starts.", {{"0", "Auto"}, {"24", "24"}, {"30", "30"}, {"60", "60"}}},
         {Toggle, "recordEditorCompatible", "Editor-friendly recordings", "Fix MP4 timing after recording so video editors such as Kdenlive can import the clip directly. Requires FFmpeg and a fixed recording frame rate. Audio and video are copied without re-encoding."},
         {Text, "recordDir", "Recordings folder", "Where screen recordings are saved. Empty: Videos."},
@@ -1085,6 +1086,7 @@ void loadConfig() {
     g.val.insert({"launcherPosition", "top"});
     g.val.insert({"launcherSize", "normal"});
     g.val.insert({"mathEngine", "qalc"});
+    g.val.insert({"captureStyle", "standard"});
     g.val.insert({"barShadow", "0"});
     g.val.insert({"dynamicIsland", "0"});
     g.val.insert({"islandClick", "0"});
