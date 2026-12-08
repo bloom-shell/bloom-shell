@@ -71,9 +71,10 @@ if hyprland_protocols.found()
     command: [scanner, 'private-code', '@INPUT@', '@OUTPUT@'])
 endif
 
+zxing = dependency('zxing', required: false)  # finds QR codes on the frozen screen of the snip overlay (bloom_capture_qr.inc)
 executable('bloom', 'src/main.cpp', 'src/notify_dbus.c', 'src/tray_dbus.c', 'src/polkit_dbus.c', generated, focus_grab, wallpaper_egl_sources,
-  cpp_args: wallpaper_egl_args + (udev.found() ? ['-DBLOOM_HAVE_UDEV'] : []) + (hyprland_protocols.found() ? ['-DBLOOM_HAVE_FOCUS_GRAB'] : []),
-  dependencies: [wayland_client, pangocairo, pangoft2, fontconfig, gdkpixbuf, rsvg, xkb, sdbus, threads, udev] + wallpaper_egl_deps,
+  cpp_args: wallpaper_egl_args + (udev.found() ? ['-DBLOOM_HAVE_UDEV'] : []) + (hyprland_protocols.found() ? ['-DBLOOM_HAVE_FOCUS_GRAB'] : []) + (zxing.found() ? ['-DBLOOM_HAVE_ZXING'] : []),
+  dependencies: [wayland_client, pangocairo, pangoft2, fontconfig, gdkpixbuf, rsvg, xkb, sdbus, threads, udev, zxing] + wallpaper_egl_deps,
   install: false)
 
 executable('bloom-settings', 'src/settings.cpp', generated,
@@ -274,3 +275,6 @@ test('elastic', executable('elastic-test', 'tests/elastic/test_elastic.cpp', ins
 
 # Rechenkern's replies as the launcher reads them (src/rechenkern.h): `meson test -C build`
 test('rechenkern', executable('rechenkern-test', 'tests/rechenkern/test_rechenkern.cpp', install: false))
+
+# What a QR code found by the snip overlay holds (src/qrcontent.h): `meson test -C build qrcontent`
+test('qrcontent', executable('qrcontent-test', 'tests/qrcontent/test_qrcontent.cpp', install: false))

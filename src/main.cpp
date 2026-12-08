@@ -83,6 +83,9 @@
 #include <sstream>
 #include <utility>
 #include <vector>
+#ifdef BLOOM_HAVE_ZXING
+#include <ZXing/ReadBarcode.h>  // (the QR codes of the snip overlay, bloom_capture_qr.inc)
+#endif
 
 #define namespace namespace_
 #include "wlr-layer-shell-unstable-v1-client-protocol.h"
@@ -200,6 +203,7 @@ namespace {
 #include "parts/bloom_launcher.inc"
 #include "parts/bloom_math.inc"
 #include "parts/bloom_capture.inc"
+#include "parts/bloom_capture_qr.inc"
 }
 
 int runShellDetached() {

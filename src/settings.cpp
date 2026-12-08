@@ -578,6 +578,7 @@ std::vector<Page> makePages() {
         {Toggle, "screenshotCopy", "Copy screenshots", "Also put each screenshot in the clipboard, ready to paste."},
         {Toggle, "screenshotWindows", "Select windows in snip", "Highlight windows under the pointer and browse regular and special workspaces with W."},
         {Choice, "captureStyle", "Snip overlay", "How the screen looks while you choose an area. Expressive: a lighter veil, aim lines through the pointer and a guide that follows it, like the previous bloom-shell.", {{"standard", "Standard"}, {"expressive", "Expressive"}}},
+        {Toggle, "captureQrCodes", "Find QR codes", "The expressive snip overlay marks the QR codes on the screen, with a card to open or copy what each holds."},
         {Toggle, "captureWindowFrame", "Frame window shots", "A window picked by clicking it gets rounded corners, a soft shadow and a transparent margin when it is copied or saved."},
         {Choice, "recordFps", "Recording frame rate", "Frames per second. Automatic lets the recorder decide. It can also be changed before recording starts.", {{"0", "Auto"}, {"24", "24"}, {"30", "30"}, {"60", "60"}}},
         {Toggle, "recordEditorCompatible", "Editor-friendly recordings", "Fix MP4 timing after recording so video editors such as Kdenlive can import the clip directly. Requires FFmpeg and a fixed recording frame rate. Audio and video are copied without re-encoding."},
@@ -1089,6 +1090,7 @@ void loadConfig() {
     g.val.insert({"mathEngine", "qalc"});
     g.val.insert({"captureStyle", "standard"});
     g.val.insert({"captureWindowFrame", "1"});
+    g.val.insert({"captureQrCodes", "1"});
     g.val.insert({"barShadow", "0"});
     g.val.insert({"dynamicIsland", "0"});
     g.val.insert({"islandClick", "0"});

@@ -987,6 +987,7 @@ void captureButton(App& app, uint32_t button, bool pressed) {
     Capture& c = app.cap;
     if (!c.open()) return;
     constexpr uint32_t kLeft = 0x110, kRight = 0x111;
+    if (bloomCaptureQrButton(app, button, pressed)) return;
     if (pressed && button == kRight) { closeCapture(app); return; }
     if (button != kLeft) return;
     const double x = app.pointerX, y = app.pointerY;
@@ -1144,6 +1145,7 @@ int captureCursorShape(const App& app) {
                                   WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_E_RESIZE, WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_SE_RESIZE, WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_S_RESIZE,
                                   WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_SW_RESIZE, WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_W_RESIZE};
     if (c.windowFd >= 0) return WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_WAIT;
+    if (const int own = bloomCaptureCursor(app)) return own;
     if (capWindowTargets(c) && (c.windowHover >= 0 || c.windowButtonHot ||
         (c.windowMenu && (capWindowMenu(c).tabs[0].contains(app.pointerX, app.pointerY) ||
                          capWindowMenu(c).tabs[1].contains(app.pointerX, app.pointerY)))))

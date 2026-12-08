@@ -31,6 +31,7 @@
   pipewire,
   mpv,
   libjxl,
+  zxing-cpp,
   callPackage,
   # The separate programs to build (meson option `apps`); null builds all of them.
   apps ? null,
@@ -71,6 +72,7 @@ stdenv.mkDerivation {
     pipewire
     mpv
     libjxl
+    zxing-cpp
   ];
 
   mesonFlags = [

@@ -99,3 +99,7 @@ void bloomCaptureWindowPlace(Capture& c, const CapWindow& window);
 void bloomCaptureFrameNext(App& app);
 cairo_surface_t* bloomCaptureFramed(const App& app, cairo_surface_t* image);
 bool bloomWritePng(cairo_surface_t* image, const std::string& file);
+// The QR codes found on the frozen screen (bloom_capture_qr.inc): a press or a release on their cards (true: theirs, upstream does nothing),
+// and the pointer's shape over them (0: upstream's).
+bool bloomCaptureQrButton(App& app, uint32_t button, bool pressed);
+int bloomCaptureCursor(const App& app);

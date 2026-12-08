@@ -28,6 +28,8 @@ poppler-glib-devel
 # the video on the lock screen and the software store
 mpv-devel
 libjxl-devel
+# the QR codes the snip overlay finds on the screen
+zxing-cpp-devel
 
 # --- the session (the compositors themselves are in packages/compositors/: you pick them in the installer)
 xdg-desktop-portal-gtk
