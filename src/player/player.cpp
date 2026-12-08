@@ -36,6 +36,7 @@
 
 #include "../elastic.h"
 #include "../hidpi.h"
+#include "../framepace.h"
 #include "../i18n.h"
 #include "../shellfont.h"
 #include "engine.h"
