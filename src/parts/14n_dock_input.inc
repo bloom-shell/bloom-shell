@@ -177,11 +177,13 @@ void dockLeave(App& app) {
 void dockFocus(const std::string& addr) { wmFocusWindow(addr); }
 
 void dockLaunch(const DockItem& it) {
+    if (bloomLaunchApp(it.entryId, it.exec, it.terminal)) return;
     runDetached({"gtk-launch", (it.entryId.empty() ? it.key : it.entryId).c_str()});
 }
 
 void dockNewInstance(App& app, const DockItem& it) {
     if (it.exec.empty()) { dockLaunch(it); return; }
+    if (bloomLaunchApp(it.entryId, it.exec, it.terminal)) return;
     const std::string cmd = stripFieldCodes(it.exec);
     if (it.terminal) runDetached({app.cfg.terminal.c_str(), "-e", "sh", "-c", cmd.c_str()});
     else runDetached({"sh", "-c", cmd.c_str()});

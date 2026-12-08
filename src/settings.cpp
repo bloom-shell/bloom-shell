@@ -592,6 +592,8 @@ std::vector<Page> makePages() {
         {Action, "langTemplate", "Translate", "Your language is missing or has mistakes? This opens its file in your text editor, ready to translate: the left side of each line is the English text, change only the right side. Save it and pick the language again to see it. With the system language in English the file is called translate-me.json; rename it to your language code (fr.json, ja.json...).", {}, 0, 100, 1, "Open file"},
         {Text, "preferredPlayer", "Preferred player", "The music player the bar and the player card follow first."},
         {Text, "terminal", "Terminal", "Used to open apps and commands that need one."},
+        {Text, "launchWrapper", "Launch apps through", "A command the launcher and the dock put before every app they start, such as app2unit -- or uwsm app --, so each app runs in a unit of its own. Leave it empty to start apps as they are."},
+        {Choice, "launchWrapperArg", "Pass to that command", "What the command gets after it: the app's own command line, which any such command understands, or the name of its desktop entry, which app2unit and uwsm read themselves.", {{"command", "Command line"}, {"desktop", "Desktop entry"}}},
         {Choice, "clock24", "Clock format", "24-hour or 12-hour with am/pm, in the bar and on the lock screen.", {{"1", "24-hour"}, {"0", "12-hour"}}},
         {Toggle, "clockDate", "Show the date", "The date next to the time in a horizontal bar."},
         {Text, "worldClocks", "World clocks", "Time zones for the World tab of the clock popup, separated by commas: Europe/Madrid, Asia/Tokyo. Type - for none. The names are in /usr/share/zoneinfo."},
@@ -1070,6 +1072,8 @@ void loadConfig() {
     g.val.insert({"barSpacing", "4"});
     g.val.insert({"aiMain", "claude"});
     g.val.insert({"aiWindow", "weekly"});
+    g.val.insert({"launchWrapper", ""});
+    g.val.insert({"launchWrapperArg", "command"});
     g.val.insert({"barShadow", "0"});
     g.val.insert({"dynamicIsland", "0"});
     g.val.insert({"islandClick", "0"});
@@ -3118,6 +3122,7 @@ bool rowAvailable(const Row& r) {
     if (r.key == "aiCodexWindow" || r.key == "aiCodexResetFormat" || r.key == "aiCodexPercent" || r.key == "aiCodexResets") return moduleUsed("aiusage");
     if (r.key == "aiClaude" || r.key == "aiCodex" || r.key == "aiTokenLimit") return moduleUsed("aiusage");
     if (r.key == "aiMain" || r.key == "aiWindow") return moduleUsed("aiusage");
+    if (r.key == "launchWrapperArg") return g.val["launchWrapper"].find_first_not_of(" \t") != std::string::npos;
     return true;
 }
 std::vector<std::string> sectionNames(const Page& pg) {

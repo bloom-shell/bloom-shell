@@ -40,3 +40,6 @@ bool bloomFocusGrabs();  // the compositor has them (Hyprland)
 void bloomFocusGrab(App& app, wl_surface* surface, std::function<void(App&)> cleared, std::vector<wl_surface*> extra = {});
 void bloomFocusRelease(wl_surface* surface);
 void dockGridClose(App& app);  // (upstream's, declared for the grab of the app grid, which opens above its definition)
+
+// Starting apps through the user's wrapper command (bloom_launch.inc). False: no wrapper set, upstream starts the app as before.
+bool bloomLaunchApp(const std::string& desktopId, const std::string& exec, bool terminal);

@@ -195,6 +195,7 @@ namespace {
 #include "parts/bloom_agents.inc"
 #include "parts/bloom_watchers.inc"
 #include "parts/bloom_focus.inc"
+#include "parts/bloom_launch.inc"
 }
 
 int runShellDetached() {

@@ -830,7 +830,8 @@ void launcherActivate(App& app, int index) {
         case ResFile: runDetached({"xdg-open", r.payload.c_str()}); break;
         case ResApp:
             if (const AppEntry* e = findApp(app, r.payload)) {
-                if (e->terminal) {
+                if (bloomLaunchApp(e->id, e->exec, e->terminal)) {}
+                else if (e->terminal) {
                     const std::string cmd = stripFieldCodes(e->exec);
                     runDetached({app.cfg.terminal.c_str(), "-e", "sh", "-c", cmd.c_str()});
                 } else {
