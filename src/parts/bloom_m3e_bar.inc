@@ -333,8 +333,7 @@ void m3ePaintWorkspaces(cairo_t* cr, const App& app, Bar& bar) {
         const bool active = s == activeSlot;
         if (cairo_surface_t* icon = wsAppIcon(app, wsIdOf(bar, s))) { drawWsAppIcon(cr, icon, cx, cy, 18); continue; }
         const std::string num = wsNumberText(app, wsIdOf(bar, s));
-        const double tw = m3e::textWidth(L, num, kM3eWsNumber);
-        m3e::text(cr, L, num, kM3eWsNumber, cx - tw / 2, cy, active ? onPrimary : occupied(s) ? onHigh : dim);
+        m3e::textInkCentered(cr, L, num, kM3eWsNumber, cx, cy, active ? onPrimary : occupied(s) ? onHigh : dim);
     }
     g_object_unref(L);
 }
