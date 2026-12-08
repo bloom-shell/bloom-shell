@@ -578,6 +578,7 @@ std::vector<Page> makePages() {
         {Toggle, "screenshotCopy", "Copy screenshots", "Also put each screenshot in the clipboard, ready to paste."},
         {Toggle, "screenshotWindows", "Select windows in snip", "Highlight windows under the pointer and browse regular and special workspaces with W."},
         {Choice, "captureStyle", "Snip overlay", "How the screen looks while you choose an area. Expressive: a lighter veil, aim lines through the pointer and a guide that follows it, like the previous bloom-shell.", {{"standard", "Standard"}, {"expressive", "Expressive"}}},
+        {Toggle, "captureWindowFrame", "Frame window shots", "A window picked by clicking it gets rounded corners, a soft shadow and a transparent margin when it is copied or saved."},
         {Choice, "recordFps", "Recording frame rate", "Frames per second. Automatic lets the recorder decide. It can also be changed before recording starts.", {{"0", "Auto"}, {"24", "24"}, {"30", "30"}, {"60", "60"}}},
         {Toggle, "recordEditorCompatible", "Editor-friendly recordings", "Fix MP4 timing after recording so video editors such as Kdenlive can import the clip directly. Requires FFmpeg and a fixed recording frame rate. Audio and video are copied without re-encoding."},
         {Text, "recordDir", "Recordings folder", "Where screen recordings are saved. Empty: Videos."},
@@ -1087,6 +1088,7 @@ void loadConfig() {
     g.val.insert({"launcherSize", "normal"});
     g.val.insert({"mathEngine", "qalc"});
     g.val.insert({"captureStyle", "standard"});
+    g.val.insert({"captureWindowFrame", "1"});
     g.val.insert({"barShadow", "0"});
     g.val.insert({"dynamicIsland", "0"});
     g.val.insert({"islandClick", "0"});
@@ -3081,7 +3083,7 @@ bool rowAvailable(const Row& r) {
     if (r.key == "niri:ringWidth") return g.val["niri:ring"] == "1";
     if (r.key == "niri:shadowSoftness") return g.val["niri:shadow"] == "1";
     if (r.key == "mon:enabled") return g_mons.size() > 1;
-    if (r.key == "magnifier" || r.key == "screenshotWindows") return compositorName() == "Hyprland";
+    if (r.key == "magnifier" || r.key == "screenshotWindows" || r.key == "captureWindowFrame") return compositorName() == "Hyprland";
     if (r.key == "dockAutoHide" || r.key == "dockPin" || r.key == "dockMedia" || r.key == "dockLauncher" || r.key == "dockMagnify" || r.key == "dockIconSize" || r.key == "dockPinned") return g.val["dock"] == "1";
     if (r.key == "groupLooksReset") return g.val["groupStyle"] == "separated" && (g.val["barPosition"] == "top" || g.val["barPosition"] == "bottom");
     if (r.key == "groupSpacing") return g.val["layoutFor"] != "v" && (g.val["groupStyle"] == "pills" || g.val["groupStyle"] == "separated");

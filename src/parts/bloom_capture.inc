@@ -17,6 +17,11 @@ struct BloomCapture {
     wl_buffer* seen[2] = {nullptr, nullptr};
     cairo_region_t* moving = nullptr;        // what the last frame drew that follows the pointer
     double textW = 0;                        // the guide's width with its description
+    std::vector<m3e::Spring> hover;          // per window: under the pointer (its thicker line and its fill fade in)
+    bool picked = false;                     // the area is a window picked by a click (pickedRect, as it was picked)
+    Rect pickedRect{};
+    double rounding = 0, power = 2;          // its corners, as Hyprland rounds them (logical pixels; superellipse power)
+    bool frameNext = false;                  // the next write is a copy or a save, which gets the frame
 };
 BloomCapture g_bloomCap;
 
@@ -124,6 +129,11 @@ cairo_region_t* bloomCaptureMoving(const App& app) {
         bloomRegionAdd(r, c.sx + c.sw - 260, c.sy + c.sh, 260, 40, sc);  // (its size, under the corner, or inside it)
         bloomRegionAdd(r, c.sx + c.sw - 260, c.sy + c.sh - 40, 260, 40, sc);
     }
+    for (int i = 0; i < static_cast<int>(g_bloomCap.hover.size()) && i < static_cast<int>(c.windows.size()); i++)
+        if (g_bloomCap.hover[i].moving()) {
+            const Rect w = capWindowRect(c, c.windows[i]);
+            bloomRegionAdd(r, w.x, w.y, w.w, w.h, sc);
+        }
     const BubbleBounds& b = c.bubbleBounds;
     if (b.right > b.left) bloomRegionAdd(r, b.left, b.top, b.right - b.left, b.bottom - b.top, sc);
     return r;
@@ -202,12 +212,12 @@ bool bloomCaptureWindows(cairo_t* cr, const App& app) {
     for (int i = 0; i < static_cast<int>(c.windows.size()); i++) {
         if (!c.windows[i].visible) continue;
         const Rect r = capWindowRect(c, c.windows[i]);
-        const bool hot = i == c.windowHover;
-        const double bw = hot ? 4 : 2, rad = 18;
+        const double hot = i < static_cast<int>(g_bloomCap.hover.size()) ? std::clamp(g_bloomCap.hover[i].value, 0.0, 1.0) : (i == c.windowHover);
+        const double bw = 2 + 2 * hot, rad = 18;
         if (r.w <= 2 * bw || r.h <= 2 * bw) continue;
-        if (hot) {
+        if (hot > 0.001) {
             roundedRect(cr, r.x, r.y, r.w, r.h, rad);
-            setSource(cr, line, 0.15);
+            setSource(cr, line, 0.15 * hot);
             cairo_fill(cr);
         }
         roundedRect(cr, r.x + bw / 2, r.y + bw / 2, r.w - bw, r.h - bw, rad - bw / 2);
@@ -332,7 +342,14 @@ bool bloomCaptureAnimating(App& app) {
         g.text.to(0);
     }
     g.guide.to(bloomCaptureChoosing(app) ? 1 : 0);
-    bool moving = g.width.step(dt);
+    const Capture& c = app.cap;
+    g.hover.resize(c.windows.size(), m3e::Spring(m3e::springs::defaultEffects));
+    bool moving = false;
+    for (int i = 0; i < static_cast<int>(g.hover.size()); i++) {
+        g.hover[i].to(i == c.windowHover && !c.windowMenu && capWindowTargets(c) && c.mode == kCapIdle ? 1 : 0);
+        moving = g.hover[i].step(dt) || moving;
+    }
+    moving = g.width.step(dt) || moving;
     moving = g.text.step(dt) || moving;
     moving = g.guide.step(dt) || moving;
     if (!moving) g.clock.rest();
@@ -353,4 +370,208 @@ void bloomCaptureTick(App& app, std::chrono::steady_clock::time_point now, int& 
         app.cap.dirty = true;
         drawCapture(app);
     }
+}
+
+// ---- a window clicked in the snip ---------------------------------------------------------------------------------------------------------
+// Hyprland's grim captures one window by its address (`-w`); the grim of other systems cannot, and then the window is cut from the frozen
+// screen, exactly along its edges. (Asked once: grim does not change under a running shell often.)
+bool bloomGrimWindows() {
+    static int has = -1;
+    if (has < 0) has = captureArgv({"grim", "-h"}).find("-w <address>") != std::string::npos;
+    return has == 1;
+}
+
+// What Hyprland knows of a window: its address, and how it rounds its corners (none in true fullscreen).
+struct BloomWindowInfo {
+    std::string address;
+    double rounding = 0, power = 2;
+};
+BloomWindowInfo bloomCaptureWindowInfo(const CapWindow& window) {
+    BloomWindowInfo info;
+    if (window.id.empty()) return info;
+    const std::string row = captureArgv({"sh", "-c", R"sh(
+        c=$(hyprctl -j clients | jq -r --arg id "$1" 'first(.[] | select((.stableId // "" | tostring) == $id) | [.address, (.fullscreen // 0)] | @tsv) // empty')
+        [ -n "$c" ] || exit 0
+        a=${c%%	*}
+        printf '%s	%s	%s
+' "$c" "$(hyprctl getprop "address:$a" rounding)" "$(hyprctl getprop "address:$a" rounding_power)"
+    )sh", "sh", window.id});
+    std::istringstream in(row);
+    std::string fullscreen, rounding, power;
+    if (!std::getline(in, info.address, '\t') || !std::getline(in, fullscreen, '\t') || !std::getline(in, rounding, '\t')) return info;
+    std::getline(in, power);
+    info.rounding = fullscreen == "2" ? 0 : std::max(0.0, std::strtod(rounding.c_str(), nullptr));
+    const double p = std::strtod(power.c_str(), nullptr);
+    info.power = p >= 1 ? p : 2;
+    return info;
+}
+void bloomCapturePicked(const Rect& r, const BloomWindowInfo& info) {
+    BloomCapture& g = g_bloomCap;
+    g.picked = true;
+    g.pickedRect = r;
+    g.rounding = info.rounding;
+    g.power = info.power;
+}
+
+bool bloomCaptureCropWindow(App& app, int index) {
+    Capture& c = app.cap;
+    const CapWindow& window = c.windows[index];
+    if (bloomGrimWindows() || !window.visible) return false;  // (a window on another workspace: upstream tries its own capture)
+    capSetSelection(c, capWindowRect(c, window));
+    bloomCapturePicked(capSel(c), bloomCaptureWindowInfo(window));
+    captureRedraw(app);
+    return true;
+}
+
+void bloomCaptureWindowCommand(const Capture& c, int index, std::string& id, std::string& script) {
+    const BloomWindowInfo info = bloomCaptureWindowInfo(c.windows[index]);
+    bloomCapturePicked({}, info);
+    g_bloomCap.picked = false;  // (until the image comes)
+    if (!bloomGrimWindows() || info.address.empty()) return;
+    id = info.address;
+    script = R"sh(timeout -k 1s 2s grim -l 1 -w "$1" - >&2 2>/dev/null && printf y)sh";
+}
+
+// The expressive look keeps the window where it is on the screen (upstream's shows its image in the middle).
+void bloomCaptureWindowPlace(Capture& c, const CapWindow& window) {
+    if (g_bloomCap.active && window.visible) c.windowImage = window.bounds;
+    g_bloomCap.picked = true;
+    g_bloomCap.pickedRect = c.windowImage;
+}
+
+// ---- the frame of a window shot (as the QML shell's window_frame.py, done here: no process, no second encode) ----------------------------
+// The shadow layers, in logical pixels: (blur sigma, fall, opacity). A wide soft one carries the depth, a tight one draws the window's
+// edge on light grounds, like the hairline under macOS windows.
+constexpr double kKeySigma = 20, kKeyFall = 18, kKeyAlpha = 0.42, kContactSigma = 1.5, kContactFall = 1, kContactAlpha = 0.28;
+
+// A rectangle with Hyprland's corners: superellipses |x|^p + |y|^p = 1 (p = 2: circular arcs).
+void bloomWindowPath(cairo_t* cr, double x, double y, double w, double h, double r, double p) {
+    r = std::clamp(r, 0.0, std::min(w, h) / 2);
+    cairo_new_path(cr);
+    if (r <= 0) { cairo_rectangle(cr, x, y, w, h); return; }
+    const double cx[4] = {x + w - r, x + w - r, x + r, x + r}, cy[4] = {y + r, y + h - r, y + h - r, y + r};
+    constexpr int kSteps = 24;
+    auto curve = [&](double c) { return std::copysign(std::pow(std::abs(c), 2 / p), c); };
+    for (int k = 0; k < 4; k++)  // (clockwise from the top right corner; angles as cairo's, y down)
+        for (int i = 0; i <= kSteps; i++) {
+            const double t = -M_PI / 2 + k * M_PI / 2 + i * (M_PI / 2) / kSteps;
+            cairo_line_to(cr, cx[k] + r * curve(std::cos(t)), cy[k] + r * curve(std::sin(t)));
+        }
+    cairo_close_path(cr);
+}
+
+// A gaussian blur of an A8 image, as three box blurs (each pass a running sum: the cost does not grow with the radius).
+void bloomBlurA8(cairo_surface_t* s, double sigma) {
+    if (sigma < 0.3) return;
+    cairo_surface_flush(s);
+    unsigned char* px = cairo_image_surface_get_data(s);
+    const int w = cairo_image_surface_get_width(s), h = cairo_image_surface_get_height(s), stride = cairo_image_surface_get_stride(s);
+    const int r = std::max(1, static_cast<int>(std::lround((std::sqrt(12 * sigma * sigma / 3 + 1) - 1) / 2)));
+    std::vector<unsigned char> line(std::max(w, h));
+    auto pass = [&](unsigned char* base, int n, int step) {
+        for (int i = 0; i < n; i++) line[i] = base[i * step];
+        const int span = 2 * r + 1;
+        int sum = 0;
+        for (int i = -r; i <= r; i++) sum += line[std::clamp(i, 0, n - 1)] * (i >= 0 && i < n);
+        for (int i = 0; i < n; i++) {
+            base[i * step] = static_cast<unsigned char>(sum / span);
+            const int out = i - r, in = i + r + 1;
+            if (out >= 0) sum -= line[out];
+            if (in < n) sum += line[in];
+        }
+    };
+    for (int round = 0; round < 3; round++) {
+        for (int y = 0; y < h; y++) pass(px + y * stride, w, 1);
+        for (int x = 0; x < w; x++) pass(px + x, h, stride);
+    }
+    cairo_surface_mark_dirty(s);
+}
+
+// The window's silhouette, fallen and blurred, at 1/k of the canvas (k > 1 for the wide shadow: it is smooth, so nothing is lost).
+cairo_surface_t* bloomShadowMask(int cw, int ch, double ox, double oy, double w, double h, double r, double p, double sigma, int k) {
+    cairo_surface_t* m = cairo_image_surface_create(CAIRO_FORMAT_A8, (cw + k - 1) / k, (ch + k - 1) / k);
+    cairo_t* cr = cairo_create(m);
+    cairo_scale(cr, 1.0 / k, 1.0 / k);
+    bloomWindowPath(cr, ox, oy, w, h, r, p);
+    cairo_set_source_rgba(cr, 0, 0, 0, 1);
+    cairo_fill(cr);
+    cairo_destroy(cr);
+    bloomBlurA8(m, sigma / k);
+    return m;
+}
+
+void bloomCaptureFrameNext(App& app) {
+    g_bloomCap.frameNext = bloomGet("captureWindowFrame") == "1" && app.cap.open();
+}
+
+cairo_surface_t* bloomCaptureFramed(const App& app, cairo_surface_t* image) {
+    BloomCapture& g = g_bloomCap;
+    const bool want = g.frameNext;
+    g.frameNext = false;
+    const Capture& c = app.cap;
+    const Rect& p = g.pickedRect;
+    const bool same = std::abs(c.sx - p.x) < 0.5 && std::abs(c.sy - p.y) < 0.5 && std::abs(c.sw - p.w) < 0.5 && std::abs(c.sh - p.h) < 0.5;
+    if (!want || !g.picked || !same || c.sw <= 0) return image;  // (moved or resized since: an area like any other)
+    const int w = cairo_image_surface_get_width(image), h = cairo_image_surface_get_height(image);
+    const double scale = w / c.sw;  // (the image has the screen's real pixels)
+    const double r = g.rounding * scale, keySigma = kKeySigma * scale, keyFall = kKeyFall * scale;
+    // The margin fits the shadow, which falls: more room below.
+    const int reach = static_cast<int>(std::lround(keySigma * 2.6));
+    const int top = std::max(0, static_cast<int>(std::lround(reach - keyFall))), bottom = static_cast<int>(std::lround(reach + keyFall));
+    const int cw = w + 2 * reach, ch = h + top + bottom;
+    const double ox = reach, oy = top;
+    cairo_surface_t* key = bloomShadowMask(cw, ch, ox, oy + keyFall, w, h, r, g.power, keySigma, 4);
+    cairo_surface_t* contact = bloomShadowMask(cw, ch, ox, oy + kContactFall * scale, w, h, r, g.power, kContactSigma * scale, 1);
+    cairo_surface_t* out = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, cw, ch);
+    cairo_t* cr = cairo_create(out);
+    cairo_save(cr);
+    cairo_scale(cr, 4, 4);
+    cairo_pattern_t* pat = cairo_pattern_create_for_surface(key);
+    cairo_pattern_set_filter(pat, CAIRO_FILTER_BILINEAR);
+    cairo_set_source_rgba(cr, 0, 0, 0, kKeyAlpha);
+    cairo_mask(cr, pat);
+    cairo_pattern_destroy(pat);
+    cairo_restore(cr);
+    cairo_set_source_rgba(cr, 0, 0, 0, kContactAlpha);
+    cairo_mask_surface(cr, contact, 0, 0);
+    bloomWindowPath(cr, ox, oy, w, h, r, g.power);
+    cairo_clip(cr);
+    cairo_set_source_surface(cr, image, ox, oy);
+    cairo_paint(cr);
+    cairo_destroy(cr);
+    cairo_surface_destroy(key);
+    cairo_surface_destroy(contact);
+    cairo_surface_destroy(image);
+    return out;
+}
+
+// cairo writes PNGs at zlib's default level, about half a second for a big screen; the lightest level is several times faster and the
+// file only a little larger.
+bool bloomWritePng(cairo_surface_t* image, const std::string& file) {
+    cairo_surface_flush(image);
+    const int w = cairo_image_surface_get_width(image), h = cairo_image_surface_get_height(image), stride = cairo_image_surface_get_stride(image);
+    const unsigned char* src = cairo_image_surface_get_data(image);
+    GdkPixbuf* pb = gdk_pixbuf_new(GDK_COLORSPACE_RGB, TRUE, 8, w, h);
+    if (!pb) return cairo_surface_write_to_png(image, file.c_str()) == CAIRO_STATUS_SUCCESS;
+    unsigned char* dst = gdk_pixbuf_get_pixels(pb);
+    const int drs = gdk_pixbuf_get_rowstride(pb);
+    for (int y = 0; y < h; y++) {
+        const uint32_t* row = reinterpret_cast<const uint32_t*>(src + y * stride);
+        unsigned char* d = dst + y * drs;
+        for (int x = 0; x < w; x++, d += 4) {
+            const uint32_t v = row[x];
+            const unsigned a = v >> 24;
+            if (a == 255) { d[0] = (v >> 16) & 255; d[1] = (v >> 8) & 255; d[2] = v & 255; }
+            else if (a == 0) d[0] = d[1] = d[2] = 0;
+            else {  // (cairo's pixels are premultiplied)
+                d[0] = static_cast<unsigned char>((((v >> 16) & 255) * 255 + a / 2) / a);
+                d[1] = static_cast<unsigned char>((((v >> 8) & 255) * 255 + a / 2) / a);
+                d[2] = static_cast<unsigned char>(((v & 255) * 255 + a / 2) / a);
+            }
+            d[3] = static_cast<unsigned char>(a);
+        }
+    }
+    const bool ok = gdk_pixbuf_save(pb, file.c_str(), "png", nullptr, "compression", "1", nullptr);
+    g_object_unref(pb);
+    return ok;
 }

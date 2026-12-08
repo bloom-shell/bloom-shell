@@ -692,7 +692,8 @@ bool capWrite(const App& app, const std::string& file) {
     cairo_translate(cr, -area.x, -area.y);
     for (const CapAnnot& a : c.items) capPaintAnnot(cr, a, false);
     cairo_destroy(cr);
-    const bool ok = cairo_surface_write_to_png(out, file.c_str()) == CAIRO_STATUS_SUCCESS;
+    out = bloomCaptureFramed(app, out);
+    const bool ok = bloomWritePng(out, file);
     cairo_surface_destroy(out);
     return ok;
 }
@@ -728,6 +729,7 @@ void captureFinish(App& app, bool save) {
         file = dir + "/" + stamp;
         saved = true;
     }
+    bloomCaptureFrameNext(app);
     const bool ok = capWrite(app, file);
     if (ok && (!save || app.cfg.screenshotCopy)) { const std::string cmd = "wl-copy --type image/png < '" + file + "'"; runDetached({"bash", "-c", cmd.c_str()}); }
     if (ok && saved) runDetached({"notify-send", "-a", "bloom", "-i", file.c_str(), "Screenshot saved", file.c_str()});

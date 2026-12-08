@@ -89,3 +89,13 @@ void bloomCaptureOverlay(App& app, cairo_t* cr, PangoLayout* layout);
 bool bloomCaptureFollow(App& app, bool other);
 bool bloomCaptureAnimating(App& app);
 void bloomCaptureTick(App& app, std::chrono::steady_clock::time_point now, int& timeoutMs);
+// A window clicked in the snip: cut from the frozen screen when grim cannot capture one window (true: done, upstream does nothing), the
+// command that captures it (Hyprland's grim: `-w` and the window's address, instead of upstream's `-T`), and where its image goes.
+bool bloomCaptureCropWindow(App& app, int index);
+void bloomCaptureWindowCommand(const Capture& c, int index, std::string& id, std::string& script);
+void bloomCaptureWindowPlace(Capture& c, const CapWindow& window);
+// A window shot that is copied or saved gets a frame (rounded corners, a shadow, a transparent margin; Settings: captureWindowFrame): the
+// next write may frame, the frame put around the image (it takes the image and gives the one to write), and a fast PNG writer.
+void bloomCaptureFrameNext(App& app);
+cairo_surface_t* bloomCaptureFramed(const App& app, cairo_surface_t* image);
+bool bloomWritePng(cairo_surface_t* image, const std::string& file);
