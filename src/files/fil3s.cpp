@@ -76,8 +76,29 @@ struct Field {
 constexpr int kDefaultW = 1180, kDefaultH = 720, kMinW = 760, kMinH = 480;
 constexpr double kPad = 16, kHeaderH = 56, kSideW = 248, kRadius = 28;
 
-enum Id { None, PreviewClose, PreviewOpen, PreviewPrev, PreviewNext, BtnBack, BtnForward, BtnUp, BtnClose, BtnSettings, BtnSort, BtnSplit, BtnSidebar, BtnNew, AddressBar, AddressField, BtnGo, BtnCopyPath, Crumb, SideEmpty, ScrollThumb, ScrollTrack, PlaceRow, Item, SearchField, SearchClear, MenuRow, DialogOk, DialogCancel, DialogField, Scrim, StatusCancel, PickOpen, DiskSpace, EmptyNewFile, EmptyNewFolder, BtnGit, GitBtn, GitCommit, Empty };
+enum Id { None, PreviewClose, PreviewOpen, PreviewPrev, PreviewNext, BtnBack, BtnForward, BtnUp, BtnClose, BtnSettings, BtnSort, BtnSplit, BtnSidebar, BtnNew, AddressBar, AddressField, AddressHint, BtnGo, BtnCopyPath, Crumb, SideEmpty, ScrollThumb, ScrollTrack, PlaceRow, Item, SearchField, SearchClear, MenuRow, DialogOk, DialogCancel, DialogField, Scrim, StatusCancel, PickOpen, DiskSpace, EmptyNewFile, EmptyNewFolder, BtnGit, GitBtn, GitCommit, Empty };
 struct Hit { Rect r; int id, arg, pane; };
+
+struct AddressHintQuery {
+    std::string text, cwd;
+    bool showHidden = false;
+    bool operator==(const AddressHintQuery&) const = default;
+};
+struct AddressHintJob {
+    AddressHintQuery query;
+    std::vector<fs::path> folders;
+    std::atomic<bool> cancelled = false, done = false;
+};
+struct AddressHints {
+    std::optional<AddressHintQuery> query;
+    std::shared_ptr<AddressHintJob> job;
+    std::shared_ptr<AddressHintJob> retiring;
+    std::vector<fs::path> folders;
+    Clock::time_point refreshAt{};
+    Rect anchor;
+    uint64_t version = 0, drawnVersion = 0;
+    int selected = -1;
+};
 enum class IconStyle { Classic, Manila, Tonal, Stack, Squircle, Expressive };  // how folders and files are drawn
 
 // One entry of the right-click menu; an entry with `children` opens a second panel beside it.
@@ -203,6 +224,7 @@ struct App {
     FolderView defaultView;
     bool placesOpen = true, compactPlaces = false, spaceAsPercent = true, favoritesFirst = true;
     IconStyle iconStyle = IconStyle::Expressive;
+    AddressHints addressHints;
     std::set<std::string> favorites;  // folders marked as favorites
     std::string terminal = "kitty";
     int focus = 0;

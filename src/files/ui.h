@@ -102,6 +102,7 @@ PangoLayout* addressLayout(PangoLayout* basis, const std::string& address) {
 
 void drawAddress(cairo_t* cr, const Rect& r) {
     Pane& p = pane();
+    g.addressHints.anchor = r;
     src(cr, color("surface_container_highest"));
     rrect(cr, r.x, r.y, r.w, r.h, r.h / 2);
     cairo_fill_preserve(cr);
@@ -149,6 +150,41 @@ void drawAddress(cairo_t* cr, const Rect& r) {
     }
     cairo_restore(cr);
     g_object_unref(layout);
+}
+
+bool addressHintsCurrent() {
+    const auto& query = g.addressHints.query;
+    const Pane& p = pane();
+    return g.focus == 3 && query && query->text == p.address.s &&
+        query->cwd == p.cwd && query->showHidden == p.showHidden;
+}
+
+void drawAddressHints(cairo_t* cr, int windowWidth) {
+    auto& hints = g.addressHints;
+    if (!addressHintsCurrent() || hints.folders.empty() || hints.anchor.w <= 0 ||
+        g.menuOpen || g.dialog != Dlg::None || g.previewOpen || g.dndActive) return;
+    constexpr double rowH = 34, pad = 6;
+    const double w = std::max(220.0, hints.anchor.w);
+    const Rect panel{std::min(hints.anchor.x, windowWidth - kPad - w), hints.anchor.y + hints.anchor.h + pad,
+                     w, hints.folders.size() * rowH + 2 * pad};
+    hints.drawnVersion = hints.version;
+    hot(panel, AddressHint, -1);
+    src(cr, color("surface_container_high"));
+    rrect(cr, panel.x, panel.y, panel.w, panel.h, 16);
+    cairo_fill(cr);
+    for (int i = 0; i < static_cast<int>(hints.folders.size()); ++i) {
+        const Rect row{panel.x + pad, panel.y + pad + i * rowH, w - 2 * pad, rowH};
+        const bool hovered = hot(row, AddressHint, i), selected = hints.selected == i;
+        if (hovered || selected) {
+            src(cr, color(selected ? "secondary_container" : "surface_container_highest"));
+            rrect(cr, row.x, row.y, row.w, row.h, 12);
+            cairo_fill(cr);
+        }
+        const Color ink = color(selected ? "on_secondary_container" : "on_surface");
+        icon(cr, "folder", row.x + 10, row.y + 7, 20, ink);
+        const std::string name = hints.folders[static_cast<size_t>(i)].filename().string();
+        text(cr, name, row.x + 40, row.y + (rowH - textHeight(name, 14, false)) / 2, 14, false, ink, 1, row.w - 50);
+    }
 }
 
 void drawCrumbs(cairo_t* cr, const Rect& r) {
@@ -1522,6 +1558,7 @@ void drawPreview(cairo_t* cr, int W, int H) {
 
 void drawWindow(cairo_t* cr, int W, int H) {
     g.hits.clear();
+    g.addressHints.anchor = {};
     g.animating = false;
     cairo_rectangle(cr, 0, 0, W, H);  // (square: the compositor rounds the corners of its windows)
     src(cr, color("background"));
@@ -1547,6 +1584,7 @@ void drawWindow(cairo_t* cr, int W, int H) {
         drawContent(cr, {x + half + 12, top, half, bottom - top});
         g.hitPane = -1;
     } else drawContent(cr, {x, top, width, bottom - top});
+    drawAddressHints(cr, W);
     drawToast(cr, W, H);
     drawMenu(cr, W, H);
     drawDialog(cr, W, H);
