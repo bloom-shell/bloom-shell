@@ -282,8 +282,22 @@ void placeRow(cairo_t* cr, const Rect& r, const Place& p, int index, bool curren
 }
 
 std::vector<Place> g_sideRows;  // what the rows of the sidebar stand for (the index of a PlaceRow hit)
-constexpr double kPlacesTitleInset = 24, kPlacesToggleSize = 28, kPlacesToggleGap = 6;
-constexpr double kPlacesHeadingPadding = kPlacesTitleInset + kPlacesToggleGap + kPlacesToggleSize + 12;
+constexpr double kPlacesButtonH = 40, kPlacesInsetX = 12, kPlacesInsetY = 8;
+
+void drawPlacesButton(cairo_t* cr, double x, double y) {
+    const char* label = i18n::tr("Places");
+    const double width = std::clamp(std::ceil(textWidth(label, 14, true)) + 52.0, 96.0, 160.0);
+    const Rect button{x, y, width, kPlacesButtonH};
+    const bool enabled = canTogglePlaces();
+    const bool hovered = enabled && hot(button, BtnSidebar);
+    const Color ink = color("on_secondary_container"), fill = color("secondary_container");
+    src(cr, hovered ? mix(ink, fill, 0.08) : fill, enabled ? 1 : 0.5);
+    rrect(cr, x, y, width, button.h, button.h / 2);
+    cairo_fill(cr);
+    const double opacity = enabled ? 1 : 0.38;
+    text(cr, label, x + 16, y + (button.h - textHeight(label, 14, true)) / 2, 14, true, ink, opacity, width - 52);
+    icon(cr, g.placesOpen ? "alt-arrow-left" : "alt-arrow-right", x + width - 32, y + 10, 20, ink, opacity);
+}
 
 void drawSidebar(cairo_t* cr, const Rect& card) {
     src(cr, color("surface_container"));
@@ -291,17 +305,9 @@ void drawSidebar(cairo_t* cr, const Rect& card) {
     cairo_fill(cr);
     g_sideRows.clear();
     hotIn(card, card, SideEmpty);  // The blank part has its own menu. Later row hit areas take precedence.
-    double y = card.y + 14;
+    drawPlacesButton(cr, card.x + kPlacesInsetX, card.y + kPlacesInsetY);
+    double y = card.y + kPlacesInsetY + kPlacesButtonH + 6;
     const double x = card.x + 10, w = card.w - 20, rowH = g.compactPlaces ? 32 : 44, bottomEdge = card.y + card.h - 10;
-    const char* places = i18n::tr("Places");
-    const double titleWidth = std::min(textWidth(places, 13, true), card.w - kPlacesHeadingPadding);
-    const double titleX = card.x + kPlacesTitleInset;
-    text(cr, places, titleX, y + 4, 13, true, color("on_surface_variant"), 0.85, titleWidth);
-    const Rect toggle{titleX + titleWidth + kPlacesToggleGap, y - 4, kPlacesToggleSize, kPlacesToggleSize};
-    discButton(cr, toggle, BtnSidebar, g.placesOpen ? "alt-arrow-left" : "alt-arrow-right", false, false, 0, canTogglePlaces());
-    if (!g.placesOpen) return;
-    y += 28;
-
     auto sectionTitle = [&](const std::string& title) { text(cr, title, x + 14, y + 4, 13, true, color("on_surface_variant"), 0.85); y += 28; };
     auto fixedRow = [&](const Place& p) {
         if (y + rowH > bottomEdge) return;
@@ -1516,12 +1522,22 @@ void drawWindow(cairo_t* cr, int W, int H) {
     src(cr, color("background"));
     cairo_fill(cr);
     drawHeader(cr, W);
-    const double top = kPad + 44 + 12, bottom = H - kPad;
-    const double sidebarW = g.placesOpen ? (g.compactPlaces ? 200 : kSideW) :
-        std::clamp(std::ceil(textWidth(i18n::tr("Places"), 13, true)) + kPlacesHeadingPadding, 100.0, 168.0);
-    g.sidebar = {kPad, top, sidebarW, bottom - top};
-    drawSidebar(cr, g.sidebar);
-    const double x = kPad + sidebarW + 12, width = W - kPad - x;
+    double x = kPad, top = kPad + 44 + 12;
+    const double bottom = H - kPad;
+    if (g.placesOpen) {
+        const double sidebarW = g.compactPlaces ? 200 : kSideW;
+        g.sidebar = {x, top, sidebarW, bottom - top};
+        drawSidebar(cr, g.sidebar);
+        x += sidebarW + 12;
+    } else {
+        g.sidebar = {};
+        g_sideRows.clear();
+        const double barH = kPlacesButtonH + 2 * kPlacesInsetY;
+        hot({x, top, W - 2 * kPad, barH}, PlacesBar);
+        drawPlacesButton(cr, x + kPlacesInsetX, top + kPlacesInsetY);
+        top += barH;
+    }
+    const double width = W - kPad - x;
     if (g.split) {
         const double half = (width - 12) / 2;
         g.hitPane = 0;
