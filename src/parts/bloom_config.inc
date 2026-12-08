@@ -14,6 +14,8 @@ std::vector<BloomKey>& bloomKeys() {
     static std::vector<BloomKey> keys = {
         {"aiMain", "claude", {"claude", "codex", "antigravity"}, nullptr, "value must be claude, codex or antigravity"},
         {"aiWindow", "weekly", {"weekly", "session"}, nullptr, "value must be weekly or session"},
+        {"launchWrapper", "", {}, [](const std::string& v) { return v.find_first_of("\"\\\n") == std::string::npos; }, "value must not contain double quotes, backslashes or new lines"},
+        {"launchWrapperArg", "command", {"command", "desktop"}, nullptr, "value must be command or desktop"},
     };
     return keys;
 }
@@ -37,6 +39,7 @@ bool bloomValid(const BloomKey& k, const std::string& v) {
 // Its widgets sit in pills of their own (it runs upstream's groupStyle "pills" for the frameless looks it gives the widgets); the group
 // style the user picked for the other bars is kept aside.
 bool g_bloomM3eBar = false;
+std::string g_bloomTerminal = "kitty";  // (upstream's terminal setting, kept for the dock, whose launch has no App; read and saved below)
 std::string g_bloomGroupStyle = "free";
 
 void bloomConfigRead(const std::string& text, Config& next) {
@@ -44,6 +47,7 @@ void bloomConfigRead(const std::string& text, Config& next) {
         std::string v;
         if (readStringKey(text, k.key, v) && bloomValid(k, v)) k.value = v;
     }
+    g_bloomTerminal = next.terminal;
     g_bloomM3eBar = next.barStyle == "m3e";
     if (g_bloomM3eBar) {
         next.barStyle = "island";
@@ -53,7 +57,8 @@ void bloomConfigRead(const std::string& text, Config& next) {
     }
 }
 
-std::string bloomConfigJson(const App&) {
+std::string bloomConfigJson(const App& app) {
+    g_bloomTerminal = app.cfg.terminal;
     std::string out;
     for (const BloomKey& k : bloomKeys()) out += std::string("  \"") + k.key + "\": \"" + k.value + "\",\n";
     return out;
