@@ -167,7 +167,7 @@ bool oskInputReady(App& app) {
     if (app.oskKeyboard && app.oskMapText == text) { free(text); return true; }
     const std::string mapText(text);
     const size_t size = std::strlen(text) + 1;
-    const int fd = memfd_create("end4pC-osk-keymap", MFD_CLOEXEC);
+    const int fd = memfd_create("bloom-osk-keymap", MFD_CLOEXEC);
     bool ok = fd >= 0;
     size_t written = 0;
     while (ok && written < size) {

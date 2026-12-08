@@ -434,6 +434,7 @@ std::vector<Page> makePages() {
         {Toggle, "networkSpeed", "Show the speed", "Upload and download speed next to the icon, two small lines.", {}},
         {Choice, "mediaHorizontalStyle", "Horizontal player style", "Classic shows track details and controls. Compact uses a single button like the vertical bar.", {{"classic", "Classic"}, {"compact", "Compact"}}},
         {Toggle, "mediaAlways", "Always show the player", "Keep the Player visible when idle on vertical bars and in Compact mode.", {}},
+        {Toggle, "mediaMuteBadge", "Show mute indicator", "Show a mute icon on the Player when system audio is muted and the bar has no Volume widget.", {}},
         {Choice, "mediaPopupPosition", "Player shortcut popup position", "Start and End mean left and right on a horizontal bar, or top and bottom on a vertical bar.",
          {{"widget", "Next to Player"}, {"start", "Start"}, {"center", "Center"}, {"end", "End"}}},
         {Choice, "mediaClickPopupPosition", "Player click popup position", "Where the player opens when you click its bar widget.",
@@ -1034,6 +1035,7 @@ void loadConfig() {
         g.val.insert(d);
     if (const std::string zoom = ipc("magnifier get"); !zoom.empty() && std::isdigit(static_cast<unsigned char>(zoom[0]))) g.val["magnifier"] = zoom.substr(0, 3);
     g.val.insert({"mediaAlways", "0"});
+    g.val.insert({"mediaMuteBadge", "1"});
     g.val.insert({"mediaHorizontalStyle", "classic"});
     g.val.insert({"wallpaperGpuTransitions", "0"});
     g.val.insert({"mediaPopupPosition", "center"});

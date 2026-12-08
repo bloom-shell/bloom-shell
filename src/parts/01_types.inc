@@ -370,6 +370,7 @@ struct Config {
     int notificationTimeout = 4000;
     int mediaAlways = 0;
     std::string mediaHorizontalStyle = "classic";
+    int mediaMuteBadge = 1;
     std::string mediaPopupPosition = "center";
     std::string mediaClickPopupPosition = "widget";
     int privacyAlways = 0, privacyMic = 1, privacyCam = 1, privacyScreen = 1;  // privacy indicators: show them even when idle; which of the three to watch
