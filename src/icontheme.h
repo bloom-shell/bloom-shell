@@ -13,6 +13,8 @@
 #include <unistd.h>
 #include <vector>
 
+#include "xdgdirs.h"
+
 namespace icon_theme {
 
 inline std::vector<std::string> splitList(const std::string& value) {
@@ -40,8 +42,7 @@ struct IconTheme {
 };
 
 inline std::vector<std::string> iconBaseDirs(const std::string& home) {
-    return {home + "/.local/share/icons", home + "/.icons", "/usr/share/icons", "/usr/local/share/icons",
-            "/var/lib/flatpak/exports/share/icons", home + "/.local/share/flatpak/exports/share/icons"};
+    return xdg::iconDirs(home);
 }
 
 inline IconTheme loadTheme(const std::string& name, const std::string& home) {
@@ -159,10 +160,11 @@ inline std::string lookup(const std::string& name, int size, const std::string& 
         const std::string hit = findInTheme(theme("hicolor"), name, size);
         if (!hit.empty()) return hit;
     }
-    for (const char* ext : {".svg", ".png"}) {
-        const std::string path = std::string("/usr/share/pixmaps/") + name + ext;
-        if (access(path.c_str(), R_OK) == 0) return path;
-    }
+    for (const auto& dir : xdg::pixmapDirs(home))
+        for (const char* ext : {".svg", ".png"}) {
+            const std::string path = dir + "/" + name + ext;
+            if (access(path.c_str(), R_OK) == 0) return path;
+        }
     // The installer ships Papirus, which covers applications missing from some themes.
     if (std::find(seen.begin(), seen.end(), "Papirus") == seen.end())
         return findInTheme(theme("Papirus"), name, size);

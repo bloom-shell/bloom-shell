@@ -117,8 +117,8 @@ void asScan(const std::string& dir, const std::string& idPrefix, int depth, std:
 }
 std::vector<AsDesk> asInstalled() {
     std::map<std::string, AsDesk> byId;
-    const std::vector<std::string> dirs = {"/usr/share/applications", "/usr/local/share/applications", "/var/lib/flatpak/exports/share/applications",
-                                           homeDir() + "/.local/share/flatpak/exports/share/applications", envDir("XDG_DATA_HOME", homeDir() + "/.local/share") + "/applications"};
+    std::vector<std::string> dirs = xdg::applicationDirs(homeDir());
+    std::reverse(dirs.begin(), dirs.end());  // (byId keeps the last one, so the most important folder goes last)
     for (const std::string& d : dirs) asScan(d, "", 0, byId);
     std::vector<AsDesk> out;
     for (auto& [id, a] : byId) out.push_back(std::move(a));

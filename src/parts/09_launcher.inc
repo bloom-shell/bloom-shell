@@ -42,8 +42,7 @@ std::string stripFieldCodes(const std::string& exec) {
 }
 
 std::vector<std::string> applicationDirs() {
-    return {homeDir() + "/.local/share/applications", "/usr/share/applications", "/usr/local/share/applications",
-            "/var/lib/flatpak/exports/share/applications", homeDir() + "/.local/share/flatpak/exports/share/applications"};
+    return xdg::applicationDirs(homeDir());
 }
 
 time_t newestAppDirTime(const std::string& dir, int depth = 0) {

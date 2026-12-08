@@ -37,8 +37,7 @@ std::string tkBase(const std::string& path) { const size_t s = path.rfind('/'); 
 // The desktop entries: "Name", "Icon" and the program of "Exec", so a process shows as the app it belongs to.
 std::map<std::string, TkEntry> tkLoadEntries() {
     std::map<std::string, TkEntry> out;
-    std::vector<std::string> dirs = {"/usr/share/applications", "/usr/local/share/applications", "/var/lib/flatpak/exports/share/applications",
-                                     envDir("XDG_DATA_HOME", homeDir() + "/.local/share") + "/applications"};
+    std::vector<std::string> dirs = xdg::applicationDirs(homeDir());
     for (const std::string& d : dirs) {
         DIR* dir = opendir(d.c_str());
         if (!dir) continue;
@@ -79,13 +78,11 @@ cairo_surface_t* tkLoadIcon(const std::string& name, int size) {
     std::vector<std::string> paths;
     if (name[0] == '/') paths.push_back(name);
     else {
-        const std::string home = envDir("XDG_DATA_HOME", homeDir() + "/.local/share");
-        for (const char* s : {"48x48", "64x64", "128x128", "256x256", "scalable", "32x32", "512x512"})
-            for (const char* ext : {".png", ".svg"}) {
-                paths.push_back(std::string("/usr/share/icons/hicolor/") + s + "/apps/" + name + ext);
-                paths.push_back(home + "/icons/hicolor/" + s + "/apps/" + name + ext);
-            }
-        for (const char* ext : {".png", ".svg"}) paths.push_back("/usr/share/pixmaps/" + name + ext);
+        for (const std::string& dir : xdg::iconDirs(homeDir()))
+            for (const char* s : {"48x48", "64x64", "128x128", "256x256", "scalable", "32x32", "512x512"})
+                for (const char* ext : {".png", ".svg"}) paths.push_back(dir + "/hicolor/" + s + "/apps/" + name + ext);
+        for (const std::string& dir : xdg::pixmapDirs(homeDir()))
+            for (const char* ext : {".png", ".svg"}) paths.push_back(dir + "/" + name + ext);
     }
     for (const std::string& p : paths) {
         if (access(p.c_str(), R_OK) != 0) continue;

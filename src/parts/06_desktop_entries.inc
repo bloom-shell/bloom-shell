@@ -16,10 +16,7 @@ std::string desktopValue(const std::string& file, const std::string& key) {
 }
 
 std::string findDesktopFile(const std::string& id) {
-    for (const auto& dir : {homeDir() + "/.local/share/applications", std::string("/usr/share/applications"),
-                            std::string("/usr/local/share/applications"),
-                            std::string("/var/lib/flatpak/exports/share/applications"),
-                            homeDir() + "/.local/share/flatpak/exports/share/applications"}) {
+    for (const auto& dir : xdg::applicationDirs(homeDir())) {
         const std::string path = dir + "/" + id + ".desktop";
         if (access(path.c_str(), R_OK) == 0) return path;
     }
