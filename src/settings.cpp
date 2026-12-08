@@ -544,6 +544,7 @@ std::vector<Page> makePages() {
         {Text, "searchEngine", "Web search address", "Where the launcher sends a web search. The text you type goes at the end."},
         {Toggle, "launcherFiles", "Search files", "The launcher also looks for files: the ones you used lately and, from three letters on, those whose name matches under your home folder. Type /recent for the latest ones.", {}},
         {Choice, "launcherPosition", "Launcher position", "Where the launcher opens. At the bottom its search field stays at the bottom and the results grow up above it. With the overview it is always at the top.", {{"top", "Top"}, {"center", "Center"}, {"bottom", "Bottom"}}},
+        {Choice, "mathEngine", "Calculator", "What answers calculations in the launcher. Rechenkern reads whole phrases (5 km in miles, time in Tokyo, 10 usd to eur) and shows the answer as a card; it has to be installed (rechenkern on your PATH), else qalc answers.", {{"qalc", "Qalculate"}, {"rechenkern", "Rechenkern"}}},
         {Choice, "launcherSize", "Launcher size", "Large is wider, with bigger rows that show what each app is, and room for more results.", {{"normal", "Normal"}, {"large", "Large"}}},
         {Text, "prefixAction", "Actions", "Type this first to run shell actions like lock or settings."},
         {Text, "prefixApp", "Apps", "Type this first to search only applications."},
@@ -1083,6 +1084,7 @@ void loadConfig() {
     g.val.insert({"barCenterAnchor", ""});
     g.val.insert({"launcherPosition", "top"});
     g.val.insert({"launcherSize", "normal"});
+    g.val.insert({"mathEngine", "qalc"});
     g.val.insert({"barShadow", "0"});
     g.val.insert({"dynamicIsland", "0"});
     g.val.insert({"islandClick", "0"});

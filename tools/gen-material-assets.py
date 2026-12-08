@@ -109,6 +109,8 @@ MAP = {
     "rocket_launch": "rocket_launch",
     # the status icons of the Expressive bar (src/parts/bloom_m3e_bar.inc)
     "bluetooth_connected": "bluetooth_connected", "bluetooth_disabled": "bluetooth_disabled", "lan": "lan",
+    # Rechenkern's answer card in the launcher (src/parts/bloom_math.inc)
+    "equal": "equal", "more_time": "more_time", "event": "event", "date_range": "date_range", "keyboard_return": "keyboard_return",
 }
 
 

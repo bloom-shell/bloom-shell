@@ -23,6 +23,7 @@ arrow-left	arrow_back	e5c4
 arrow-right	arrow_forward	e5c8
 arrow-right-up	north_east	f1e1
 arrow-up	arrow_upward	e5d8
+arrow_forward	arrow_forward	e5c8
 backspace	backspace	e14a
 badge	badge	ea67
 bag-smile	shopping_bag	f1cc
@@ -102,6 +103,7 @@ danger-circle	error	e000
 danger-triangle	warning	e002
 dark_mode	dark_mode	e51c
 database	database	f20e
+date_range	date_range	e916
 delete	delete	e872
 delete_sweep	delete_sweep	e16c
 description	description	e873
@@ -120,9 +122,11 @@ draw	draw	e746
 earth	public	e80b
 edit	edit	e150
 emoji	emoji_emotions	e24e
+equal	equal	f77b
 eraser	ink_eraser	e6d0
 eraser-square	ink_eraser	e6d0
 error	error	e000
+event	event	e24f
 export	ios_share	e6b8
 extension	extension	e87b
 eye	visibility	e417
@@ -173,6 +177,7 @@ keep_off	keep_off	e017
 key	key	e73c
 keyboard	keyboard	e312
 keyboard_command_key	keyboard_command_key	eae7
+keyboard_return	keyboard_return	e31b
 lan	lan	eb2f
 laptop	laptop	e30a
 layers	layers	e53b
@@ -210,6 +215,7 @@ minus-square/hr	horizontal_rule	f108
 monitor	monitor	ef5b
 moon	dark_mode	e51c
 moon-sleep	bedtime	e1f9
+more_time	more_time	ea5d
 mouse	mouse	e323
 mouse_down	mouse	e323
 mouse_up	mouse	e323
@@ -325,6 +331,7 @@ sun	light_mode	e518
 sun-2	sunny	e81a
 sunrise	wb_twilight	e1c6
 sunset	wb_twilight	e1c6
+swap_horiz	swap_horiz	e8d4
 tablet	tablet	e32f
 target	my_location	e1b3
 temperature_2m	device_thermostat	e1ff

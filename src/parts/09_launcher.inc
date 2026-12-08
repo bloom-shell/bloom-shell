@@ -319,6 +319,7 @@ void requestMath(App& app, const std::string& expr) {
         dup2(p[1], STDOUT_FILENO);
         int nul = open("/dev/null", O_RDWR);
         dup2(nul, STDERR_FILENO);
+        bloomMathExec(expr, app.cfg.clock24);  // (Rechenkern when chosen: it does not return)
         execlp("qalc", "qalc", "-t", expr.c_str(), nullptr);
         _exit(127);
     }
@@ -657,9 +658,10 @@ void updateLauncherResults(App& app, bool keepSelection = false) {
         return;
     }
 
-    const bool queryIsMath = looksLikeMath(q);
+    const bool queryIsMath = bloomIsMathQuery(app, q);
     if (!queryIsMath) { L.mathResult.clear(); L.mathAsked.clear(); }
     auto mathRow = [&] {
+        if (bloomMathRow(app, queryIsMath, L.results)) return;
         if (!queryIsMath || L.mathResult.empty() || L.mathResult.find("error") != std::string::npos) return;
         LauncherResult r;
         r.kind = ResMath; r.name = L.mathResult; r.type = "Math result"; r.verb = "Copy"; r.icon = "calculate";
@@ -761,12 +763,12 @@ void updateLauncherResults(App& app, bool keepSelection = false) {
         actionRows();
     } else {
         const std::string qrText = qrSource(q);
-        const LauncherConversion conv = qrText.empty() && first != kPfxShell && first != kPfxWeb ? launcherConversion(q) : LauncherConversion{};
-        const bool math = qrText.empty() && !conv.ok && !conv.waiting && looksLikeMath(q);
+        const LauncherConversion conv = qrText.empty() && first != kPfxShell && first != kPfxWeb && !bloomRechenkern() ? launcherConversion(q) : LauncherConversion{};  // (Rechenkern converts itself)
+        const bool math = qrText.empty() && !conv.ok && !conv.waiting && bloomMathFirst(app, q);
         const bool shell = first == kPfxShell, web = first == kPfxWeb;
         if (!qrText.empty()) qrRow(qrText);
         if (conv.ok || conv.waiting) convRow(conv);
-        if (math) requestMath(app, first == kPfxMath ? cleanPrefix(q, kPfxMath) : q);
+        if (queryIsMath && qrText.empty() && !conv.ok && !conv.waiting) requestMath(app, first == kPfxMath ? cleanPrefix(q, kPfxMath) : q);
         if (math) mathRow();
         else if (shell) commandRow(true);
         else if (web) webRow(true);
@@ -844,7 +846,7 @@ void launcherActivate(App& app, int index) {
                 }
             }
             break;
-        case ResMath: copyToClipboard(r.name); break;
+        case ResMath: if (const int m = bloomMathActivate(app, r)) { if (m == 2) return; break; } copyToClipboard(r.name); break;
         case ResEmoji: copyToClipboard(r.payload); break;
         case ResKeybind: copyToClipboard(r.payload); break;
         case ResClip:
@@ -896,6 +898,7 @@ struct LaunLayout {
     int nMain, nFooter;
     int mainVisible;
     int totalRows;
+    double cardExtra;  // the first row is a card this much taller (bloom_math.inc)
 };
 
 constexpr double kTrPad = 12, kTrGap = 10;
@@ -966,17 +969,18 @@ LaunLayout launcherLayoutTarget(const App& app) {
     for (const auto& r : L.results) (r.footer ? g.nFooter : g.nMain)++;
     const double step = kLaunItemH + kLaunItemGap;
     const double fixedExtra = 2 * kLaunListPad - kLaunItemGap + (g.nFooter > 0 && g.nMain > 0 ? kLaunFooterGap : 0);
-    const int maxRows = static_cast<int>((kLaunListMax - fixedExtra) / step);
+    g.cardExtra = bloomMathCardExtra(app);
+    const int maxRows = static_cast<int>((kLaunListMax - fixedExtra - g.cardExtra) / step);
     g.mainVisible = std::min(g.nMain, std::max(g.nMain > 0 ? 1 : 0, maxRows - g.nFooter));
     g.totalRows = g.mainVisible + g.nFooter;
-    g.listH = g.totalRows == 0 ? 64 : g.totalRows * step + fixedExtra - (g.nFooter > 0 && g.nMain > 0 && g.mainVisible == 0 ? kLaunFooterGap : 0);
+    g.listH = g.totalRows == 0 ? 64 : g.totalRows * step + fixedExtra - (g.nFooter > 0 && g.nMain > 0 && g.mainVisible == 0 ? kLaunFooterGap : 0) + g.cardExtra;
     g.ph = kLaunBarH + 1 + g.listH;
     return g;
 }
 
 Rect launcherItemRect(const LaunLayout& g, int row) {
     const double extra = g.mainVisible > 0 && row >= g.mainVisible ? kLaunFooterGap : 0;
-    return {g.px + 10, g.listTop + kLaunListPad + row * (kLaunItemH + kLaunItemGap) + extra, g.pw - 20, kLaunItemH};
+    return {g.px + 10, g.listTop + kLaunListPad + row * (kLaunItemH + kLaunItemGap) + extra + (row > 0 ? g.cardExtra : 0), g.pw - 20, kLaunItemH + (row == 0 ? g.cardExtra : 0)};
 }
 
 LaunLayout launcherLayout(const App& app) {
@@ -1406,6 +1410,7 @@ void paintLauncher(App& app, cairo_surface_t* surface, const LaunLayout& g) {
             const LauncherResult& r = L.results[idx];
             const Rect it = launcherItemRect(g, row);
             const bool sel = idx == L.selected;
+            if (bloomDrawMathCard(app, cr, layout, r, it, sel, idx == L.hover)) continue;
             if (sel || idx == L.hover) {
                 roundedRect(cr, it.x, it.y, it.w, it.h, 16);
                 if (sel) setSource(cr, app.color("primary_container"));
