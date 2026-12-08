@@ -60,3 +60,15 @@ double bloomLauncherDividerY(const App& app, const LaunLayout& g);
 double bloomLauncherOriginY(const App& app, const LaunLayout& g);
 double bloomLauncherPy(const App& app);
 std::string bloomLauncherDescription(const LauncherResult& r);
+
+// The launcher's calculator (bloom_math.inc): qalc or Rechenkern, which query is asked and whether its answer goes on top, Rechenkern's
+// row and card (false / 0: qalc's, upstream handles it), the card's extra height, and the child's exec (Rechenkern does not return).
+bool bloomRechenkern();  // the chosen calculator is Rechenkern, and it is installed
+bool bloomIsMathQuery(const App& app, const std::string& q);
+bool bloomMathFirst(const App& app, const std::string& q);
+bool bloomMathRow(App& app, bool queryIsMath, std::vector<LauncherResult>& results);
+int bloomMathActivate(App& app, const LauncherResult& r);
+double bloomMathCardExtra(const App& app);
+bool bloomDrawMathCard(App& app, cairo_t* cr, PangoLayout* layout, const LauncherResult& r, const Rect& it, bool sel, bool hot);
+void bloomMathExec(const std::string& expr, bool clock24);
+void bloomMathTick(App& app, std::chrono::steady_clock::time_point now, int& timeoutMs);

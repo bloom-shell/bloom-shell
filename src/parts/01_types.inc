@@ -559,6 +559,7 @@ struct LauncherResult {
     bool footer = false;
     bool pinned = false;
     bool image = false;
+    bool card = false;  // drawn as a card instead of a row (Rechenkern's answer, bloom_math.inc)
 };
 
 struct Launcher {

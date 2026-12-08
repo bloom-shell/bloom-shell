@@ -271,3 +271,6 @@ test('xdgdirs', executable('xdgdirs-test', 'tests/xdg/test_xdgdirs.cpp', install
 
 # The scroll position with its rubber band and smooth wheel (src/elastic.h): `meson test -C build`
 test('elastic', executable('elastic-test', 'tests/elastic/test_elastic.cpp', install: false))
+
+# Rechenkern's replies as the launcher reads them (src/rechenkern.h): `meson test -C build`
+test('rechenkern', executable('rechenkern-test', 'tests/rechenkern/test_rechenkern.cpp', install: false))
