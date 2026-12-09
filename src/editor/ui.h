@@ -470,7 +470,8 @@ void drawDialog(cairo_t* cr, int W, int H) {
     rrect(cr, x, y, w, h, 28);
     cairo_fill(cr);
     hot({x, y, w, h}, Scrim, 1);
-    std::string name = g.dialogDoc >= 0 && g.dialogDoc < static_cast<int>(g.docs.size()) ? g.docs[static_cast<size_t>(g.dialogDoc)]->title() : "";
+    const auto target = g.dialogDoc.lock();
+    const std::string name = target ? target->title() : "";
     text(cr, i18n::tr("Save changes?"), x + 24, y + 22, 24, true, color("on_surface"));
     text(cr, name, x + 24, y + 62, 15, true, color("on_surface"), 1, w - 48);
     text(cr, i18n::tr("This file has changes that are not saved."), x + 24, y + 88, 15, false, color("on_surface_variant"), 1, w - 48, 0, true);

@@ -292,8 +292,16 @@ int main(void) {
     sd_bus* bus = NULL;
     if (sd_bus_open_user(&bus) < 0) return 1;
     if (sd_bus_add_object_vtable(bus, NULL, OBJECT, INTERFACE, vtable, NULL) < 0 ||
-        sd_bus_add_object_vtable(bus, NULL, FM_OBJECT, FM_INTERFACE, manager_vtable, NULL) < 0 ||
-        sd_bus_request_name(bus, BUS_NAME, 0) < 0 || sd_bus_request_name(bus, FM_BUS_NAME, 0) < 0) {
+        sd_bus_add_object_vtable(bus, NULL, FM_OBJECT, FM_INTERFACE, manager_vtable, NULL) < 0) {
+        sd_bus_unref(bus);
+        return 1;
+    }
+    // Another file manager can own FileManager1 while Fil3s serves the portal.
+    const int chooser = sd_bus_request_name(bus, BUS_NAME, 0);
+    const int manager = sd_bus_request_name(bus, FM_BUS_NAME, 0);
+    if (chooser < 0 && manager < 0) {
+        fprintf(stderr, "end4pC: could not register the file chooser (%s) or file manager (%s)\n",
+                strerror(-chooser), strerror(-manager));
         sd_bus_unref(bus);
         return 1;
     }

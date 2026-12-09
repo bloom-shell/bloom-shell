@@ -338,12 +338,16 @@ bool saveFolderColor(const std::string& folder, const char* icon) {
     });
 }
 
-bool saveDirectoryView(const std::string& folder, const FolderView& view) {
+void setDirectorySort(GKeyFile* keys, const FolderView& view) {
     constexpr const char* roles[] = {"text", "size", "modificationtime", "type", "extension", "accesstime", "creationtime"};
+    g_key_file_set_string(keys, "Dolphin", "SortRole", roles[static_cast<int>(view.sort)]);
+    g_key_file_set_integer(keys, "Dolphin", "SortOrder", view.descending ? 1 : 0);
+}
+
+bool saveDirectoryView(const std::string& folder, const FolderView& view) {
     return editDirectoryFile(folder, [&](GKeyFile* keys) {
         g_key_file_set_integer(keys, "Dolphin", "ViewMode", static_cast<int>(view.mode));
-        g_key_file_set_string(keys, "Dolphin", "SortRole", roles[static_cast<int>(view.sort)]);
-        g_key_file_set_integer(keys, "Dolphin", "SortOrder", view.descending ? 1 : 0);
+        setDirectorySort(keys, view);
         g_key_file_set_boolean(keys, "Dolphin", "SortFoldersFirst", view.foldersFirst);
         g_key_file_set_boolean(keys, "Dolphin", "SortHiddenLast", view.hiddenLast);
         g_key_file_set_boolean(keys, "Settings", "HiddenFilesShown", view.showHidden);

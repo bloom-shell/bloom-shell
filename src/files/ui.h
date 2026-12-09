@@ -36,6 +36,10 @@ std::vector<std::string> pickTargets() {
 constexpr double kBarW = 14;  // the room the scroll bar takes at the right of the files
 bool isSelected(const Entry& e) { return pane().selected.count(e.path) > 0; }
 bool inTrash() { return pane().cwd == trashFiles(); }
+bool canTogglePlaces() {
+    const Pane& p = pane();
+    return !g.dndActive && !g.dragSource && !g.dragPending && !p.lasso && !p.dragScroll;
+}
 
 void discButton(cairo_t* cr, const Rect& r, int id, const char* ic, bool active = false, bool danger = false, int arg = 0, bool enabled = true) {
     const bool hov = enabled && hot(r, id, arg);
@@ -98,6 +102,7 @@ PangoLayout* addressLayout(PangoLayout* basis, const std::string& address) {
 
 void drawAddress(cairo_t* cr, const Rect& r) {
     Pane& p = pane();
+    g.addressHints.anchor = r;
     src(cr, color("surface_container_highest"));
     rrect(cr, r.x, r.y, r.w, r.h, r.h / 2);
     cairo_fill_preserve(cr);
@@ -147,6 +152,41 @@ void drawAddress(cairo_t* cr, const Rect& r) {
     g_object_unref(layout);
 }
 
+bool addressHintsCurrent() {
+    const auto& query = g.addressHints.query;
+    const Pane& p = pane();
+    return g.focus == 3 && query && query->text == p.address.s &&
+        query->cwd == p.cwd && query->showHidden == p.showHidden;
+}
+
+void drawAddressHints(cairo_t* cr, int windowWidth) {
+    auto& hints = g.addressHints;
+    if (!addressHintsCurrent() || hints.folders.empty() || hints.anchor.w <= 0 ||
+        g.menuOpen || g.dialog != Dlg::None || g.previewOpen || g.dndActive) return;
+    constexpr double rowH = 34, pad = 6;
+    const double w = std::max(220.0, hints.anchor.w);
+    const Rect panel{std::min(hints.anchor.x, windowWidth - kPad - w), hints.anchor.y + hints.anchor.h + pad,
+                     w, hints.folders.size() * rowH + 2 * pad};
+    hints.drawnVersion = hints.version;
+    hot(panel, AddressHint, -1);
+    src(cr, color("surface_container_high"));
+    rrect(cr, panel.x, panel.y, panel.w, panel.h, 16);
+    cairo_fill(cr);
+    for (int i = 0; i < static_cast<int>(hints.folders.size()); ++i) {
+        const Rect row{panel.x + pad, panel.y + pad + i * rowH, w - 2 * pad, rowH};
+        const bool hovered = hot(row, AddressHint, i), selected = hints.selected == i;
+        if (hovered || selected) {
+            src(cr, color(selected ? "secondary_container" : "surface_container_highest"));
+            rrect(cr, row.x, row.y, row.w, row.h, 12);
+            cairo_fill(cr);
+        }
+        const Color ink = color(selected ? "on_secondary_container" : "on_surface");
+        icon(cr, "folder", row.x + 10, row.y + 7, 20, ink);
+        const std::string name = hints.folders[static_cast<size_t>(i)].filename().string();
+        text(cr, name, row.x + 40, row.y + (rowH - textHeight(name, 14, false)) / 2, 14, false, ink, 1, row.w - 50);
+    }
+}
+
 void drawCrumbs(cairo_t* cr, const Rect& r) {
     if (g.focus == 3 && (!g.split || g.hitPane == g.activePane)) { drawAddress(cr, r); return; }
     src(cr, color("surface_container_high"));
@@ -184,7 +224,7 @@ void drawCrumbs(cairo_t* cr, const Rect& r) {
     double x = r.x + padX;
     auto& paths = pane().crumbPaths;
     paths.clear();
-    if (first > 0) { text(cr, "…", x + 6, r.y + (r.h - 20) / 2, 16, true, color("on_surface_variant")); x += 36; }
+    if (first > 0 && room >= 76) { text(cr, "…", x + 6, r.y + (r.h - 20) / 2, 16, true, color("on_surface_variant")); x += 36; }
     for (size_t i = first; i < segs.size(); i++) {
         const bool last = i + 1 == segs.size();
         const double w = std::min(widths[i], copy.x - x);
@@ -201,6 +241,8 @@ void drawCrumbs(cairo_t* cr, const Rect& r) {
 void drawHeader(cairo_t* cr, int W) {
     const double y = kPad, h = 44;
     double x = kPad;
+    discButton(cr, {x, y, h, h}, BtnSidebar, "sidebar-minimalistic", g.placesOpen, false, 0, canTogglePlaces());
+    x += h + 6;
     discButton(cr, {x, y, h, h}, BtnBack, "alt-arrow-left", false, false, 0, !pane().back.empty());
     x += h + 6;
     discButton(cr, {x, y, h, h}, BtnForward, "alt-arrow-right", false, false, 0, !pane().forward.empty());
@@ -208,20 +250,19 @@ void drawHeader(cairo_t* cr, int W) {
     discButton(cr, {x, y, h, h}, BtnUp, "alt-arrow-up", false, false, 0, pane().cwd != "/" && !inTrash());
     x += h + 12;
     const double right = W - kPad;
-    const double closeX = right - h, hiddenX = closeX - 6 - h, styleX = hiddenX - 6 - h, sortX = styleX - 6 - h, viewX = sortX - 6 - h;
-    const double splitX = viewX - 6 - h;
+    const double closeX = right - h, settingsX = closeX - 6 - h, sortX = settingsX - 6 - h;
+    const double splitX = sortX - 6 - h;
     const bool repo = !g.pick.on && isRepoRoot(pane().cwd);
-    const double gitX = splitX - 6 - h, leftEdge = repo ? gitX : splitX;  // a repository has one more button: the dashboard
+    const double gitX = splitX - 6 - h;
+    const double leftEdge = g.pick.on ? sortX : repo ? gitX : splitX;
     const double searchW = g.split ? leftEdge - 12 - x : std::clamp(W * 0.2, 150.0, 260.0);
     const double searchX = leftEdge - 12 - searchW;
     if (!g.split) drawCrumbs(cr, {x, y, searchX - 12 - x, h});
     if (repo) discButton(cr, {gitX, y, h, h}, BtnGit, "branching-paths-up", dashboardOpen());
-    if (!g.pick.on) discButton(cr, {splitX, y, h, h}, BtnSplit, "sidebar-minimalistic", g.split);
+    if (!g.pick.on) discButton(cr, {splitX, y, h, h}, BtnSplit, "mirror-left", g.split);
     drawField(cr, {searchX, y, searchW, h}, SearchField, pane().search, 1, i18n::tr("Search"), true);
-    discButton(cr, {viewX, y, h, h}, BtnView, pane().mode == ViewMode::Icons ? "widget" : pane().mode == ViewMode::Compact ? "widget-2" : "list");
     discButton(cr, {sortX, y, h, h}, BtnSort, pane().descending ? "sort-from-top-to-bottom" : "sort-from-bottom-to-top");
-    discButton(cr, {styleX, y, h, h}, BtnStyle, "palette");
-    discButton(cr, {hiddenX, y, h, h}, BtnHidden, pane().showHidden ? "eye" : "eye-closed", pane().showHidden);
+    discButton(cr, {settingsX, y, h, h}, BtnSettings, "settings");
     discButton(cr, {closeX, y, h, h}, BtnClose, "close-circle", false, true);
 }
 
@@ -279,12 +320,13 @@ void placeRow(cairo_t* cr, const Rect& r, const Place& p, int index, bool curren
 }
 
 std::vector<Place> g_sideRows;  // what the rows of the sidebar stand for (the index of a PlaceRow hit)
+
 void drawSidebar(cairo_t* cr, const Rect& card) {
     src(cr, color("surface_container"));
     rrect(cr, card.x, card.y, card.w, card.h, kRadius);
     cairo_fill(cr);
     g_sideRows.clear();
-    hotIn(card, card, SideEmpty);  // (the blank part of the sidebar: it has a menu of its own; the rows are added after it, so they win)
+    hotIn(card, card, SideEmpty);  // The blank part has its own menu. Later row hit areas take precedence.
     double y = card.y + 14;
     const double x = card.x + 10, w = card.w - 20, rowH = g.compactPlaces ? 32 : 44, bottomEdge = card.y + card.h - 10;
     auto sectionTitle = [&](const std::string& title) { text(cr, title, x + 14, y + 4, 13, true, color("on_surface_variant"), 0.85); y += 28; };
@@ -296,8 +338,7 @@ void drawSidebar(cairo_t* cr, const Rect& card) {
     };
 
     // Places: the ones the user keeps (add with the menu of a folder, remove with the menu of a row, reorder with a long press), then the Trash.
-    text(cr, i18n::tr("Places"), x + 14, y + 4, 13, true, color("on_surface_variant"), 0.85);
-    y += 28;
+    sectionTitle(i18n::tr("Places"));
     const int n = static_cast<int>(g.places.size());
     for (const Place& p : g.places) { Place q = p; g_sideRows.push_back(q); }  // (in order: the index of a row is the position of the place)
     g.placeRowsY0 = y;
@@ -986,10 +1027,22 @@ void drawStatus(cairo_t* cr, const Rect& bar) {
         src(cr, ready ? mix(ink, color("primary"), hovered ? 0.12 : 0) : color("surface_container_high"));
         cairo_fill(cr);
         text(cr, verb, open.x, open.y + (open.h - 19) / 2, 14, true, ink, ready ? 1 : 0.55, open.w, 1);
+        double labelEnd = open.x;
+        if (!inTrash()) {
+            const char* folderLabel = i18n::tr("New folder");
+            const double width = textWidth(folderLabel, 14, true) + 32;
+            const Rect create{open.x - 8 - width, bar.y, width, bar.h};
+            const bool hovered = hot(create, BtnNew);
+            src(cr, color(hovered ? "surface_container_highest" : "surface_container_high"));
+            rrect(cr, create.x, create.y, create.w, create.h, create.h / 2);
+            cairo_fill(cr);
+            text(cr, folderLabel, create.x, create.y + (create.h - 19) / 2, 14, true, color("on_surface"), 1, create.w, 1);
+            labelEnd = create.x;
+        }
         std::string label = g.pick.title;
         if (targets.size() == 1) label = fs::path(targets[0]).filename().string();
         else if (targets.size() > 1) label = std::to_string(targets.size()) + " " + i18n::tr("selected");
-        text(cr, label, bar.x + 8, bar.y + (bar.h - 18) / 2, 13, false, color("on_surface_variant"), 1, bar.w - open.w - 20);
+        text(cr, label, bar.x + 8, bar.y + (bar.h - 18) / 2, 13, false, color("on_surface_variant"), 1, std::max(0.0, labelEnd - bar.x - 20));
         return;
     }
     std::string summary;
@@ -1487,16 +1540,24 @@ void drawPreview(cairo_t* cr, int W, int H) {
 
 void drawWindow(cairo_t* cr, int W, int H) {
     g.hits.clear();
+    g.addressHints.anchor = {};
     g.animating = false;
     cairo_rectangle(cr, 0, 0, W, H);  // (square: the compositor rounds the corners of its windows)
     src(cr, color("background"));
     cairo_fill(cr);
     drawHeader(cr, W);
+    double x = kPad;
     const double top = kPad + 44 + 12, bottom = H - kPad;
-    const double sidebarW = g.compactPlaces ? 200 : kSideW;
-    g.sidebar = {kPad, top, sidebarW, bottom - top};
-    drawSidebar(cr, g.sidebar);
-    const double x = kPad + sidebarW + 12, width = W - kPad - x;
+    if (g.placesOpen) {
+        const double sidebarW = g.compactPlaces ? 200 : kSideW;
+        g.sidebar = {x, top, sidebarW, bottom - top};
+        drawSidebar(cr, g.sidebar);
+        x += sidebarW + 12;
+    } else {
+        g.sidebar = {};
+        g_sideRows.clear();
+    }
+    const double width = W - kPad - x;
     if (g.split) {
         const double half = (width - 12) / 2;
         g.hitPane = 0;
@@ -1505,6 +1566,7 @@ void drawWindow(cairo_t* cr, int W, int H) {
         drawContent(cr, {x + half + 12, top, half, bottom - top});
         g.hitPane = -1;
     } else drawContent(cr, {x, top, width, bottom - top});
+    drawAddressHints(cr, W);
     drawToast(cr, W, H);
     drawMenu(cr, W, H);
     drawDialog(cr, W, H);

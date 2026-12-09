@@ -69,9 +69,17 @@ void rebuildView() {
     g.dirty = true;
 }
 void markFavorites(std::vector<Entry>& entries) { for (Entry& e : entries) e.favorite = e.dir && g.favorites.count(e.path) > 0; }
-void sortPaneEntries() {
-    markFavorites(pane().entries);
-    sortEntries(pane().entries, pane().sort, pane().descending, pane().foldersFirst, pane().hiddenLast, g.favoritesFirst);
+void sortPaneEntries(Pane& p) {
+    markFavorites(p.entries);
+    sortEntries(p.entries, p.sort, p.descending, p.foldersFirst, p.hiddenLast, g.favoritesFirst);
+}
+bool applyInheritedSort(Pane& p) {
+    const Sort sort = p.directoryView.sort.value_or(g.defaultView.sort);
+    const bool descending = p.directoryView.descending.value_or(p.directoryView.sort ? false : g.defaultView.descending);
+    const bool changed = p.sort != sort || p.descending != descending;
+    p.sort = sort;
+    p.descending = descending;
+    return changed;
 }
 void applyListing(Listing& l) {
     if (l.dir != pane().cwd) return;
@@ -80,14 +88,13 @@ void applyListing(Listing& l) {
         p.directoryView = l.view;
         static_cast<FolderView&>(p) = g.defaultView;
         p.mode = l.view.mode.value_or(p.mode);
-        p.sort = l.view.sort.value_or(p.sort);
-        p.descending = l.view.descending.value_or(l.view.sort ? false : p.descending);
+        applyInheritedSort(p);
         p.foldersFirst = l.view.foldersFirst.value_or(p.foldersFirst);
         p.hiddenLast = l.view.hiddenLast.value_or(p.hiddenLast);
         p.showHidden = l.view.showHidden.value_or(p.showHidden);
     }
     pane().entries = std::move(l.entries);
-    sortPaneEntries();
+    sortPaneEntries(p);
     pane().loading = false;
     pane().loadError = l.error;
     std::set<std::string> present;
@@ -104,7 +111,7 @@ void applyListing(Listing& l) {
 void saveViewPrefs(bool updateDefaults = false);
 void resort(bool updateDefaults = false) {
     saveViewPrefs(updateDefaults);
-    sortPaneEntries();
+    sortPaneEntries(pane());
     rebuildView();
 }
 
@@ -143,22 +150,41 @@ void focusPane(int index) {
     g.dirty = true;
 }
 
-// The way the lists are shown (view, order, the disk meter) is kept between runs, in ~/.local/share/end4pC/fil3s.txt.
+// Sort has its own file so saving other preferences from another window can't overwrite it.
+constexpr const char* sortNames[] = {"name", "size", "date", "type", "extension", "accessed", "created"};
+std::string sortPrefsFile() { return dataDir() + "/fil3s-sort.txt"; }
 std::string viewPrefsFile() { return dataDir() + "/fil3s.txt"; }
 std::string placesViewFile() { return dataDir() + "/fil3s-places-view"; }
 
+std::optional<Sort> sortByName(const std::string& name) {
+    const auto it = std::find(std::begin(sortNames), std::end(sortNames), name);
+    if (it == std::end(sortNames)) return std::nullopt;
+    return static_cast<Sort>(it - std::begin(sortNames));
+}
+
+std::optional<std::pair<Sort, bool>> readSortPrefs() {
+    std::ifstream sort(sortPrefsFile());
+    std::string name, order;
+    if (sort >> name >> order && (order == "0" || order == "1"))
+        if (const auto by = sortByName(name)) return std::pair{*by, order == "1"};
+    return std::nullopt;
+}
+
 void saveViewPrefs(bool updateDefaults) {
     if (g.pick.on) return;
-    static const char* sorts[] = {"name", "size", "date", "type", "extension", "accessed", "created"};
     static const char* modes[] = {"icons", "details", "compact"};
-    if (updateDefaults && pane().directoryView == DirectoryView{}) g.defaultView = pane();
+    if (updateDefaults && pane().directoryView == DirectoryView{}) {
+        g.defaultView.mode = pane().mode;
+        g.defaultView.foldersFirst = pane().foldersFirst;
+        g.defaultView.hiddenLast = pane().hiddenLast;
+    }
     const FolderView& p = g.defaultView;
     std::error_code ec;
     fs::create_directories(dataDir(), ec);
     const std::string tmp = viewPrefsFile() + ".tmp";
     {
         std::ofstream f(tmp, std::ios::trunc);
-        f << "view=" << modes[static_cast<int>(p.mode)] << "\nsort=" << sorts[static_cast<int>(p.sort)] << "\ndescending=" << (p.descending ? 1 : 0)
+        f << "view=" << modes[static_cast<int>(p.mode)] << "\nsort=" << sortNames[static_cast<int>(p.sort)] << "\ndescending=" << (p.descending ? 1 : 0)
           << "\nfoldersFirst=" << (p.foldersFirst ? 1 : 0) << "\nhiddenLast=" << (p.hiddenLast ? 1 : 0) << "\ndiskPercent=" << (g.spaceAsPercent ? 1 : 0)
           << "\ncompactPlaces=" << (g.compactPlaces ? 1 : 0) << "\nicons=" << (g.iconStyle == IconStyle::Classic ? "classic" : g.iconStyle == IconStyle::Manila ? "manila" : g.iconStyle == IconStyle::Tonal ? "tonal" : g.iconStyle == IconStyle::Stack ? "stack" : g.iconStyle == IconStyle::Squircle ? "squircle" : "expressive") << "\n";
         if (!f) return;
@@ -175,7 +201,7 @@ void loadViewPrefs() {
         {
             FolderView& p = g.defaultView;
             if (k == "view") p.mode = v == "details" ? ViewMode::Details : v == "compact" ? ViewMode::Compact : ViewMode::Icons;
-            else if (k == "sort") p.sort = v == "size" ? Sort::Size : v == "date" ? Sort::Date : v == "type" ? Sort::Type : v == "extension" ? Sort::Extension : v == "accessed" ? Sort::Accessed : v == "created" ? Sort::Created : Sort::Name;
+            else if (k == "sort") p.sort = sortByName(v).value_or(Sort::Name);
             else if (k == "descending") p.descending = v == "1";
             else if (k == "foldersFirst") p.foldersFirst = v != "0";
             else if (k == "hiddenLast") p.hiddenLast = v == "1";
@@ -184,7 +210,11 @@ void loadViewPrefs() {
         else if (k == "diskPercent") g.spaceAsPercent = v != "0";
         else if (k == "icons") g.iconStyle = v == "classic" ? IconStyle::Classic : v == "manila" ? IconStyle::Manila : v == "tonal" ? IconStyle::Tonal : v == "stack" ? IconStyle::Stack : v == "squircle" ? IconStyle::Squircle : IconStyle::Expressive;
     }
-    // The separately saved layout takes precedence over the legacy shared preference.
+    // Older installations keep both settings in the shared preference file.
+    if (const auto sort = readSortPrefs()) {
+        g.defaultView.sort = sort->first;
+        g.defaultView.descending = sort->second;
+    }
     std::ifstream places(placesViewFile());
     if (std::getline(places, line) && (line == "compact" || line == "normal"))
         g.compactPlaces = line == "compact";
@@ -201,13 +231,65 @@ void setView(ViewMode mode) {
     saveViewPrefs(true);
 }
 
-void setSort(Sort by) {
-    if (pane().sort == by) pane().descending = !pane().descending;
-    else {
-        pane().sort = by;
-        pane().descending = sortsNewestFirst(by);
+void setDefaultSort(std::optional<Sort> field, std::optional<bool> direction) {
+    std::error_code ec;
+    fs::create_directories(dataDir(), ec);
+    // Keep a change to just one setting from racing a save in another window.
+    const std::string lockPath = sortPrefsFile() + ".lock";
+    auto lock = std::unique_ptr<FILE, decltype(&std::fclose)>(std::fopen(lockPath.c_str(), "ae"), std::fclose);
+    if (!lock || flock(fileno(lock.get()), LOCK_EX) != 0) {
+        say(i18n::tr("Could not save the sort order"));
+        return;
     }
-    resort(true);
+    const auto [savedField, savedDirection] = readSortPrefs().value_or(std::pair{g.defaultView.sort, g.defaultView.descending});
+    const Sort by = field.value_or(savedField);
+    const bool descending = direction.value_or(savedDirection);
+    const std::string value = std::string(sortNames[static_cast<int>(by)]) + (descending ? " 1\n" : " 0\n");
+    if (!g_file_set_contents(sortPrefsFile().c_str(), value.c_str(), -1, nullptr)) {
+        say(i18n::tr("Could not save the sort order"));
+        return;
+    }
+    lock.reset();
+    g.defaultView.sort = by;
+    g.defaultView.descending = descending;
+    for (int index = 0; index < 2; ++index) {
+        if (!g.split && index != g.activePane) continue;
+        Pane& p = g.panes[index];
+        if (!applyInheritedSort(p)) continue;
+        sortPaneEntries(p);
+        p.viewDirty = true;
+        g.dirty = true;
+    }
+}
+
+void rememberSort() {
+    if (g.pick.on) return;
+    const DirectoryView overrides = inTrash() ? DirectoryView{} : directoryView(pane().cwd);
+    if (overrides.sort || overrides.descending) {
+        const bool saved = editDirectoryFile(pane().cwd, [](GKeyFile* keys) {
+            setDirectorySort(keys, pane());
+            return true;
+        });
+        if (saved) {
+            pane().directoryView.sort = pane().sort;
+            pane().directoryView.descending = pane().descending;
+            reload(true);
+        } else say(i18n::tr("Could not save the folder view"));
+        return;
+    }
+    setDefaultSort(pane().sort, pane().descending);
+}
+
+void applySort(Sort by, bool descending) {
+    pane().sort = by;
+    pane().descending = descending;
+    rememberSort();
+    sortPaneEntries(pane());
+    rebuildView();
+}
+
+void setSort(Sort by) {
+    applySort(by, pane().sort == by ? !pane().descending : sortsNewestFirst(by));
 }
 
 // ---- selection -------------------------------------------------------------------------------------------------------------------------
@@ -322,6 +404,91 @@ fs::path enteredPath(const std::string& input, const std::string& cwd) {
     if (input == "~") return homeDir();
     if (input.starts_with("~/")) return homeDir() + input.substr(1);
     return fs::path(cwd) / fs::path(input);
+}
+
+std::vector<fs::path> readAddressHints(const AddressHintQuery& query, const std::atomic<bool>* cancelled = nullptr) {
+    constexpr size_t limit = 8;
+    std::vector<fs::path> folders;
+    fs::path dir = query.text.empty() ? fs::path(query.cwd) : enteredPath(query.text, query.cwd);
+    if (dir.empty() || (cancelled && cancelled->load())) return folders;
+    std::string prefix;
+    const auto leaf = dir.filename();
+    if (!leaf.empty() && leaf != "." && leaf != ".." && query.text != "~" && dir != fs::path(query.cwd)) {
+        prefix = lowerCase(leaf.string());
+        dir = dir.parent_path();
+    }
+    const bool showHidden = query.showHidden || prefix.starts_with('.');
+    const auto byName = [&](const fs::path& a, const fs::path& b) {
+        const bool exactA = !prefix.empty() && a.filename() == leaf;
+        const bool exactB = !prefix.empty() && b.filename() == leaf;
+        return exactA != exactB ? exactA : a < b;
+    };
+    std::error_code ec;
+    for (fs::directory_iterator it(dir, fs::directory_options::skip_permission_denied, ec), end; !ec && it != end; it.increment(ec)) {
+        if (cancelled && cancelled->load()) break;
+        const auto& path = it->path();
+        const std::string name = path.filename().string();
+        if ((!showHidden && name.starts_with('.')) || !validName(name) || !lowerCase(name).starts_with(prefix)) continue;
+        std::error_code typeError;
+        if (!it->is_directory(typeError)) continue;
+        const auto slot = std::lower_bound(folders.begin(), folders.end(), path, byName);
+        if (folders.size() == limit && slot == folders.end()) continue;
+        folders.insert(slot, path);
+        if (folders.size() > limit) folders.pop_back();
+    }
+    return folders;
+}
+
+void updateAddressHints(Clock::time_point now) {
+    auto& hints = g.addressHints;
+    const bool editing = g.focus == 3 && !g.menuOpen && g.dialog == Dlg::None && !g.previewOpen && !g.dndActive;
+    if ((editing && !addressHintsCurrent()) || (!editing && hints.query)) {
+        hints.query.reset();
+        if (editing) hints.query = AddressHintQuery{pane().address.s, pane().cwd, pane().showHidden};
+        if (hints.job) hints.job->cancelled = true;
+        hints.folders.clear();
+        hints.selected = -1;
+        ++hints.version;
+        hints.refreshAt = editing ? now + std::chrono::milliseconds(80) : Clock::time_point{};
+        g.dirty = true;
+    }
+    if (hints.retiring && hints.retiring->done) hints.retiring.reset();
+    if (hints.job && hints.job->done) {
+        if (!hints.job->cancelled && hints.query && hints.job->query == *hints.query) {
+            hints.folders = std::move(hints.job->folders);
+            ++hints.version;
+            hints.refreshAt = {};
+            g.dirty = true;
+        }
+        hints.job.reset();
+    }
+    // A replacement can run alongside one cancelled read that is still blocked in the filesystem.
+    if (hints.job && hints.job->cancelled && !hints.retiring) hints.retiring = std::move(hints.job);
+    if (!hints.query || hints.job || hints.refreshAt == Clock::time_point{} || now < hints.refreshAt) return;
+    auto job = std::make_shared<AddressHintJob>();
+    job->query = *hints.query;
+    hints.job = job;
+    hints.refreshAt = {};
+    const int wakeFd = g_wakeFd;
+    std::thread([job, wakeFd] {
+        job->folders = readAddressHints(job->query, &job->cancelled);
+        job->done = true;
+        const char c = 1;
+        if (wakeFd >= 0 && write(wakeFd, &c, 1) < 0) {}
+    }).detach();
+}
+
+void chooseAddressHint(int index, bool open) {
+    const auto& folders = g.addressHints.folders;
+    if (!addressHintsCurrent() || index < 0 || index >= static_cast<int>(folders.size())) return;
+    const std::string path = folders[static_cast<size_t>(index)].string();
+    if (open) { navigate(path); return; }
+    auto& p = pane();
+    p.address.s = path + "/";
+    p.address.cur = p.addressAnchor = p.address.s.size();
+    g.caretOn = true;
+    g.caretReset = Clock::now();
+    g.dirty = true;
 }
 
 void submitAddress() {
@@ -445,9 +612,16 @@ void commitDialog() {
         const std::string to = (fs::path(pane().cwd) / name).string();
         if (fs::exists(fs::symlink_status(to, ec))) { say(i18n::tr("A file with that name already exists")); return; }
         ec.clear();  // (looking for a name that is not there leaves "No such file" in ec: that is the good answer, not an error of the creation)
-        if (kind == Dlg::NewFolder) fs::create_directory(to, ec);
+        if (kind == Dlg::NewFolder) {
+            if (!fs::create_directory(to, ec) && !ec) ec = std::make_error_code(std::errc::file_exists);
+        }
         else { const int fd = open(to.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW, 0644); if (fd >= 0) close(fd); else ec = std::error_code(errno, std::generic_category()); }
         if (ec) { say(ec.message()); return; }
+        if (kind == Dlg::NewFolder && g.pick.on) {
+            closeDialog();
+            navigate(to);
+            return;
+        }
         pane().selectAfter = {to};
     }
     closeDialog();
@@ -517,6 +691,12 @@ void updateDrop() {
     if (to != g.dropIndex) { g.dropIndex = to; g.dirty = true; }
 }
 void cancelPlacePress() { g.pressedPlace = -1; g.placeDrag = false; g.dirty = true; }
+
+void togglePlacesSidebar() {
+    if (!canTogglePlaces()) return;
+    g.placesOpen = !g.placesOpen;
+    cancelPlacePress();
+}
 
 // ---- the menu --------------------------------------------------------------------------------------------------------------------------
 MenuItem item(const std::string& label, const char* ic, Act act, int arg = 0, bool enabled = true) {
@@ -643,45 +823,77 @@ MenuItem folderColorMenu(const std::string& path, const std::string& current) {
     return menu;
 }
 
-void openViewMenu(bool sortMenu, bool styleMenu = false) {
-    g.menu.clear();
-    auto choice = [](const char* label, const char* icon, Act action, int arg, bool checked) {
-        auto row = item(i18n::tr(label), icon, action, arg);
-        row.checked = checked;
-        g.menu.push_back(std::move(row));
-    };
-    if (styleMenu) {
-        const char* labels[] = {"Classic tiles", "Manila folders", "Flat and tonal", "Paper stack", "Squircle sheets", "Expressive"};
-        const char* icons[] = {"widget", "folder", "box-minimalistic", "documents", "document-text", "stars"};
-        for (int i = 0; i < static_cast<int>(std::size(labels)); ++i) choice(labels[i], icons[i], Act::SetIconStyle, i, i == static_cast<int>(g.iconStyle));
-    } else if (sortMenu) {
-        const char* labels[] = {"Name", "Size", "Date Modified", "Type", "Extension", "Last Accessed", "Date Created"};
-        for (int i = 0; i < static_cast<int>(std::size(labels)); ++i)
-            choice(labels[i], "", Act::SetSort, i, i == static_cast<int>(pane().sort));
-        g.menu.push_back(separatorItem());
-        choice("Ascending", "alt-arrow-up", Act::SortOrder, 0, !pane().descending);
-        choice("Descending", "alt-arrow-down", Act::SortOrder, 1, pane().descending);
-        g.menu.push_back(separatorItem());
-        choice("Folders First", "folder", Act::FoldersFirst, 0, pane().foldersFirst);
-        choice("Favorites First", "star", Act::FavoritesFirst, 0, g.favoritesFirst);
-        choice("Hidden Files Last", "eye-closed", Act::HiddenLast, 0, pane().hiddenLast);
-    } else {
-        choice("Icons", "widget", Act::SetView, static_cast<int>(ViewMode::Icons), pane().mode == ViewMode::Icons);
-        choice("Details", "list", Act::SetView, static_cast<int>(ViewMode::Details), pane().mode == ViewMode::Details);
-        choice("Compact", "widget-2", Act::SetView, static_cast<int>(ViewMode::Compact), pane().mode == ViewMode::Compact);
-        if (!g.pick.on && !inTrash()) {
-            g.menu.push_back(separatorItem());
-            g.menu.push_back(item(i18n::tr("Save View for This Folder"), "diskette", Act::SaveFolderView));
-        }
-    }
+MenuItem checkedItem(const char* label, const char* icon, Act action, int arg, bool checked) {
+    auto row = item(i18n::tr(label), icon, action, arg);
+    row.checked = checked;
+    return row;
+}
+
+std::vector<MenuItem> sortChoices(const FolderView& view, Act fieldAction, Act directionAction) {
+    std::vector<MenuItem> rows;
+    const char* labels[] = {"Name", "Size", "Date Modified", "Type", "Extension", "Last Accessed", "Date Created"};
+    for (int i = 0; i < static_cast<int>(std::size(labels)); ++i)
+        rows.push_back(checkedItem(labels[i], "", fieldAction, i, i == static_cast<int>(view.sort)));
+    rows.push_back(separatorItem());
+    rows.push_back(checkedItem("Ascending", "alt-arrow-up", directionAction, 0, !view.descending));
+    rows.push_back(checkedItem("Descending", "alt-arrow-down", directionAction, 1, view.descending));
+    return rows;
+}
+
+void openToolbarMenu() {
     g.menuOpen = true;
     g.menuSub = -1; g.menuNested = -1; g.menuOffset = 0;
     g.subPending = -2;
     g.menuX = g.px;
     g.menuY = g.py;
-    for (const Hit& h : g.hits)  // dropped under the toolbar button, never over it
+    for (const Hit& h : g.hits)  // Drop the menu below its toolbar button.
         if (h.id == g.hoverId && h.arg == 0) { g.menuX = h.r.x; g.menuY = h.r.y + h.r.h + 6; break; }
     g.dirty = true;
+}
+
+void openSortMenu() {
+    g.menu = sortChoices(pane(), Act::SetSort, Act::SortOrder);
+    g.menu.push_back(separatorItem());
+    g.menu.push_back(checkedItem("Folders First", "folder", Act::FoldersFirst, 0, pane().foldersFirst));
+    g.menu.push_back(checkedItem("Favorites First", "star", Act::FavoritesFirst, 0, g.favoritesFirst));
+    g.menu.push_back(checkedItem("Hidden Files Last", "eye-closed", Act::HiddenLast, 0, pane().hiddenLast));
+    openToolbarMenu();
+}
+
+void openSettingsMenu() {
+    auto view = item(i18n::tr("View"), "widget", Act::None);
+    view.children = {
+        checkedItem("Icons", "widget", Act::SetView, static_cast<int>(ViewMode::Icons), pane().mode == ViewMode::Icons),
+        checkedItem("Details", "list", Act::SetView, static_cast<int>(ViewMode::Details), pane().mode == ViewMode::Details),
+        checkedItem("Compact", "widget-2", Act::SetView, static_cast<int>(ViewMode::Compact), pane().mode == ViewMode::Compact),
+    };
+    if (!g.pick.on && !inTrash()) {
+        view.children.push_back(separatorItem());
+        view.children.push_back(item(i18n::tr("Save View for This Folder"), "diskette", Act::SaveFolderView));
+    }
+
+    auto style = item(i18n::tr("Icon Style"), "palette", Act::None);
+    const char* labels[] = {"Classic tiles", "Manila folders", "Flat and tonal", "Paper stack", "Squircle sheets", "Expressive"};
+    const char* icons[] = {"widget", "folder", "box-minimalistic", "documents", "document-text", "stars"};
+    for (int i = 0; i < static_cast<int>(std::size(labels)); ++i)
+        style.children.push_back(checkedItem(labels[i], icons[i], Act::SetIconStyle, i, i == static_cast<int>(g.iconStyle)));
+
+    g.menu.clear();
+    g.menu.push_back(std::move(view));
+    g.menu.push_back(std::move(style));
+    g.menu.push_back(checkedItem("Show Hidden Files", "eye", Act::Hidden, 0, pane().showHidden));
+    if (!g.pick.on) {
+        auto sort = item(i18n::tr("Default Sort"), "sort-from-top-to-bottom", Act::None);
+        FolderView defaults = g.defaultView;
+        if (const auto saved = readSortPrefs()) {
+            defaults.sort = saved->first;
+            defaults.descending = saved->second;
+        }
+        sort.children = sortChoices(defaults, Act::SetDefaultSort, Act::DefaultSortOrder);
+        g.menu.push_back(separatorItem());
+        g.menu.push_back(std::move(sort));
+    }
+    openToolbarMenu();
 }
 
 void buildMenu(bool onItem) {
@@ -866,7 +1078,9 @@ void runAct(const MenuItem& m) {
         case Act::TogglePlacesView: togglePlacesView(); break;
         case Act::SetIconStyle: g.iconStyle = static_cast<IconStyle>(std::clamp(m.arg, 0, 5)); saveViewPrefs(); g.dirty = true; break;
         case Act::SetSort: if (pane().sort != static_cast<Sort>(m.arg)) setSort(static_cast<Sort>(m.arg)); break;
-        case Act::SortOrder: pane().descending = m.arg != 0; resort(true); break;
+        case Act::SortOrder: applySort(pane().sort, m.arg != 0); break;
+        case Act::SetDefaultSort: setDefaultSort(static_cast<Sort>(m.arg), std::nullopt); break;
+        case Act::DefaultSortOrder: setDefaultSort(std::nullopt, m.arg != 0); break;
         case Act::ToggleFavorite: {
             const auto sel = selectedEntries();
             if (sel.size() == 1 && sel[0]->dir) {
@@ -1037,7 +1251,22 @@ bool editText(std::string& text, size_t& caret, size_t& anchor, uint32_t key, xk
 
 bool addressKey(uint32_t key, xkb_keysym_t sym, bool ctrl, bool shift) {
     if (sym == XKB_KEY_Escape) { g.focus = 0; g.dirty = true; return false; }
-    if (sym == XKB_KEY_Return || sym == XKB_KEY_KP_Enter) { submitAddress(); return false; }
+    auto& hints = g.addressHints;
+    const int count = addressHintsCurrent() ? static_cast<int>(hints.folders.size()) : 0;
+    if (sym == XKB_KEY_Return || sym == XKB_KEY_KP_Enter) {
+        if (count > 0 && hints.selected >= 0) chooseAddressHint(hints.selected, true);
+        else submitAddress();
+        return false;
+    }
+    if (count > 0 && !ctrl && !shift) {
+        if (sym == XKB_KEY_Down || sym == XKB_KEY_Up) {
+            if (sym == XKB_KEY_Down) hints.selected = (hints.selected + 1) % count;
+            else hints.selected = hints.selected <= 0 ? count - 1 : hints.selected - 1;
+            g.dirty = true;
+            return false;
+        }
+        if (sym == XKB_KEY_Tab) { chooseAddressHint(std::max(0, hints.selected), false); return false; }
+    }
     auto& p = pane();
     return editText(p.address.s, p.address.cur, p.addressAnchor, key, sym, ctrl, shift, PATH_MAX);
 }
@@ -1106,8 +1335,12 @@ bool handleKey(uint32_t key) {
     if (g.previewOpen) { previewKey(sym); return sym == XKB_KEY_Up || sym == XKB_KEY_Down; }
     if (ctrl && (sym == XKB_KEY_q || sym == XKB_KEY_w)) { g.running = false; return false; }
     if (g.pick.on && g.focus == 0 && sym == XKB_KEY_Escape) { g.running = false; return false; }
+    if (g.dialog == Dlg::None && ctrl && !shift && !alt && xkb_keysym_to_lower(sym) == XKB_KEY_b) {
+        togglePlacesSidebar();
+        return false;
+    }
     if (g.pick.on && (sym == XKB_KEY_F3 || sym == XKB_KEY_F2 || sym == XKB_KEY_Delete ||
-        (ctrl && (sym == XKB_KEY_x || sym == XKB_KEY_v || (shift && xkb_keysym_to_lower(sym) == XKB_KEY_n)))))
+        (ctrl && (sym == XKB_KEY_x || sym == XKB_KEY_v))))
         return false;
     if (sym == XKB_KEY_F3) {
         if (ctrl && g.split) focusPane(1 - g.activePane);
@@ -1139,8 +1372,9 @@ bool handleKey(uint32_t key) {
                 return true;
             }
             case XKB_KEY_space: if (pane().cursor >= 0 && pane().cursor < static_cast<int>(pane().view.size())) toggleOne(pane().cursor); return false;  // Ctrl+Space: toggles the one in focus
-            case XKB_KEY_N: if (shift) openDialog(Dlg::NewFolder, i18n::tr("New folder")); return false;
-            case XKB_KEY_n: if (shift) openDialog(Dlg::NewFolder, i18n::tr("New folder")); return false;
+            case XKB_KEY_N: case XKB_KEY_n:
+                if (shift && !inTrash()) openDialog(Dlg::NewFolder, i18n::tr("New folder"));
+                return false;
             default: return false;
         }
     }
@@ -1256,7 +1490,7 @@ void updateCursor() {
         case SearchField: case DialogField: case AddressField: case AddressBar: shape = WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_TEXT; break;
         case None: case Empty: case Scrim: case SideEmpty: break;
         case ScrollThumb: case ScrollTrack: break;  // (an arrow over the scroll bar, as everywhere)
-        case MenuRow: if (g.hoverArg >= 0) shape = WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_POINTER; break;
+        case MenuRow: case AddressHint: if (g.hoverArg >= 0) shape = WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_POINTER; break;
         default: shape = WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_POINTER; break;
     }
     if (g.dialog != Dlg::None && g.hoverId == Scrim) shape = WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_DEFAULT;
@@ -1358,7 +1592,7 @@ void onClick(uint32_t button) {
     }
     focusPane(g.hoverPane);
     if (g.hoverId == Item && (g.hoverArg < 0 || g.hoverArg >= static_cast<int>(pane().view.size()))) return;
-    if (g.hoverId != SearchField && g.hoverId != SearchClear && g.hoverId != AddressField && g.hoverId != BtnGo && g.focus != 0) { g.focus = 0; g.dirty = true; }
+    if (g.hoverId != SearchField && g.hoverId != SearchClear && g.hoverId != AddressField && g.hoverId != AddressHint && g.hoverId != BtnGo && g.focus != 0) { g.focus = 0; g.dirty = true; }
     if (button == 0x113) { goBack(); return; }     // the "back" button of the mouse
     if (button == 0x114) { goForward(); return; }  // and the "forward" one
     if (right) {
@@ -1376,24 +1610,27 @@ void onClick(uint32_t button) {
         case BtnForward: goForward(); break;
         case BtnUp: goUp(); break;
         case BtnClose: g.running = false; break;
+        case BtnNew: openDialog(Dlg::NewFolder, i18n::tr("New folder")); break;
         case PickOpen:
             if (g.pick.save) openDialog(Dlg::SaveAs, g.pick.name);
             else if (auto targets = pickTargets(); !targets.empty()) commitPick(std::move(targets));
             break;
-        case BtnView: openViewMenu(false); break;
-        case BtnStyle: openViewMenu(false, true); break;
+        case BtnSettings: openSettingsMenu(); break;
+        case BtnSidebar: togglePlacesSidebar(); break;
         case BtnSplit: toggleSplit(); break;
-        case BtnHidden: toggleHidden(); break;
         case BtnGit: setGitDashboard(pane().cwd, !gitDashboardPreferred(pane().cwd)); pane().scroll = 0; break;
         case GitBtn: gitDo(static_cast<GitAct>(g.hoverArg)); break;
         case GitCommit: copyCommit(g.hoverArg); break;
         case BtnCopyPath: copyText({pane().cwd}); break;
         case AddressBar: openAddress(false); break;
         case AddressField: clickField(3); break;
+        case AddressHint:
+            if (g.addressHints.drawnVersion == g.addressHints.version) chooseAddressHint(g.hoverArg, true);
+            break;
         case BtnGo: submitAddress(); break;
         case BtnSort:
             if (g.hoverArg >= 10) setSort(static_cast<Sort>(g.hoverArg - 10));
-            else openViewMenu(true);
+            else openSortMenu();
             break;
         case SearchField: g.focus = 1; clickField(1); break;
         case SearchClear: pane().search = {}; pane().viewDirty = true; g.dirty = true; break;
@@ -1715,6 +1952,7 @@ void tick() {
         if (!handleKey(g.repeatKey)) g.repeatKey = 0;
         g.repeatAt = now + std::chrono::milliseconds(std::max(1, 1000 / std::max(1, g.kbRate)));
     }
+    updateAddressHints(now);
     if (mtimeOf(colorsPath()) != g_colorsStamp) { loadColors(); g.dirty = true; }
     if (pane().lasso) {  // near the top or bottom edge the folder scrolls by itself, so the lasso can reach what is out of sight
         const double edge = 36, speed = 14;
@@ -1845,7 +2083,7 @@ int run(int argc, char** argv) {
     g_measure = pango_cairo_create_layout(dcr);
 
     int wake[2];
-    if (pipe2(wake, O_CLOEXEC | O_NONBLOCK) < 0) return 1;
+    if (pipe2(wake, O_CLOEXEC | O_NONBLOCK) < 0) return g.pick.on ? 2 : 1;
     g_wakeFd = wake[1];
     for (Pane& p : g.panes) {
         p.lister->wakeFd = wake[1];
