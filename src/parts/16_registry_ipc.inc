@@ -803,6 +803,7 @@ bool readWmEvents(App& app, int fd, std::string& pending, std::string& hyprActiv
         std::string line = pending.substr(0, nl);
         pending.erase(0, nl + 1);
         wmClassifyEvent(line, ev, hyprActiveWindow);
+        bloomWmEvent(app, line);
     }
     if (ev.workspace > 0 && ev.workspace != app.workspace) { app.workspace = ev.workspace; changed = true; }
     if (ev.workspace > 0 || ev.monitors || ev.occupied)
