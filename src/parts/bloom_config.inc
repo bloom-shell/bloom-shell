@@ -24,6 +24,9 @@ std::vector<BloomKey>& bloomKeys() {
         {"captureQrCodes", "1", {"0", "1"}, nullptr, "value must be 0 or 1"},
         {"captureStyle", "standard", {"standard", "expressive"}, nullptr, "value must be standard or expressive"},
         {"barCenterAnchor", "", {}, [](const std::string& v) { return v.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789_-") == std::string::npos; }, "value must be a widget name, or empty for none"},
+        {"sidebar", "0", {"0", "1"}, nullptr, "value must be 0 or 1"},
+        {"sidebarToggles", "network:2,bluetooth:2,audio:2,nightLight:2,mic:1,darkMode:1,idleInhibitor:1,notifications:1", {},
+         [](const std::string& v) { return v.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ:,12") == std::string::npos; }, "value must be type:size items separated by commas"},
     };
     return keys;
 }

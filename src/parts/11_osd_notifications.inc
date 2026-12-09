@@ -472,7 +472,7 @@ uint32_t onNotifyRequest(void*, const NotifyRequest* r) {
     n->time = std::time(nullptr);
     const bool wasUp = existed && n->popup && !n->leaving;
     const bool inIsland = !app.cfg.doNotDisturb && app.cfg.notificationPosition != "widget" && islandActive(app);
-    n->popup = !app.cfg.doNotDisturb && !inIsland;
+    n->popup = !app.cfg.doNotDisturb && !inIsland && !bloomSidebarShown();
     n->leaving = false;
     if (!wasUp) n->shownAt = std::chrono::steady_clock::now();
     n->sticky = r->urgency >= 2;
