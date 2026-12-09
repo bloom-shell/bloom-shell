@@ -672,7 +672,8 @@ std::string hyprSocketPath(const char* name) {
     return sig ? runtimeDir() + "/hypr/" + sig + "/" + name : "";
 }
 
-std::string hyprRequest(const std::string& cmd) {
+std::string hyprRequest(const std::string& cmd, bool* submitted = nullptr) {
+    if (submitted) *submitted = false;
     const std::string path = hyprSocketPath(".socket.sock");
     sockaddr_un a;
     if (path.empty() || unixAddr(a, path) < 0) return "";
@@ -684,6 +685,7 @@ std::string hyprRequest(const std::string& cmd) {
     std::string out;
     if (connect(fd, reinterpret_cast<sockaddr*>(&a), sizeof a) == 0 &&
         write(fd, cmd.data(), cmd.size()) == static_cast<ssize_t>(cmd.size())) {
+        if (submitted) *submitted = true;
         char buf[4096];
         ssize_t n;
         while ((n = read(fd, buf, sizeof buf)) > 0) out.append(buf, n);

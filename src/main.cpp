@@ -3,6 +3,7 @@
 #include <cairo/cairo.h>
 #include "i18n.h"
 #include <future>
+#include <iomanip>
 #include "identity.h"
 #include "gpuinfo.h"
 #include "hotcorners.h"
