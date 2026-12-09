@@ -25,6 +25,7 @@ static void table() {
         CHECK(t.label && *t.label);
     }
     CHECK(std::string(tabs[Translator].id) == "translator" && std::string(tabs[Phone].id) == "phone");  // the order of the old TOOLS_PAGE numbers
+    CHECK(std::string(tabs[Qr].id) == "qr");                                                             // appended Tools tab
 }
 
 static void parsing() {
@@ -44,7 +45,7 @@ static void parsing() {
     CHECK(permutation(parseOrder(std::string(5000, ',') + "units")));                     // a hostile long value
     // a list from an older build with fewer tabs: the tabs that came later land at the end
     const Order old = parseOrder("translator,notes,converter,video,units,timers,stopwatch,reminders");
-    CHECK(permutation(old) && old[2] == Converter && old[8] == Freeform && old[Count - 1] == Score);
+    CHECK(permutation(old) && old[2] == Converter && old[8] == Freeform && old[Count - 2] == Score && old[Count - 1] == Qr);
 }
 
 static void formatting() {
@@ -66,7 +67,7 @@ static void moving() {
     moveTab(o, 4, 4);                                                                     // nowhere
     CHECK(o == defaults());
     moveTab(o, Count - 1, 0);                                                             // last to first
-    CHECK(permutation(o) && o[0] == Score && o[1] == Translator && o[Count - 1] == Phone);
+    CHECK(permutation(o) && o[0] == Qr && o[1] == Translator && o[Count - 1] == Score);
     moveTab(o, 0, Count - 1);                                                             // first to last
     CHECK(o == defaults());
     moveTab(o, 5, 6);                                                                     // neighbours swap

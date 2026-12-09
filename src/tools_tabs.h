@@ -8,7 +8,7 @@
 namespace tools_tabs {
 
 // Order matches the original TOOLS_PAGE indices.
-enum Tab { Translator, Notes, Freeform, Converter, Video, Units, Timers, Stopwatch, Reminders, Keybinds, Autostart, Phone, Score, Count };
+enum Tab { Translator, Notes, Freeform, Converter, Video, Units, Timers, Stopwatch, Reminders, Keybinds, Autostart, Phone, Score, Qr, Count };
 struct TabInfo { const char* id; const char* label; };
 inline constexpr std::array<TabInfo, Count> tabs{{
     {"translator", "Translator"},
@@ -24,6 +24,7 @@ inline constexpr std::array<TabInfo, Count> tabs{{
     {"autostart", "Autostart"},
     {"phone", "Phone"},
     {"score", "Score"},
+    {"qr", "QR code"},
 }};
 
 using Order = std::array<int, Count>;
