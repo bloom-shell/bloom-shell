@@ -50,6 +50,8 @@ CapGeom capGeom(const Capture& c) {
         }
         g.hasStyle = true;
     }
+    bloomCaptureSnap(c, g.bar, g.btn, kCapBtnCount);
+    bloomCaptureSnap(c, g.style, g.dot, kCapColors + kCapSizes);
     return g;
 }
 
@@ -75,6 +77,7 @@ RecGeom capRecGeom(const Capture& c) {
     g.btn[rStart] = {bx, y + pad, startW, bh};
     bx += startW + gap;
     g.btn[rClose] = {bx, y + pad, bh, bh};
+    bloomCaptureSnap(c, g.bar, g.btn, kRecBtnCount);
     return g;
 }
 

@@ -101,6 +101,9 @@ cairo_surface_t* bloomCaptureFramed(const App& app, cairo_surface_t* image);
 bool bloomWritePng(cairo_surface_t* image, const std::string& file);
 // A snip that is only copied is saved to the screenshots folder as well (Settings: screenshotAlwaysSave), from the file just copied.
 void bloomCaptureAlwaysSave(const App& app, const std::string& copied);
+// The snip's bars sit on whole device pixels: centred under an area the pointer drew (fractional positions), their icon masks were
+// sampled between pixels and came out soft. Moves `lead` onto the pixel grid and the `rest` with it.
+void bloomCaptureSnap(const Capture& c, Rect& lead, Rect* rest, int count);
 // An area let go of, or a window picked, is copied at once, as Enter would (Settings: captureInstant; Ctrl or Shift held keeps the editor
 // when captureInstantEdit is on). true: the snip is done and closed. A window captured by grim comes later, and is shown first.
 bool bloomCaptureInstant(App& app);

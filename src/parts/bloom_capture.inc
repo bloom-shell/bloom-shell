@@ -325,7 +325,8 @@ void bloomCaptureOverlay(App& app, cairo_t* cr, PangoLayout* layout) {
     cairo_fill_preserve(cr);
     cairo_clip(cr);
     const Color on = app.color("on_primary");
-    drawIcon(cr, what.icon, r.x + kGuidePad, r.y + (r.h - kGuideIcon) / 2, static_cast<int>(kGuideIcon), on, true);
+    const double sc = c.scale.factor();  // (the icon on whole pixels: the guide follows the pointer, at fractional positions)
+    drawIcon(cr, what.icon, hidpi::snap(r.x + kGuidePad, sc), hidpi::snap(r.y + (r.h - kGuideIcon) / 2, sc), static_cast<int>(kGuideIcon), on, true);
     const double ta = std::clamp(g.text.value, 0.0, 1.0);
     if (ta > 0.001) {
         setSource(cr, on, ta);
@@ -542,6 +543,13 @@ void bloomCaptureWindowShown(App& app) {
     if (!g_bloomInstantWindow) return;
     g_bloomInstantWindow = false;
     if (app.cap.has) captureFinish(app, false);
+}
+
+void bloomCaptureSnap(const Capture& c, Rect& lead, Rect* rest, int count) {
+    const double sc = c.scale.factor();
+    const double dx = hidpi::snap(lead.x, sc) - lead.x, dy = hidpi::snap(lead.y, sc) - lead.y;
+    lead.x += dx; lead.y += dy;
+    for (int i = 0; i < count; i++) { rest[i].x += dx; rest[i].y += dy; }
 }
 
 void bloomCaptureAlwaysSave(const App& app, const std::string& copied) {
