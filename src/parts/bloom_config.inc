@@ -68,10 +68,13 @@ void bloomConfigRead(const std::string& text, Config& next) {
     }
 }
 
+// Our keys go after all of upstream's, each line led by the comma that ends the previous one. The readers of config.json (the shell's,
+// Settings', the lock's, Tools') take the first match of a quoted key anywhere in the text, so a value of ours that names an upstream key
+// (barCenterAnchor "workspaces") written before that key was read as the key itself.
 std::string bloomConfigJson(const App& app) {
     g_bloomTerminal = app.cfg.terminal;
     std::string out;
-    for (const BloomKey& k : bloomKeys()) out += std::string("  \"") + k.key + "\": \"" + k.value + "\",\n";
+    for (const BloomKey& k : bloomKeys()) out += std::string(",\n  \"") + k.key + "\": \"" + k.value + "\"";
     return out;
 }
 
