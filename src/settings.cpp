@@ -1972,7 +1972,9 @@ void setFont(PangoLayout* l, double px, bool bold) {
     pango_layout_set_font_description(l, d);
     pango_font_description_free(d);
 }
+#include "bloom_settings_measure.inc"
 void measure(const std::string& s, double px, bool bold, double wrap, double& w, double& h) {
+    if (bloomMeasureCached(s, px, bold, wrap, w, h)) return;
     setFont(g_measure, px, bold);
     pango_layout_set_width(g_measure, wrap > 0 ? static_cast<int>(wrap * PANGO_SCALE) : -1);
     pango_layout_set_wrap(g_measure, PANGO_WRAP_WORD_CHAR);
@@ -1981,6 +1983,7 @@ void measure(const std::string& s, double px, bool bold, double wrap, double& w,
     pango_layout_get_pixel_size(g_measure, &iw, &ih);
     w = iw;
     h = ih;
+    bloomMeasureStore(s, px, bold, wrap, w, h);
 }
 void textFit(cairo_t* cr, const std::string& s, double x, double y, double w, double px, bool bold, const Color& c, double alpha);
 double text(cairo_t* cr, const std::string& s, double x, double y, double px, bool bold, const Color& c, double wrap = 0, double alpha = 1) {
@@ -3169,11 +3172,11 @@ std::string activeSection(int pi) {
     return names[std::clamp(chosen, 0, static_cast<int>(names.size()) - 1)];
 }
 bool rowShown(int pi, const Row& r) {
-    const std::string a = activeSection(pi);
-    return rowAvailable(r) && (a.empty() || r.section == a);
+    (void)pi;
+    return rowAvailable(r);  // every section is shown; the chips scroll to them (bloom_settings_sections.inc)
 }
 constexpr double kChipsY = 76, kChipH = 32, kChipGap = 8;
-constexpr bool kChipFillSlides = false;
+constexpr bool kChipFillSlides = true;
 constexpr double kMenuRadius = 4;
 constexpr double kChoiceBtnH = 40, kChipRadius = 8;
 double cardW();
@@ -3522,6 +3525,7 @@ cairo_surface_t* galThumb(const std::string& path) {
 
 #include "settings_collage.inc"
 
+#include "bloom_settings_sections.inc"
 Layout layoutPage(int pi) {
     Layout L;
     const Page& pg = g.pages[pi];
@@ -3535,6 +3539,7 @@ Layout layoutPage(int pi) {
     const double ctrlX = kPadX + textW + 28, ctrlW = cw - kPadX - ctrlX;
     double y = pageTop(pi);
     for (const Row& r : pg.rows) {
+        y += bloomSectionGap(pi, r, y);
         RowLayout rl;
         if (!rowShown(pi, r)) { rl.y = y; L.rows.push_back(rl); continue; }
         if (r.kind == Accent) {
@@ -3783,18 +3788,20 @@ void drawPageBody(cairo_t* cr, int pi, double scroll, bool live) {
     const Color onPrimary = g.color("on_primary"), chip = g.color("surface_container_highest"), outline = g.color("outline_variant");
     if (pg.about) { drawAbout(cr, scroll, live, live && hv.row == -1 && hv.opt != kAboutDotsOpt, live && hv.row == -1 && hv.opt == kAboutDotsOpt); return; }
     if (pg.placeholder) { drawCompositorPlaceholder(cr); return; }
+    bloomDrawSectionHeads(cr, pi, scroll, L);
     bool firstShown = true;
     for (size_t i = 0; i < pg.rows.size(); i++) {
         const Row& r = pg.rows[i];
         if (!rowShown(pi, r)) continue;
         const RowLayout& rl = L.rows[i];
+        if (bloomRowOffscreen(rl, scroll)) { firstShown = false; continue; }
         const double oy = -scroll;
         if (const double lit = live ? searchFlash(pi, static_cast<int>(i)) : 0; lit > 0.01) {  // the row the search led to
             rrect(cr, kPadX - 14, rl.y + oy + 2, cardW() - 2 * kPadX + 28, rl.h - 4, 18);
             src(cr, primary, 0.28 * lit);
             cairo_fill(cr);
         }
-        if (!firstShown) {
+        if (!firstShown && !bloomSectionStarts(pi, static_cast<int>(i))) {
             src(cr, outline, 0.45);
             cairo_rectangle(cr, kPadX, rl.y + oy, cardW() - 2 * kPadX, 1);
             cairo_fill(cr);
@@ -4625,6 +4632,7 @@ void drawPageHeader(cairo_t* cr, int pi, double scroll, bool live) {
         measure(pg.name, 30, true, 0, tw, th);
         text(cr, pg.name, kPadX, 40 - th / 2, 30, true, onSurface);
     }
+    if (live && pi == g.page) bloomSectionSpy(pi, scroll);
     if (hasChips(pg)) {
         const auto names = sectionNames(pg);
         const std::string active = activeSection(pi);
@@ -5556,15 +5564,8 @@ void click() {
     if (h.kind != Split && !g_splitOpen.empty()) { g_splitOpen.clear(); g.dirty = true; }
     if (h.kind == Chip) {
         commitText();
-        if (h.opt != g.secSel[g.page] && g.animT >= 1) {
-            g.secAnim.snap(chipIndex(g.page));
-            g.secAnim.select(h.opt);
-            g.secPrevScroll = g.scroll;
-        }
-        g.secSel[g.page] = h.opt;
-        savePage();
-        g.scroll = 0;
-    g_scrollEl.over = 0;
+        bloomScrollToSection(h.opt);
+        g_scrollEl.over = 0;
         g.hoverHit = -1;
         g.dirty = true;
         motion();
@@ -6137,7 +6138,7 @@ int main() {
 
         const auto before = Clock::now();
         int timeout = 1000;
-        if (g.animT < 1 || g.dragHit >= 0 || g_bubbleMoving || g_springsMoving || searchFlashing() || g.secAnim.moving() || g.sideAnim.moving() || g.pillA != g.pillTarget || g.selDrag || g_scrollEl.over != 0 || g_searchEl.over != 0 || (!g_splitOpen.empty() && g_splitT < 1)) timeout = 16;
+        if (g.animT < 1 || g.dragHit >= 0 || g_bubbleMoving || g_springsMoving || searchFlashing() || g.secAnim.moving() || g.sideAnim.moving() || bloomSectionsMoving() || g.pillA != g.pillTarget || g.selDrag || g_scrollEl.over != 0 || g_searchEl.over != 0 || (!g_splitOpen.empty() && g_splitT < 1)) timeout = 16;
         else if (g.focusRow >= 0 || g.searchOpen || g.createPid > 0 || g.updChecking || collagePickBusy()) timeout = 200;
         if (g.repeatKey) timeout = std::min<long>(timeout, std::max<long>(1, std::chrono::duration_cast<std::chrono::milliseconds>(g.repeatAt - before).count()));
 
@@ -6168,6 +6169,7 @@ int main() {
             g.pillA = g.pillA < g.pillTarget ? std::min(g.pillTarget, g.pillA + std::max(step, 0.016 / 0.2)) : std::max(g.pillTarget, g.pillA - std::max(step, 0.016 / 0.2));
             g.dirty = true;
         }
+        if (bloomSectionsTick()) { motion(); g.dirty = true; }
         if (g.secAnim.moving() || g.sideAnim.moving()) {
             g.secAnim.stepNow(before);
             g.sideAnim.stepNow(before);
