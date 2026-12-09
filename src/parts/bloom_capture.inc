@@ -518,6 +518,26 @@ cairo_surface_t* bloomShadowMask(int cw, int ch, double ox, double oy, double w,
     return m;
 }
 
+void bloomCaptureAlwaysSave(const App& app, const std::string& copied) {
+    if (bloomGet("screenshotAlwaysSave") != "1") return;
+    std::string dir = app.cfg.screenshotDir.empty() ? "" : expandHome(app.cfg.screenshotDir);
+    if (dir.empty()) {  // (upstream's folder, as captureFinish picks it)
+        std::string pics = captureArgv({"xdg-user-dir", "PICTURES"});
+        while (!pics.empty() && (pics.back() == '\n' || pics.back() == ' ')) pics.pop_back();
+        dir = (pics.empty() ? homeDir() + "/Pictures" : pics) + "/Screenshots";
+    }
+    char stamp[64];
+    const std::time_t now = std::time(nullptr);
+    std::tm tm{};
+    localtime_r(&now, &tm);
+    std::strftime(stamp, sizeof stamp, "Screenshot_%Y-%m-%d_%H.%M.%S.png", &tm);
+    const std::string file = dir + "/" + stamp;
+    std::error_code ec;
+    std::filesystem::create_directories(dir, ec);
+    std::filesystem::copy_file(copied, file, std::filesystem::copy_options::overwrite_existing, ec);
+    if (!ec) runDetached({"notify-send", "-a", "bloom", "-i", file.c_str(), "Screenshot saved", file.c_str()});
+}
+
 void bloomCaptureFrameNext(App& app) {
     g_bloomCap.frameNext = bloomGet("captureWindowFrame") == "1" && app.cap.open();
 }

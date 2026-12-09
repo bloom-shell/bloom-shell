@@ -733,6 +733,7 @@ void captureFinish(App& app, bool save) {
     const bool ok = capWrite(app, file);
     if (ok && (!save || app.cfg.screenshotCopy)) { const std::string cmd = "wl-copy --type image/png < '" + file + "'"; runDetached({"bash", "-c", cmd.c_str()}); }
     if (ok && saved) runDetached({"notify-send", "-a", "bloom", "-i", file.c_str(), "Screenshot saved", file.c_str()});
+    if (ok && !saved) bloomCaptureAlwaysSave(app, file);
     closeCapture(app);
 }
 
