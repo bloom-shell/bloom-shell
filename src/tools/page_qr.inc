@@ -1,4 +1,5 @@
-// Tools' QR maker: qrencode produces a module grid; the shared M3 QR renderer draws and exports it.
+// Tools' QR maker: zxing-cpp makes the module grid, as for the shell's QR card (src/m3qr_encode.h; qrencode when this zxing-cpp cannot
+// write codes); the shared M3 QR renderer draws and exports it.
 struct QrPage final : ToolPage {
     static std::string tr(const char* s) { return i18n::tr(s); }
     std::string value, status;
@@ -69,6 +70,12 @@ struct QrPage final : ToolPage {
     bool encode() {
         grid = {}; status.clear();
         if (value.empty()) { status = tr("Enter text or a link"); return false; }
+        if (m3qr::kCanEncode) {
+            if (!m3qr::encode(value, grid)) { status = tr("Could not make a QR code"); return false; }
+            layout = m3qr::layout(grid, static_cast<int>(style.blockShapes.size()));
+            opened = Clock::now();
+            return true;
+        }
         std::string pattern = runtimeDir() + "/bloom-tools-qr-XXXXXX";
         std::vector<char> tmp(pattern.begin(), pattern.end());
         tmp.push_back('\0');
