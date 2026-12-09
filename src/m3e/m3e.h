@@ -269,16 +269,20 @@ struct TextStyle {
 // below "bold", so the shell's own weight rules (they rewrite regular and bold text) leave the role's weight alone. The optical size stays at
 // the font's default (18), as in the QML shell: Pango would follow the pixel size, which draws small text wider and flatter.
 inline void setText(PangoLayout* layout, const std::string& text, const TextStyle& style) {
-    // Rendered as Qt renders the QML shell's text: slight hinting with whole-pixel advances, so edges and stems land on the pixel grid.
+    // Rendered as Qt 6 renders the QML shell's text (compared pixel by pixel against Quickshell): FreeType's light hinting, which snaps
+    // the outlines to the pixel grid vertically only (the x-height, the bars), and the glyphs placed at fractional x (unrounded advances,
+    // subpixel positions), which keeps them soft across. Whole-pixel advances make the spacing uneven by a pixel here and there and the text
+    // look hard; full hinting snaps the stems too and looks coarse. The baselines go on whole pixels where the layout is drawn (showLayout).
     PangoContext* context = pango_layout_get_context(layout);
     const cairo_font_options_t* current = pango_cairo_context_get_font_options(context);
-    if (!current || cairo_font_options_get_hint_metrics(current) != CAIRO_HINT_METRICS_ON) {
+    if (!current || cairo_font_options_get_hint_metrics(current) != CAIRO_HINT_METRICS_OFF || cairo_font_options_get_hint_style(current) != CAIRO_HINT_STYLE_SLIGHT) {
         cairo_font_options_t* fo = current ? cairo_font_options_copy(current) : cairo_font_options_create();
         cairo_font_options_set_antialias(fo, CAIRO_ANTIALIAS_GRAY);
         cairo_font_options_set_hint_style(fo, CAIRO_HINT_STYLE_SLIGHT);
-        cairo_font_options_set_hint_metrics(fo, CAIRO_HINT_METRICS_ON);
+        cairo_font_options_set_hint_metrics(fo, CAIRO_HINT_METRICS_OFF);
         pango_cairo_context_set_font_options(context, fo);
         cairo_font_options_destroy(fo);
+        pango_context_set_round_glyph_positions(context, FALSE);
         pango_layout_context_changed(layout);
     }
     const int weight = style.emphasized ? style.role.emphasizedWeight : style.role.weight;
@@ -296,6 +300,25 @@ inline void setText(PangoLayout* layout, const std::string& text, const TextStyl
     pango_layout_set_text(layout, text.c_str(), static_cast<int>(text.size()));
 }
 
+// Draws `layout` with its top-left at (x, y), as Qt places text: x on a whole device pixel, and each line's baseline on a whole device
+// pixel (unhinted metrics leave them between two, which would smear the vertically hinted glyphs over both).
+inline void showLayout(cairo_t* cr, PangoLayout* layout, double x, double y) {
+    double dx = x, dy = y;
+    cairo_user_to_device(cr, &dx, &dy);
+    dx = std::round(dx);
+    PangoLayoutIter* it = pango_layout_get_iter(layout);
+    do {
+        PangoLayoutLine* line = pango_layout_iter_get_line_readonly(it);
+        PangoRectangle logical{};
+        pango_layout_iter_get_line_extents(it, nullptr, &logical);
+        double bx = dx + double(logical.x) / PANGO_SCALE, by = std::round(dy + double(pango_layout_iter_get_baseline(it)) / PANGO_SCALE);
+        cairo_device_to_user(cr, &bx, &by);
+        cairo_move_to(cr, bx, by);
+        pango_cairo_show_layout_line(cr, line);
+    } while (pango_layout_iter_next_line(it));
+    pango_layout_iter_free(it);
+}
+
 inline double textWidth(PangoLayout* layout, const std::string& text, const TextStyle& style) {
     setText(layout, text, style);
     int w = 0, h = 0;
@@ -309,14 +332,7 @@ inline double text(cairo_t* cr, PangoLayout* layout, const std::string& s, const
     int w = 0, h = 0;
     pango_layout_get_pixel_size(layout, &w, &h);
     source(cr, c, alpha);
-    // The origin on whole device pixels, as Qt places text: a fractional one smears stems and baselines over two pixels.
-    double ox = x, oy = cy - h / 2.0;
-    cairo_user_to_device(cr, &ox, &oy);
-    ox = std::round(ox);
-    oy = std::round(oy);
-    cairo_device_to_user(cr, &ox, &oy);
-    cairo_move_to(cr, ox, oy);
-    pango_cairo_show_layout(cr, layout);
+    showLayout(cr, layout, x, cy - h / 2.0);
     pango_layout_set_attributes(layout, nullptr);
     return w;
 }
@@ -329,13 +345,7 @@ inline void textInkCentered(cairo_t* cr, PangoLayout* layout, const std::string&
     pango_layout_get_extents(layout, &ink, &logical);
     const double ix = double(ink.x) / PANGO_SCALE, iy = double(ink.y) / PANGO_SCALE, iw = double(ink.width) / PANGO_SCALE, ih = double(ink.height) / PANGO_SCALE;
     source(cr, c, alpha);
-    double ox = cx - ix - iw / 2, oy = cy - iy - ih / 2;
-    cairo_user_to_device(cr, &ox, &oy);  // (whole device pixels, as text() does)
-    ox = std::round(ox);
-    oy = std::round(oy);
-    cairo_device_to_user(cr, &ox, &oy);
-    cairo_move_to(cr, ox, oy);
-    pango_cairo_show_layout(cr, layout);
+    showLayout(cr, layout, cx - ix - iw / 2, cy - iy - ih / 2);
     pango_layout_set_attributes(layout, nullptr);
 }
 
