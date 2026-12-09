@@ -215,6 +215,7 @@ namespace {
 #include "parts/bloom_capture_qr.inc"
 #include "parts/bloom_qr_card.inc"
 #include "parts/bloom_dmenu_motion.inc"
+#include "parts/bloom_layer_fade.inc"
 }
 
 int runShellDetached() {

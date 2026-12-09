@@ -138,3 +138,7 @@ bool bloomSidebarInsteadToggle(App& app, const std::string& connector);
 void bloomSidebarClose(App& app);
 bool bloomSidebarShown();  // it is open: new notifications go into it, not up as popups
 bool bloomPointerAxis(App& app, bool down);  // one notch of the wheel over a surface of ours (true: taken)
+
+// Desktop layers Hyprland left invisible (bloom_layer_fade.inc): a line of its event socket, and the check it may ask for (main loop).
+void bloomWmEvent(App& app, const std::string& line);
+void bloomLayerFadeTick(App& app);

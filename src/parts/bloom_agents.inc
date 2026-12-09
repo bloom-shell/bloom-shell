@@ -620,6 +620,7 @@ void bloomTick(App& app, std::chrono::steady_clock::time_point now, int& timeout
     bloomMathTick(app, now, timeoutMs);  // (bloom_math.inc: Rechenkern's clock answers and rates)
     bloomCaptureTick(app, now, timeoutMs);  // (bloom_capture.inc: the snip overlay's guide)
     sbTick(app, now, timeoutMs);  // (bloom_sidebar.inc)
+    bloomLayerFadeTick(app);  // (bloom_layer_fade.inc)
 
     const bool inLayout = aiInBar(app);
     agentsWant(inLayout || g_card.surface, false, app.cfg.aiCodexResets);
