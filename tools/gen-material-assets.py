@@ -112,6 +112,11 @@ MAP = {
     # Rechenkern's answer card in the launcher (src/parts/bloom_math.inc)
     "equal": "equal", "more_time": "more_time", "event": "event", "date_range": "date_range", "keyboard_return": "keyboard_return",
     "check": "check",  # (the copied mark of the snip overlay's QR card)
+    # the quick toggles of the sidebar (src/parts/bloom_sidebar.inc)
+    "wifi_off": "wifi_off", "energy_savings_leaf": "energy_savings_leaf", "bedtime": "bedtime", "coffee": "coffee",
+    "brightness_medium": "brightness_medium", "clear_all": "clear_all",
+    "expand_more": "expand_more", "expand_less": "expand_less", "notifications_paused": "notifications_paused", "delete_sweep": "delete_sweep",
+    "emoji_events": "emoji_events",
 }
 
 

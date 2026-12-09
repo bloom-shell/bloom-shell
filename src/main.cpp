@@ -203,6 +203,7 @@ namespace {
 #include "parts/16_registry_ipc.inc"
 #include "parts/bloom_config.inc"
 #include "parts/bloom_m3e_bar.inc"
+#include "parts/bloom_sidebar.inc"
 #include "parts/bloom_agents.inc"
 #include "parts/bloom_watchers.inc"
 #include "parts/bloom_focus.inc"

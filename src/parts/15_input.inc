@@ -638,6 +638,7 @@ void dispatchButton(void* d, wl_pointer*, uint32_t, uint32_t, uint32_t button, u
 // One step of the wheel over the shell (down: away from the user); the steps come from onPointerAxis.
 void pointerAxisStep(App* app, bool down) {
     const int value = down ? 1 : -1;  // (the handlers below only look at the sign)
+    if (bloomPointerAxis(*app, down)) return;
     if (app->hotCorner >= 0) {
         if (!app->cfg.hotCorners) return;
         if (app->hotCorner == 0) changeBrightness(*app, value > 0 ? -3 : 3, -1, app->hotCornerOut);  // (the monitor that corner belongs to)

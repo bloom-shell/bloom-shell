@@ -122,3 +122,10 @@ bool bloomDmSubMoving();
 void bloomDmSubBlur(cairo_t* m, const DesktopMenu& D);
 double bloomDmSubAnchor(const DesktopMenu& D);  // the top of the panel: the row that opened it, like the QML shell's
 double bloomDmSubLowest(double cardY);           // the lowest bottom a panel may reach, for the size of the surface
+
+// The right sidebar (bloom_sidebar.inc): when it is on (Settings: sidebar) it takes the control center's calls (true: taken).
+bool bloomSidebarInsteadOpen(App& app, const std::string& connector);
+bool bloomSidebarInsteadToggle(App& app, const std::string& connector);
+void bloomSidebarClose(App& app);
+bool bloomSidebarShown();  // it is open: new notifications go into it, not up as popups
+bool bloomPointerAxis(App& app, bool down);  // one notch of the wheel over a surface of ours (true: taken)

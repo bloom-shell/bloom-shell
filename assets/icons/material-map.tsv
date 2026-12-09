@@ -35,6 +35,7 @@ battery-half	battery_3_bar	ebdd
 battery-half-minimalistic	battery_3_bar	ebdd
 battery-low	battery_alert	e19c
 battery-low-minimalistic	battery_alert	e19c
+bedtime	bedtime	e1f9
 bell	notifications	e7f4
 bell-off	notifications_off	e7f6
 bill-check	task_alt	e2e6
@@ -53,6 +54,7 @@ box	inventory_2	e1a1
 box-minimalistic	inventory_2	e1a1
 branching-paths-up	alt_route	f184
 brightness_6	brightness_6	e3ab
+brightness_medium	brightness_medium	e1ae
 build	build	e869
 calculate	calculate	ea5f
 calculator-minimalistic	calculate	ea5f
@@ -71,6 +73,7 @@ checklist	checklist	e6b1
 checklist-minimalistic	checklist	e6b1
 city	location_city	e7f1
 claude	auto_awesome	e65f
+clear_all	clear_all	e0b8
 clipboard	content_paste	e14f
 clipboard-add	content_paste	e14f
 clipboard-list	assignment	e85d
@@ -89,6 +92,7 @@ cloudy-moon	partly_cloudy_night	ea46
 code	code	e86f
 code-file	code	e86f
 code-square	data_object	ead3
+coffee	coffee	efef
 colorize	colorize	e3b8
 commit	commit	eaf5
 content_paste	content_paste	e14f
@@ -123,11 +127,15 @@ draw	draw	e746
 earth	public	e80b
 edit	edit	e150
 emoji	emoji_emotions	e24e
+emoji_events	emoji_events	e71a
+energy_savings_leaf	energy_savings_leaf	ec1a
 equal	equal	f77b
 eraser	ink_eraser	e6d0
 eraser-square	ink_eraser	e6d0
 error	error	e000
 event	event	e24f
+expand_less	expand_less	e5ce
+expand_more	expand_more	e5cf
 export	ios_share	e6b8
 extension	extension	e87b
 eye	visibility	e417
@@ -231,6 +239,7 @@ notes	notes	e26c
 notifications	notifications	e7f4
 notifications_active	notifications_active	e7f7
 notifications_off	notifications_off	e7f6
+notifications_paused	notifications_paused	e7f8
 opacity	opacity	e91c
 openai	smart_toy	f06c
 overview	overview	e4a7
@@ -389,6 +398,7 @@ widget-4	widgets	e1bd
 widget-add	widgets	e1bd
 widgets	widgets	e1bd
 wifi	wifi	e63e
+wifi_off	wifi_off	e648
 wind	air	efd8
 window-frame	web_asset	e069
 x	close	e14c

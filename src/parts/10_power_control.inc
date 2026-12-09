@@ -798,6 +798,7 @@ void runSystemUpdate(const App& app) {
 
 std::string focusedOutputName();  // (bar_popup_placement.inc)
 void openControlCenter(App& app, bool fromAvatar = false, const std::string& connector = {}) {
+    if (bloomSidebarInsteadOpen(app, connector)) return;
     if (app.cc.open()) return;
     closeSelector(app);
     closeLauncher(app);
@@ -860,6 +861,7 @@ void openControlCenter(App& app, bool fromAvatar = false, const std::string& con
     ccReadStatus(app);
 }
 void retractControlCenter(App& app) {
+    bloomSidebarClose(app);
     ControlCenter& C = app.cc;
     if (!C.open() || popIsOut(C.anim)) return;
     if (!C.configured) { closeControlCenter(app); return; }
@@ -870,6 +872,7 @@ void retractControlCenter(App& app) {
 }
 
 void toggleControlCenter(App& app, bool fromAvatar = false, const std::string& connector = {}) {
+    if (bloomSidebarInsteadToggle(app, connector)) return;
     ControlCenter& C = app.cc;
     if (!C.open()) { openControlCenter(app, fromAvatar, connector); return; }
     if (popIsOut(C.anim)) {
