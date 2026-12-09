@@ -971,7 +971,7 @@ void captureMotion(App& app) {
     const int hoverStyle = capStyleAt(c, app.pointerX, app.pointerY);
     const int windowHover = c.mode == kCapIdle ? capTargetAt(c, x, y) : -1;
     const bool windowButtonHot = capWindowTargets(c) && capWindowsButton(c).contains(x, y);
-    const bool follow = bloomCaptureFollow(app, hoverBtn != c.hoverBtn || hoverStyle != c.hoverStyle || windowHover != c.windowHover || windowButtonHot != c.windowButtonHot);
+    const bool follow = bloomCaptureFollow(app, hoverBtn != c.hoverBtn || hoverStyle != c.hoverStyle || windowButtonHot != c.windowButtonHot, windowHover != c.windowHover);
     if (follow || c.mode != 0 || hoverBtn != c.hoverBtn || hoverStyle != c.hoverStyle ||
         windowHover != c.windowHover || windowButtonHot != c.windowButtonHot) {
         c.windowHover = windowHover;

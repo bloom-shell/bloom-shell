@@ -197,6 +197,9 @@ void bloomQrDraw(App& app, cairo_t* cr, PangoLayout* layout) {
         const double fa = std::clamp(q.frameAlpha.value, 0.0, 1.0);
         if (fa > 0.001) {
             cairo_save(cr);
+            const double gx = f.w * 0.25 + 4, gy = f.h * 0.25 + 4;  // (as large as it comes in)
+            cairo_rectangle(cr, f.x - gx, f.y - gy, f.w + 2 * gx, f.h + 2 * gy);
+            cairo_clip(cr);  // (the group below takes this size, not the frame's whole clip)
             cairo_translate(cr, f.x + f.w / 2, f.y + f.h / 2);
             cairo_scale(cr, q.frameScale.value, q.frameScale.value);
             cairo_translate(cr, -(f.x + f.w / 2), -(f.y + f.h / 2));
@@ -238,6 +241,8 @@ void bloomQrDraw(App& app, cairo_t* cr, PangoLayout* layout) {
         const Rect& r = q.card;
         const double ox = r.x + r.w / 2, oy = q.below ? r.y : r.y + r.h;
         cairo_save(cr);
+        cairo_rectangle(cr, r.x - 18, r.y - 18, r.w + 36, r.h + 38);
+        cairo_clip(cr);  // (the card with its shadow: the group below takes this size)
         cairo_translate(cr, ox, oy);
         cairo_scale(cr, q.cardScale.value, q.cardScale.value);
         cairo_translate(cr, -ox, -oy);
