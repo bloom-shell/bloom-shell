@@ -110,7 +110,7 @@ std::string readFile(const std::string& path) {
     return ss.str();
 }
 bool jsonValue(const std::string& text, const std::string& key, std::string& out) {
-    const size_t k = text.find("\"" + key + "\"");
+    const size_t k = text.find("\"" + key + "\":");
     if (k == std::string::npos) return false;
     const size_t colon = text.find(':', k);
     if (colon == std::string::npos) return false;

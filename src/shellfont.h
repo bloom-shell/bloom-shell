@@ -59,7 +59,7 @@ inline int fontWeightFromConfig(const std::string& path, const char* key, int fa
     std::stringstream ss;
     ss << f.rdbuf();
     const std::string text = ss.str();
-    const size_t k = text.find(std::string("\"") + key + "\"");
+    const size_t k = text.find(std::string("\"") + key + "\":");
     if (k == std::string::npos) return fallback;
     const size_t colon = text.find(':', k);
     return colon == std::string::npos ? fallback : std::atoi(text.c_str() + colon + 1) > 0 ? std::atoi(text.c_str() + colon + 1) : fallback;

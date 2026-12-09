@@ -150,7 +150,7 @@ std::string ipc(const std::string& cmd) {
 }
 
 bool jsonValue(const std::string& text, const std::string& key, std::string& out) {
-    const size_t k = text.find("\"" + key + "\"");
+    const size_t k = text.find("\"" + key + "\":");
     if (k == std::string::npos) return false;
     const size_t colon = text.find(':', k);
     if (colon == std::string::npos) return false;
@@ -172,7 +172,7 @@ bool jsonValueIs(const std::string& t, const char* key, const char* want) {
     return jsonValue(t, key, v) && v == want;
 }
 std::string jsonString(const std::string& text, const std::string& key, const std::string& fallback) {
-    const size_t k = text.find("\"" + key + "\"");
+    const size_t k = text.find("\"" + key + "\":");
     if (k == std::string::npos) return fallback;
     const size_t colon = text.find(':', k);
     if (colon == std::string::npos) return fallback;
