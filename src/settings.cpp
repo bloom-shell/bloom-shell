@@ -4687,8 +4687,10 @@ void drawPageHeader(cairo_t* cr, int pi, double scroll, bool live) {
 }
 
 void drawPage(cairo_t* cr, int pi, double scroll, bool live) {
+    const HitKeep keep = bloomKeepHits(live);
     drawPageBody(cr, pi, scroll, live);
     drawPageHeader(cr, pi, scroll, live);
+    bloomRemapHits(keep);
 }
 
 void drawDragGhost(cairo_t* cr) {
