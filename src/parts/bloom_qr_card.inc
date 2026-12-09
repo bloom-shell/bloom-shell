@@ -22,28 +22,12 @@ BloomQrCard g_bloomQrCard;
 
 bool bloomQrCardMake(const std::string& text) {
     bloomQrCardClosed();
-#ifdef BLOOM_HAVE_QR_WRITER
     BloomQrCard& Q = g_bloomQrCard;
-    // H keeps the code readable under the rounding; a text too long for it falls back to M.
-    for (const char* level : {"ecLevel=H", "ecLevel=M"}) {
-        try {
-            const auto code = ZXing::CreateBarcodeFromText(text, ZXing::CreatorOptions(ZXing::BarcodeFormat::QRCode, level));
-            const auto symbol = code.symbol();
-            if (symbol.width() < 21 || symbol.width() != symbol.height()) continue;
-            Q.grid.n = symbol.width();
-            Q.grid.dark.assign(Q.grid.n * Q.grid.n, 0);
-            for (int y = 0; y < Q.grid.n; y++)
-                for (int x = 0; x < Q.grid.n; x++) Q.grid.dark[y * Q.grid.n + x] = symbol.data(x, y)[0] < 128;
-            Q.layout = m3qr::layout(Q.grid, static_cast<int>(Q.style.blockShapes.size()));
-            Q.opened = std::chrono::steady_clock::now();
-            Q.ok = true;
-            return true;
-        } catch (...) {}
-    }
-#else
-    (void)text;
-#endif
-    return false;
+    if (!m3qr::encode(text, Q.grid)) return false;
+    Q.layout = m3qr::layout(Q.grid, static_cast<int>(Q.style.blockShapes.size()));
+    Q.opened = std::chrono::steady_clock::now();
+    Q.ok = true;
+    return true;
 }
 
 // The theme's colours, as the share sheet takes them: a light container and dark marks in both colour modes (the "fixed" roles keep

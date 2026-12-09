@@ -91,7 +91,8 @@ text_input = [
 ]
 gio = dependency('gio-2.0')
 executable('bloom-tools', 'src/tools.cpp', generated, text_input,
-  dependencies: [wayland_client, pangocairo, pangoft2, fontconfig, gdkpixbuf, rsvg, xkb, threads, gio],
+  cpp_args: zxing.found() ? ['-DBLOOM_HAVE_ZXING'] : [],  # (the QR page makes its codes with zxing-cpp)
+  dependencies: [wayland_client, pangocairo, pangoft2, fontconfig, gdkpixbuf, rsvg, xkb, threads, gio, zxing],
   install: false)
 
 test('tablet-settings', executable('tablet-settings-test', 'tests/tablet/test_window.cpp', generated,

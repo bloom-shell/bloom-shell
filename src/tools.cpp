@@ -58,7 +58,7 @@
 #include "hidpi.h"
 #include "framepace.h"
 #include "m3e/m3e.h"
-#include "m3qr.h"
+#include "m3qr_encode.h"  // (the QR page: zxing-cpp makes the codes, m3qr.h draws them)
 #include "text-input-unstable-v3-client-protocol.h"
 
 static cairo_t* mkcr(cairo_surface_t* s) {
