@@ -85,7 +85,15 @@
 #include <vector>
 #ifdef BLOOM_HAVE_ZXING
 #include <ZXing/ReadBarcode.h>  // (the QR codes of the snip overlay, bloom_capture_qr.inc)
+#if __has_include(<ZXing/Version.h>)
+#include <ZXing/Version.h>
 #endif
+#if defined(ZXING_VERSION_MAJOR) && ZXING_VERSION_MAJOR >= 3 && defined(ZXING_WRITERS)
+#include <ZXing/CreateBarcode.h>  // (the expressive codes of the QR card, bloom_qr_card.inc; zxing-cpp 3 writes them)
+#define BLOOM_HAVE_QR_WRITER 1
+#endif
+#endif
+#include "m3qr.h"
 
 #define namespace namespace_
 #include "wlr-layer-shell-unstable-v1-client-protocol.h"
@@ -204,6 +212,7 @@ namespace {
 #include "parts/bloom_math.inc"
 #include "parts/bloom_capture.inc"
 #include "parts/bloom_capture_qr.inc"
+#include "parts/bloom_qr_card.inc"
 }
 
 int runShellDetached() {

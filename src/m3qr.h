@@ -271,19 +271,26 @@ inline void containerPath(cairo_t* cr, double x, double y, double size) {
 }
 
 // Draws the code with its container in the square (x, y, size): the grid's modules span the middle n / (n + 2 * kMargin) of it.
-inline void draw(cairo_t* cr, const Grid& g, const Layout& lay, double x, double y, double size, const Style& st, const ShapeFn& shape) {
+// What a call draws: what never moves (it can be drawn once and kept), what moves (the finders' cookies, the floating squares), or both.
+enum Layers { kStill = 1, kMoving = 2, kAll = 3 };
+
+inline void draw(cairo_t* cr, const Grid& g, const Layout& lay, double x, double y, double size, const Style& st, const ShapeFn& shape, int layers = kAll) {
     const double total = g.n + 2 * kMargin, m = size / total;
     const double ox = x + kMargin * m, oy = y + kMargin * m;
+    const bool still = layers & kStill, moving = layers & kMoving;
     cairo_save(cr);
     // The container: a four-lobed shape, its lobes at the corners.
     containerPath(cr, x, y, size);
-    source(cr, st.container);
-    cairo_fill_preserve(cr);
+    if (still) {
+        source(cr, st.container);
+        cairo_fill_preserve(cr);
+    }
     cairo_save(cr);
     cairo_clip(cr);  // (the texture stays on it)
     // The texture.
     source(cr, st.faint);
     for (const Faint& f : lay.faint) {
+        if (!(f.drift > 0 ? moving : still)) continue;
         double fx = f.x, fy = f.y;
         if (f.drift > 0) {
             const double w = 2 * M_PI / kLoop;
@@ -307,7 +314,7 @@ inline void draw(cairo_t* cr, const Grid& g, const Layout& lay, double x, double
     }
     cairo_restore(cr);
     // The data.
-    for (const Piece& p : lay.data) {
+    if (still) for (const Piece& p : lay.data) {
         const double cx = ox + (p.x + 0.5) * m, cy = oy + (p.y + 0.5) * m;
         switch (p.kind) {
         case Kind::Dot:
@@ -359,11 +366,14 @@ inline void draw(cairo_t* cr, const Grid& g, const Layout& lay, double x, double
     source(cr, st.finder);
     for (int i = 0; i < 3; i++) {
         const double cx = ox + (corners[i][0] + 3.5) * m, cy = oy + (corners[i][1] + 3.5) * m;
-        cairo_new_sub_path(cr);
-        cairo_arc(cr, cx, cy, 3.5 * m, 0, 2 * M_PI);
-        cairo_new_sub_path(cr);
-        cairo_arc_negative(cr, cx, cy, 2.5 * m, 2 * M_PI, 0);
-        cairo_fill(cr);
+        if (still) {
+            cairo_new_sub_path(cr);
+            cairo_arc(cr, cx, cy, 3.5 * m, 0, 2 * M_PI);
+            cairo_new_sub_path(cr);
+            cairo_arc_negative(cr, cx, cy, 2.5 * m, 2 * M_PI, 0);
+            cairo_fill(cr);
+        }
+        if (!moving) continue;
         cairo_save(cr);
         cairo_translate(cr, cx, cy);
         cairo_rotate(cr, st.t * kTurn + i * 0.7);
@@ -373,7 +383,7 @@ inline void draw(cairo_t* cr, const Grid& g, const Layout& lay, double x, double
     }
     // The alignment patterns: a ring five modules across and a dot.
     source(cr, st.tones[1]);
-    for (const auto& [ax, ay] : alignmentPatterns(g.n)) {
+    if (still) for (const auto& [ax, ay] : alignmentPatterns(g.n)) {
         const double cx = ox + (ax + 0.5) * m, cy = oy + (ay + 0.5) * m;
         cairo_new_sub_path(cr);
         cairo_arc(cr, cx, cy, 2.5 * m, 0, 2 * M_PI);
