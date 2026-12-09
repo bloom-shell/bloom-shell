@@ -1418,8 +1418,9 @@ void onKKey(void*, wl_keyboard*, uint32_t, uint32_t, uint32_t key, uint32_t stat
         if (key == g.repeatKey) g.repeatKey = 0;
         return;
     }
-    if (handleKey(key) && g.kbRate > 0) {
-        g.repeatKey = key;
+    // A handler can cancel repeat when the press moves input to another field or dialog.
+    g.repeatKey = key;
+    if (handleKey(key) && g.repeatKey && g.kbRate > 0) {
         g.repeatAt = Clock::now() + std::chrono::milliseconds(g.kbDelay);
     } else g.repeatKey = 0;
 }

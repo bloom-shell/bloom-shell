@@ -718,21 +718,27 @@ struct KeybindsPage final : ToolPage {
 
     void openPicker() {
         if (capturing) stopCapture();
+        g.repeatKey = 0;
         focus = 3;
         picker.show();
+    }
+
+    void closePicker() {
+        g.repeatKey = 0;
+        picker.open = false;
     }
 
     void chooseApp(int index) {
         if (index < 0 || index >= static_cast<int>(picker.installed.size())) return;
         const AsDesk& app = picker.installed[static_cast<size_t>(index)];
-        d.arg = asLaunch(app.path);
+        d.arg = asLaunch(app.path, /*escapeKeybindPlaceholders=*/true);
         curArg = d.arg.size();
         if (d.desc.empty() || d.desc == lastAutoName) {
             d.desc = app.name;
             lastAutoName = d.desc;
             curDesc = d.desc.size();
         }
-        picker.open = false;
+        closePicker();
         focus = 1;
     }
 
@@ -772,7 +778,7 @@ struct KeybindsPage final : ToolPage {
                 break;
             }
             case DlgChooseApp: openPicker(); break;
-            case PickClose: case PickScrim: picker.open = false; break;
+            case PickClose: case PickScrim: closePicker(); break;
             case PickItem: chooseApp(h.arg); break;
             case DlgPick: {
                 const KbKind* k = kbKind(d.kind);
@@ -953,7 +959,7 @@ struct KeybindsPage final : ToolPage {
         lastKey = Clock::now();
         if (capturing) return captureKey(k);
         if (picker.open) {
-            if (k.sym == XKB_KEY_Escape) { picker.open = false; return true; }
+            if (k.sym == XKB_KEY_Escape) { closePicker(); return true; }
             if (k.sym == XKB_KEY_Return || k.sym == XKB_KEY_KP_Enter) {
                 const auto matches = picker.matches();
                 if (!matches.empty()) chooseApp(matches.front());
