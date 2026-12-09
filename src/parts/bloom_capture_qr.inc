@@ -398,10 +398,16 @@ bool bloomCaptureQrButton(App& app, uint32_t button, bool pressed) {
     return true;
 }
 
+// The pointer's shape in the expressive overlay: a hand over the QR cards' buttons, an arrow over the rest of a card, and the cross over
+// a window that can be picked, as the QML shell's (the window is outlined already; upstream shows a hand there).
 int bloomCaptureCursor(const App& app) {
-    if (!bloomCaptureExpressive(app) || g_bloomQr.codes.empty()) return 0;
-    const int at = bloomQrButtonAt(app, app.pointerX, app.pointerY);
-    if (at >= 0) return WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_POINTER;
-    if (at <= -2) return WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_DEFAULT;
+    if (!bloomCaptureExpressive(app)) return 0;
+    const Capture& c = app.cap;
+    if (!g_bloomQr.codes.empty()) {
+        const int at = bloomQrButtonAt(app, app.pointerX, app.pointerY);
+        if (at >= 0) return WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_POINTER;
+        if (at <= -2) return WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_DEFAULT;
+    }
+    if (c.windowHover >= 0 && !c.windowMenu && !c.windowButtonHot) return WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_CROSSHAIR;
     return 0;
 }
