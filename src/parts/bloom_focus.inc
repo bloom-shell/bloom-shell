@@ -45,6 +45,12 @@ void onFocusGrabMapped(void* data, wl_callback* cb, uint32_t) {
     for (const auto& bar : g->app->bars)
         if (bar->surface) hyprland_focus_grab_v1_add_surface(g->grab, bar->surface);
     hyprland_focus_grab_v1_commit(g->grab);
+    // A standalone launcher's exclusive focus breaks pointer locks on map, but is redundant once grabbed:
+    // Hyprland otherwise keeps the old focused window across workspace changes and restores it on close.
+    if (g->surface == g->app->launcher.surface && g->app->launcher.layer && !g->app->ov.surface) {
+        zwlr_layer_surface_v1_set_keyboard_interactivity(g->app->launcher.layer, ZWLR_LAYER_SURFACE_V1_KEYBOARD_INTERACTIVITY_ON_DEMAND);
+        wl_surface_commit(g->surface);
+    }
 }
 const wl_callback_listener kFocusGrabMapped = {onFocusGrabMapped};
 
