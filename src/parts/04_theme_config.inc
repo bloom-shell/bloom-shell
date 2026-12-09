@@ -794,7 +794,7 @@ void saveConfig(const App& app) {
     const std::string tmp = configPath() + ".tmp";
     {
         std::ofstream f(tmp);
-        f << "{\n" << bloomConfigJson(app)
+        f << "{\n"
           << "  \"workspaces\": " << app.cfg.workspaces << ",\n"
           << "  \"frame\": " << app.cfg.frame << ",\n"
           << "  \"barOpacity\": " << app.cfg.barOpacity << ",\n"
@@ -1051,7 +1051,7 @@ void saveConfig(const App& app) {
           << "  \"dockScreen\": \"" << app.cfg.dockScreen << "\",\n"
           << "  \"osdPosition\": \"" << app.cfg.osdPosition << "\",\n"
           << "  \"volumeOsdPosition\": \"" << app.cfg.volumeOsdPosition << "\",\n"
-          << "  \"osdTimeout\": " << app.cfg.osdTimeout << "\n"
+          << "  \"osdTimeout\": " << app.cfg.osdTimeout << bloomConfigJson(app) << "\n"
           << "}\n";
     }
     std::rename(tmp.c_str(), configPath().c_str());
