@@ -423,25 +423,9 @@ constexpr double kDmCardH = 8 + kDmCarH + 4 + 3 * kDmRowH + 2 * 2 + 8;
 constexpr double kDmModeH = 56, kDmTogH = 48, kDmSepH = 16, kDmWSubH = 12 + 2 * (kDmTogH + 2) + kDmSepH + 10 * (kDmTogH + 2) + 10;
 void dmPlaceSubmenu(DesktopMenu& menu, double height) {
     menu.sub.h = height;
-    menu.sub.y = std::max(menu.subTop, std::min(menu.card.y, menu.subBottom - height));
+    menu.sub.y = std::max(menu.subTop, std::min(bloomDmSubAnchor(menu), menu.subBottom - height));
 }
 
-constexpr double kDmSubInSeconds = 0.12;  // the side panel opens in half the time of the menu (0.24)
-// The side panel grows from its own edge next to the card (not from the menu's origin, which would make it come out from under the card).
-void dmSubGroupEnd(cairo_t* cr, double rev, const DesktopMenu& D) {
-    const double px = D.subLeft ? D.sub.x + D.sub.w : D.sub.x, py = D.sub.y + D.sub.h / 2, r = std::clamp(rev, 0.0, 1.0);
-    cairo_pop_group_to_source(cr);
-    cairo_matrix_t m;
-    cairo_matrix_init_identity(&m);
-    if (g_animStyle == "boing" || g_animStyle == "zoom") {
-        const double sc = 0.9 + 0.1 * (g_animStyle == "boing" ? rev : r);
-        cairo_matrix_init(&m, 1 / sc, 0, 0, 1 / sc, px * (1 - 1 / sc), py * (1 - 1 / sc));
-    } else if (g_animStyle == "slide") {
-        cairo_matrix_init_translate(&m, (D.subLeft ? 1 : -1) * kDmGap * (1 - r), 0);
-    }
-    cairo_pattern_set_matrix(cairo_get_source(cr), &m);
-    cairo_paint_with_alpha(cr, std::min(1.0, rev * 6));
-}
 constexpr double kDmItemRadius = 28, kDmItemGap = 8, kDmCarPad = 8, kDmCarRadius = 36, kDmSmallMin = 40, kDmSmallMax = 56;
 constexpr int kDmCount = 6;
 
@@ -649,24 +633,10 @@ void drawDesktopMenu(App& app) {
         setSource(cr, Color{onPrimary.r * pc + edge.r * (1 - pc), onPrimary.g * pc + edge.g * (1 - pc), onPrimary.b * pc + edge.b * (1 - pc)});
         cairo_fill(cr);
     };
-    // The side panel: when it opens (or switches kind) it plays the menu's own animation, quicker.
-    if (!D.subOpen) D.subShown = false;
-    else if (!D.subShown || D.subShownKind != D.subKind) {
-        D.subShown = true;
-        D.subShownKind = D.subKind;
-        D.subAnim.overshoot = 1.05;
-        D.subAnim.inSeconds = kDmSubInSeconds;
-        popStart(D.subAnim);
-        D.subAnim.animStart = std::chrono::steady_clock::now();
-    }
-    const bool subGrown = D.subOpen && D.subAnim.phase == kPopIn;
-    const double subRev = std::max(0.0, D.subAnim.reveal);
-    if (subGrown) popGroupBegin(cr);
-    if (D.subOpen && D.subKind == 1) {
+    // The side panel's content of one kind (its container and motion: bloom_dmenu_motion.inc).
+    const auto subContent = [&](int subKind) {
+    if (subKind == 1) {
         const Rect S = D.sub;
-        roundedRect(cr, S.x, S.y, S.w, S.h, 26);
-        setSource(cr, app.color("surface"), alpha);
-        cairo_fill(cr);
         const bool states[12] = {app.cfg.widgetsLocked != 0, app.cfg.widgetShadow != 0, app.todo.open(), app.weather.open(), app.mediaW.open(), app.resW.open(), app.calW.open(), app.deskClock.open(), app.userW.open(), app.imageW.open(), app.dv.surface != nullptr, deskTextWidget()->open()};
         const char* names[12] = {"Lock widgets", "Widget shadow", "To-Do", "Weather", "Player", "Resources", "Calendar", "Clock", "User card", "Image", "Visualizer", "Text"};
         const char* tIcons[12] = {"lock", "layers", "checklist", "cloud-sun", "music_note", "cpu", "calendar-date", "clock-circle", "user-circle", "gallery", "soundwave", "text-bold"};
@@ -679,7 +649,7 @@ void drawDesktopMenu(App& app) {
         cairo_rectangle(cr, rx + 18, S.y + 12 + 2 * (kDmTogH + 2) + kDmSepH / 2 - 2, rw - 36, 1.5);
         cairo_fill(cr);
     }
-    if (D.subOpen && D.subKind == 0) {
+    if (subKind == 0) {
         {
             const double wIn0 = D.sub.w - 24;
             font("Sans 10");
@@ -700,9 +670,6 @@ void drawDesktopMenu(App& app) {
             dmPlaceSubmenu(D, std::min(kDmWSubH, 14 + 3 * (lh + 8) + kDmModeH + 6 + 6 + 2 * 36 + 6 + rows * 36 + 6 + 2 * (kDmTogH + 2) + 12));
         }
         const Rect S = D.sub;
-        roundedRect(cr, S.x, S.y, S.w, S.h, 26);
-        setSource(cr, app.color("surface"), alpha);
-        cairo_fill(cr);
         double y = S.y + 14;
         const double x0 = S.x + 12, wIn = S.w - 24;
         auto label = [&](const char* t) {
@@ -823,15 +790,14 @@ void drawDesktopMenu(App& app) {
         toggleRow(S.x + 8, y, S.w - 16, 500, "gallery", "Centered wallpaper", app.cfg.centeredWallpaper != 0);
         toggleRow(S.x + 8, y + kDmTogH + 2, S.w - 16, 501, "layers", "Multiple wallpapers", app.cfg.collage != 0);
     }
-    if (subGrown) {
-        if (subRev > 0.001) dmSubGroupEnd(cr, subRev, D);
-        else cairo_pop_group_to_source(cr);
-    }
+    };
+    bloomDmSubDraw(cr, app, D, alpha, subContent);
     D.animating = g_dmSpringsMoving;
     if (tipFor) {
         const Color bg = app.color("inverse_surface"), fg = app.color("inverse_on_surface");
         D.animating = bubbleDraw(cr, D.bubble, {bg.r, bg.g, bg.b}, {fg.r, fg.g, fg.b}) || g_dmSpringsMoving;
     }
+    if (bloomDmSubMoving()) D.animating = true;
     g_object_unref(layout);
     if (grown) {
         if (rev > 0.001) popGroupEnd(cr, rev, D.ox, D.oy, D.anim.phase == kPopOut ? 1.0 : std::min(1.0, rev * 6));
@@ -849,10 +815,7 @@ void drawDesktopMenu(App& app) {
                 roundedRectCorners(m, D.card.x + 8, D.card.y + 8 + kDmCarH + 4 + i * (kDmRowH + 2), kDmCardW - 16, kDmRowH, i == 0 ? 18 : 6, i == 0 ? 18 : 6, i == 2 ? 18 : 6, i == 2 ? 18 : 6);
                 cairo_fill(m);
             }
-            if (D.subOpen) {
-                roundedRect(m, D.sub.x, D.sub.y, D.sub.w, D.sub.h, 26);
-                cairo_fill(m);
-            }
+            bloomDmSubBlur(m, D);
         };
         if (grown) popPaintGrown(m, rev, D.ox, D.oy, 1.0, pieces);
         else pieces();
@@ -1023,7 +986,7 @@ void openDesktopMenu(App& app, Bar* bar) {
     const double surfaceLeft = std::max(left, std::min(cx, sx) - kDmRoom);
     const double surfaceTop = std::max(top, subTop - kDmRoom);
     const double surfaceRight = std::min(right, std::max(cx + kDmCardW, sx + kDmSubW) + kDmRoom);
-    const double surfaceBottom = std::min(bottom, std::max(cy + kDmCardH, subTop + kDmWSubH) + kDmRoom);
+    const double surfaceBottom = std::min(bottom, std::max(cy + kDmCardH, std::min(yMax, bloomDmSubLowest(cy))) + kDmRoom);
     D.surfW = static_cast<int>(surfaceRight - surfaceLeft);
     D.surfH = static_cast<int>(surfaceBottom - surfaceTop);
     D.card = {cx - surfaceLeft, cy - surfaceTop, kDmCardW, kDmCardH};

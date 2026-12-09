@@ -213,6 +213,7 @@ namespace {
 #include "parts/bloom_capture.inc"
 #include "parts/bloom_capture_qr.inc"
 #include "parts/bloom_qr_card.inc"
+#include "parts/bloom_dmenu_motion.inc"
 }
 
 int runShellDetached() {
