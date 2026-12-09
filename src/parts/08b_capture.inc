@@ -1084,6 +1084,7 @@ void captureButton(App& app, uint32_t button, bool pressed) {
             }
         }
         if (created && c.has && c.autoAct) { captureRecognize(app, c.autoAct == 2 ? 1 : c.autoAct == 3 ? 2 : 0); return; }  // "screenshot ocr": letting go of the area is the action
+        if (created && bloomCaptureInstant(app)) return;
         c.hoverBtn = capButtonAt(c, x, y);
         captureRedraw(app);
         updateCursor(app);

@@ -101,6 +101,10 @@ cairo_surface_t* bloomCaptureFramed(const App& app, cairo_surface_t* image);
 bool bloomWritePng(cairo_surface_t* image, const std::string& file);
 // A snip that is only copied is saved to the screenshots folder as well (Settings: screenshotAlwaysSave), from the file just copied.
 void bloomCaptureAlwaysSave(const App& app, const std::string& copied);
+// An area let go of, or a window picked, is copied at once, as Enter would (Settings: captureInstant; Ctrl or Shift held keeps the editor
+// when captureInstantEdit is on). true: the snip is done and closed. A window captured by grim comes later, and is shown first.
+bool bloomCaptureInstant(App& app);
+void bloomCaptureWindowShown(App& app);
 // The QR codes found on the frozen screen (bloom_capture_qr.inc): a press or a release on their cards (true: theirs, upstream does nothing),
 // and the pointer's shape over them (0: upstream's).
 bool bloomCaptureQrButton(App& app, uint32_t button, bool pressed);

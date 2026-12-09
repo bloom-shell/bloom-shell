@@ -374,6 +374,7 @@ int bloomQrButtonAt(const App& app, double x, double y) {
 
 // A press on a card is the card's: a button acts when it is let go over it.
 bool bloomCaptureQrButton(App& app, uint32_t button, bool pressed) {
+    g_bloomInstantHeld = bloomCaptureInstantWanted(app);  // (every button of the snip comes here first: a window picked by it is copied or not)
     if (!bloomCaptureExpressive(app) || g_bloomQr.codes.empty()) return false;
     BloomQr& Q = g_bloomQr;
     const int at = bloomQrButtonAt(app, app.pointerX, app.pointerY);
