@@ -1,6 +1,6 @@
 // The QR card: an overlay with the code made from a link or a text (qrencode writes one pixel per module; it is drawn scaled with no smoothing).
 // Copy puts a PNG with the quiet zone on the clipboard; Save writes it to ~/Pictures.
-constexpr double kQrPad = 24, kQrCode = 272, kQrCodePad = 16, kQrBtn = 44, kQrGap = 8, kQrClose = 32;
+constexpr double kQrPad = 24, kQrCode = 360, kQrCodePad = 16, kQrBtn = 44, kQrGap = 8, kQrClose = 32;
 constexpr double kQrW = kQrPad * 2 + kQrCode, kQrH = kQrPad + kQrClose + 12 + kQrCode + 12 + 20 + 12 + kQrBtn + kQrPad;
 
 struct QrGeom { Rect closeBtn, code, line, copyBtn, saveBtn; };
@@ -58,18 +58,20 @@ void drawQrCard(App& app) {
     setSource(cr, closeHot ? Color{e.r * 0.3 + high.r * 0.7, e.g * 0.3 + high.g * 0.7, e.b * 0.3 + high.b * 0.7} : high, 0.85);
     cairo_fill(cr);
     drawIcon(cr, "close-circle", G.closeBtn.x + (G.closeBtn.w - 20) / 2, G.closeBtn.y + (G.closeBtn.h - 20) / 2, 20, closeHot ? e : app.color("on_surface_variant"));
-    roundedRect(cr, G.code.x, G.code.y, G.code.w, G.code.h, 20);
-    cairo_set_source_rgb(cr, 1, 1, 1);
-    cairo_fill(cr);
-    if (S.image && S.modules > 0) {
-        const double side = kQrCode - 2 * kQrCodePad;
-        cairo_save(cr);
-        cairo_translate(cr, G.code.x + kQrCodePad, G.code.y + kQrCodePad);
-        cairo_scale(cr, side / S.modules, side / S.modules);
-        cairo_set_source_surface(cr, S.image, 0, 0);
-        cairo_pattern_set_filter(cairo_get_source(cr), CAIRO_FILTER_NEAREST);
-        cairo_paint(cr);
-        cairo_restore(cr);
+    if (!bloomQrCardDraw(app, cr, G.code)) {  // (the expressive code; upstream's image when it could not be made)
+        roundedRect(cr, G.code.x, G.code.y, G.code.w, G.code.h, 20);
+        cairo_set_source_rgb(cr, 1, 1, 1);
+        cairo_fill(cr);
+        if (S.image && S.modules > 0) {
+            const double side = kQrCode - 2 * kQrCodePad;
+            cairo_save(cr);
+            cairo_translate(cr, G.code.x + kQrCodePad, G.code.y + kQrCodePad);
+            cairo_scale(cr, side / S.modules, side / S.modules);
+            cairo_set_source_surface(cr, S.image, 0, 0);
+            cairo_pattern_set_filter(cairo_get_source(cr), CAIRO_FILTER_NEAREST);
+            cairo_paint(cr);
+            cairo_restore(cr);
+        }
     }
     std::string shown = S.text;
     for (char& c : shown) if (c == '\n') c = ' ';
@@ -98,6 +100,7 @@ void drawQrCard(App& app) {
     wl_buffer* buffer = hidpi::buffer(hf, app.shm);
     if (!buffer) return;
     wl_buffer_add_listener(buffer, &kQrBuffer, nullptr);
+    bloomQrCardFrame(app);
     hidpi::present(S.surface, buffer, hf, S.scale);
 }
 
@@ -114,6 +117,7 @@ void closeQrCard(App& app) {
     S.hover = -1;
     if (S.image) { cairo_surface_destroy(S.image); S.image = nullptr; }
     if (!S.png.empty()) { std::error_code ec; std::filesystem::remove(S.png, ec); S.png.clear(); }
+    bloomQrCardClosed();
     app.onQr = false;
 }
 
@@ -132,11 +136,13 @@ void openQrCard(App& app, const std::string& text) {
     closeQrCard(app);
     std::filesystem::create_directories(capCacheDir());
     const std::string file = capCacheDir() + "/qr-card.png";
-    if (!qrWrite(file, text, 1, 0)) { runDetached({"notify-send", "-a", "bloom", "QR code", "qrencode is not installed or the text is too long"}); return; }
-    S.image = cairo_image_surface_create_from_png(file.c_str());
-    if (cairo_surface_status(S.image) != CAIRO_STATUS_SUCCESS) { cairo_surface_destroy(S.image); S.image = nullptr; return; }
-    S.modules = cairo_image_surface_get_width(S.image);
-    S.png = file;
+    if (!bloomQrCardMake(text)) {  // (the expressive code, made in the shell; qrencode's plain one when zxing-cpp cannot write)
+        if (!qrWrite(file, text, 1, 0)) { runDetached({"notify-send", "-a", "bloom", "QR code", "qrencode is not installed or the text is too long"}); return; }
+        S.image = cairo_image_surface_create_from_png(file.c_str());
+        if (cairo_surface_status(S.image) != CAIRO_STATUS_SUCCESS) { cairo_surface_destroy(S.image); S.image = nullptr; return; }
+        S.modules = cairo_image_surface_get_width(S.image);
+        S.png = file;
+    }
     S.text = text;
     S.hover = -1;
     const Bar* bar = mainBar(app);
@@ -170,14 +176,14 @@ void qrButton(App& app, uint32_t button, bool pressed) {
     std::filesystem::create_directories(capCacheDir());
     if (hit == 1) {
         const std::string big = capCacheDir() + "/qr-copy.png";
-        if (qrWrite(big, text, 10, 4)) {
+        if (bloomQrCardWrite(app, big) || qrWrite(big, text, 10, 4)) {
             runDetached({"sh", "-c", "wl-copy -t image/png < \"$1\"; rm -f \"$1\"; notify-send -a bloom-shell 'QR code' 'Image copied'", "sh", big.c_str()});
         }
     } else {
         const std::string dir = homeDir() + "/Pictures";
         std::filesystem::create_directories(dir);
         const std::string out = dir + "/qr-" + std::to_string(std::time(nullptr)) + ".png";
-        if (qrWrite(out, text, 10, 4)) runDetached({"notify-send", "-a", "bloom", "QR code", ("Saved to " + out).c_str()});
+        if (bloomQrCardWrite(app, out) || qrWrite(out, text, 10, 4)) runDetached({"notify-send", "-a", "bloom", "QR code", ("Saved to " + out).c_str()});
     }
     closeQrCard(app);
 }
