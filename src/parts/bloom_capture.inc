@@ -219,7 +219,7 @@ bool bloomCaptureWindows(cairo_t* cr, const App& app) {
     const Capture& c = app.cap;
     if (c.windowMenu) return true;
     const Color line = bloomCaptureWindowLine(app);
-    cairo_push_group(cr);
+    constexpr double kAlpha = 0.3;  // (as a whole: drawn straight with it, not through a group, which would take the frame's whole clip)
     for (int i = 0; i < static_cast<int>(c.windows.size()); i++) {
         if (!c.windows[i].visible) continue;
         const Rect r = capWindowRect(c, c.windows[i]);
@@ -228,16 +228,14 @@ bool bloomCaptureWindows(cairo_t* cr, const App& app) {
         if (r.w <= 2 * bw || r.h <= 2 * bw) continue;
         if (hot > 0.001) {
             roundedRect(cr, r.x, r.y, r.w, r.h, rad);
-            setSource(cr, line, 0.15 * hot);
+            setSource(cr, line, 0.15 * hot * kAlpha);
             cairo_fill(cr);
         }
         roundedRect(cr, r.x + bw / 2, r.y + bw / 2, r.w - bw, r.h - bw, rad - bw / 2);
-        setSource(cr, line);
+        setSource(cr, line, kAlpha);
         cairo_set_line_width(cr, bw);
         cairo_stroke(cr);
     }
-    cairo_pop_group_to_source(cr);
-    cairo_paint_with_alpha(cr, 0.3);
     return true;
 }
 
@@ -311,6 +309,9 @@ void bloomCaptureOverlay(App& app, cairo_t* cr, PangoLayout* layout) {
     const Rect r = bloomCaptureGuideRect(app);
     // The corner at the pointer stays sharp, the others are round: it points at what it follows.
     const double big = std::min(r.h / 2, r.w / 2), small = 6;
+    cairo_save(cr);
+    cairo_rectangle(cr, r.x - 2, r.y - 2, r.w + 4, r.h + 4);
+    cairo_clip(cr);  // (a group takes the size of the clip: the guide's own, not the frame's, which spans the screen with the aim lines)
     cairo_push_group(cr);
     cairo_new_sub_path(cr);
     cairo_arc(cr, r.x + small, r.y + small, small, M_PI, 1.5 * M_PI);
@@ -331,13 +332,16 @@ void bloomCaptureOverlay(App& app, cairo_t* cr, PangoLayout* layout) {
     }
     cairo_pop_group_to_source(cr);
     cairo_paint_with_alpha(cr, alpha);
+    cairo_restore(cr);
 }
 
 // A move of the pointer while the area is chosen: what follows it is repainted. `other`: something else changed too (a full repaint).
-bool bloomCaptureFollow(App& app, bool other) {
+// `otherWindow`: the pointer went onto another window, which is not one: its highlight fades, and a fading window is repainted as moving.
+bool bloomCaptureFollow(App& app, bool other, bool otherWindow) {
     if (!bloomCaptureExpressive(app)) return false;
     const Capture& c = app.cap;
     const bool follow = bloomCaptureChoosing(app) || g_bloomCap.guide.moving();
+    (void)otherWindow;
     if (follow && !other && (c.mode == kCapIdle || c.mode == kCapCreate) && g_bloomCap.cleanScene == c.scene) g_bloomCap.cleanScene = c.scene + 1;
     return follow;
 }

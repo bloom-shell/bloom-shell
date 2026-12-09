@@ -86,7 +86,7 @@ bool bloomCaptureHint(App& app, cairo_t* cr, PangoLayout* layout);
 bool bloomCaptureWindows(cairo_t* cr, const App& app);
 bool bloomCaptureFrame(App& app, cairo_t* cr, PangoLayout* layout);
 void bloomCaptureOverlay(App& app, cairo_t* cr, PangoLayout* layout);
-bool bloomCaptureFollow(App& app, bool other);
+bool bloomCaptureFollow(App& app, bool other, bool otherWindow);
 bool bloomCaptureAnimating(App& app);
 void bloomCaptureTick(App& app, std::chrono::steady_clock::time_point now, int& timeoutMs);
 // A window clicked in the snip: cut from the frozen screen when grim cannot capture one window (true: done, upstream does nothing), the
