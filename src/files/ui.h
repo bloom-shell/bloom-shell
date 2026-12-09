@@ -208,7 +208,7 @@ void drawHeader(cairo_t* cr, int W) {
     discButton(cr, {x, y, h, h}, BtnUp, "alt-arrow-up", false, false, 0, pane().cwd != "/" && !inTrash());
     x += h + 12;
     const double right = W - kPad;
-    const double closeX = right - h, hiddenX = closeX - 6 - h, styleX = hiddenX - 6 - h, sortX = styleX - 6 - h, viewX = sortX - 6 - h;
+    const double closeX = closeShown() ? right - h : right + 6, hiddenX = closeX - 6 - h, styleX = hiddenX - 6 - h, sortX = styleX - 6 - h, viewX = sortX - 6 - h;
     const double splitX = viewX - 6 - h;
     const bool repo = !g.pick.on && isRepoRoot(pane().cwd);
     const double gitX = splitX - 6 - h, leftEdge = repo ? gitX : splitX;  // a repository has one more button: the dashboard
@@ -222,7 +222,7 @@ void drawHeader(cairo_t* cr, int W) {
     discButton(cr, {sortX, y, h, h}, BtnSort, pane().descending ? "sort-from-top-to-bottom" : "sort-from-bottom-to-top");
     discButton(cr, {styleX, y, h, h}, BtnStyle, "palette");
     discButton(cr, {hiddenX, y, h, h}, BtnHidden, pane().showHidden ? "eye" : "eye-closed", pane().showHidden);
-    discButton(cr, {closeX, y, h, h}, BtnClose, "close-circle", false, true);
+    if (closeShown()) discButton(cr, {closeX, y, h, h}, BtnClose, closebutton::kIcon);
 }
 
 // While files are dragged over the window: the folder (or place, or pane) they would go into is outlined.
@@ -1403,7 +1403,7 @@ void drawPreview(cairo_t* cr, int W, int H) {
     const double openW = textWidth(openLabel, 14, true) + 40;
     text(cr, g.previewName, x + 28, y + 20, 18, true, color("on_surface"), 1, w - 56 - 52 - openW - 12);
     text(cr, g.previewMeta, x + 28, y + 48, 13, false, color("on_surface_variant"), 1, w - 56 - 52 - openW - 12);
-    discButton(cr, {x + w - 28 - 40, y + 20, 40, 40}, PreviewClose, "close-circle");
+    discButton(cr, {x + w - 28 - 40, y + 20, 40, 40}, PreviewClose, "close");
     {  // Open: a tonal pill
         const Rect b{x + w - 28 - 40 - 12 - openW, y + 24, openW, 32};
         const bool hov = hot(b, PreviewOpen);

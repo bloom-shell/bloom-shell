@@ -792,13 +792,14 @@ void drawWindow(cairo_t* cr, int W, int H) {
     icon(cr, "music-notes", kEdge + 12, headMid - 12, 24, color("on_primary_container"));
     text(cr, "Play3r", kEdge + logo + 14, headMid - textHeight("Play3r", 26, true) / 2, 26, true, color("on_surface"));
     // The buttons of the corner.
-    const Rect close{W - headMargin - headBtn, headY, headBtn, headBtn}, open{close.x - headGap - headBtn, headY, headBtn, headBtn};
-    for (auto [r, id, ic] : {std::tuple<Rect, int, const char*>{open, BtnOpen, "folder-open"}, {close, BtnClose, "close-circle"}}) {
+    const Rect close{closeShown() ? W - headMargin - headBtn : W - headMargin + headGap, headY, headBtn, headBtn}, open{close.x - headGap - headBtn, headY, headBtn, headBtn};
+    for (auto [r, id, ic] : {std::tuple<Rect, int, const char*>{open, BtnOpen, "folder-open"}, {close, BtnClose, closebutton::kIcon}}) {
+        if (id == BtnClose && !closeShown()) continue;
         const bool hov = hot(r, id);
-        src(cr, id == BtnClose && hov ? color("error_container") : hov ? color("surface_container_highest") : color("surface_container_high"));
+        src(cr, hov ? color("surface_container_highest") : color("surface_container_high"));
         cairo_arc(cr, r.x + 22, r.y + 22, 22, 0, 2 * M_PI);
         cairo_fill(cr);
-        icon(cr, ic, r.x + 11, r.y + 11, 22, color(id == BtnClose && hov ? "on_error_container" : "on_surface"));
+        icon(cr, ic, r.x + 11, r.y + 11, 22, color("on_surface"));
     }
     drawTabs(cr, W, kEdge + logo + 14 + 110, open.x - 16, headY, headBtn);
     const double bottom = H - kEdge;

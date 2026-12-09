@@ -236,3 +236,7 @@ cairo_surface_t* imageFromBytes(const unsigned char* data, size_t size) {
     g_object_unref(loader);
     return img;
 }
+
+// The window's close button: the plain cross of M3E, and whether it is shown at all (Settings: hideCloseButtons; src/closebutton.h).
+#include "../closebutton.h"
+bool closeShown() { return closebutton::shown(configPath()); }

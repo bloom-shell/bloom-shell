@@ -2,6 +2,7 @@
 #include <utility>
 #include <cairo.h>
 #include "bubble.h"
+#include "closebutton.h"
 #include "freeform.h"
 #include "tools_tabs.h"
 #include "elastic.h"
@@ -106,6 +107,7 @@ std::string configPath() {
     if (access(now.c_str(), F_OK) == 0) return now;
     return now;
 }
+bool closeShown() { return closebutton::shown(configPath()); }  // (Settings: hideCloseButtons)
 
 std::string readFile(const std::string& path) {
     std::ifstream f(path);
@@ -640,7 +642,7 @@ ToolPage& cur() { return *g.pages[g.page]; }
 int pageCount() { return static_cast<int>(g.pages.size()); }
 
 Rect contentRect() { return {kPad, kBarH, g.width - 2.0 * kPad, g.height - kBarH - kPad}; }
-Rect closeRect() { return {g.width - kPad - kCloseSize, (kBarH - kCloseSize) / 2, kCloseSize, kCloseSize}; }
+Rect closeRect() { return {g.width - kPad - kCloseSize + (closeShown() ? 0 : kCloseSize + 8), (kBarH - kCloseSize) / 2, kCloseSize, kCloseSize}; }  // (hidden: the gear takes its place)
 Rect gearRect() {
     Rect r = closeRect();
     r.x -= r.w + 8;
@@ -750,12 +752,13 @@ void drawTabs(cairo_t* cr) {
 }
 
 void drawClose(cairo_t* cr) {
+    if (!closeShown()) return;
     const Rect c = closeRect();
     cairo_new_sub_path(cr);
     cairo_arc(cr, c.x + c.w / 2, c.y + c.h / 2, c.w / 2, 0, 2 * M_PI);
-    src(cr, g.hoverClose ? mix(g.color("error"), g.color("surface_container_highest"), 0.3) : g.color("surface_container_highest"));
+    src(cr, g.hoverClose ? mix(g.color("on_surface"), g.color("surface_container_highest"), 0.08) : g.color("surface_container_highest"));
     cairo_fill(cr);
-    icon(cr, "close-circle", c.x + (c.w - 22) / 2, c.y + (c.h - 22) / 2, 22, g.hoverClose ? g.color("error") : g.color("on_surface_variant"));
+    icon(cr, closebutton::kIcon, c.x + (c.w - 22) / 2, c.y + (c.h - 22) / 2, 22, g.color(g.hoverClose ? "on_surface" : "on_surface_variant"));
 }
 
 constexpr double kTabMenuHeader = 40, kTabMenuRow = 28, kTabMenuPad = 8, kTabMenuFooter = 20, kTabGripWidth = 26;
@@ -1193,7 +1196,7 @@ void reorderToolTab(int from, int to) {
 
 void motion() {
     const int tab = g.tabMenu ? -1 : tabAt(g.px, g.py);
-    const bool close = closeRect().contains(g.px, g.py);
+    const bool close = closeShown() && closeRect().contains(g.px, g.py);
     const bool gear = !g.solo && gearRect().contains(g.px, g.py);
     const int menuRow = g.tabMenu ? tabMenuAt(g.px, g.py) : -1;
     const Rect r = contentRect();

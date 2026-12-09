@@ -673,7 +673,7 @@ void drawDetail(cairo_t* cr, int W, int H) {
     const std::string up = updateOf(p);
     if (!up.empty()) ver += " → " + up;
     if (!ver.empty()) text(cr, ver, r.x + 140 + bw + 10, r.y + 70, 13, false, color("on_surface_variant"), 1, r.w - 140 - bw - 40);
-    discButton(cr, {r.x + r.w - 28 - 40, r.y + 24, 40, 40}, DialogClose, "close-circle");
+    discButton(cr, {r.x + r.w - 28 - 40, r.y + 24, 40, 40}, DialogClose, "close");
     const double sh = text(cr, p.summary, r.x + 140, r.y + 98, 15, false, color("on_surface_variant"), 1, r.w - 140 - 28, 0, true, 3);
     (void)sh;
     // the facts
@@ -941,7 +941,7 @@ void drawPackagePage(cairo_t* cr, int W, int H) {
 void drawHelp(cairo_t* cr, int W, int H) {
     const Rect r = dialogBox(cr, W, H, 640, 560);
     text(cr, i18n::tr("How Softwar3 works"), r.x + 28, r.y + 26, 24, true, color("on_surface"));
-    discButton(cr, {r.x + r.w - 28 - 40, r.y + 22, 40, 40}, DialogClose, "close-circle");
+    discButton(cr, {r.x + r.w - 28 - 40, r.y + 22, 40, 40}, DialogClose, "close");
     const char* tips[][2] = {
         {"Search", "Type anywhere: the search finds apps and packages in every source that is on."},
         {"Discover", "A featured app every day and groups of popular apps from enabled sources."},
@@ -1109,10 +1109,11 @@ void drawWindow(cairo_t* cr, int W, int H) {
     cairo_fill(cr);
     icon(cr, "bag-smile", kPad + 10, y + 10, 24, color("on_primary_container"));
     text(cr, "Softwar3", kPad + h + 10, y + (h - textHeight("Softwar3", 20, true)) / 2, 20, true, color("on_surface"));
-    discButton(cr, {W - kPad - h, y, h, h}, BtnClose, "close-circle");
-    discButton(cr, {W - kPad - 2 * h - 6, y, h, h}, BtnHelp, "question-circle");
+    const double closeX = closeShown() ? W - kPad - h : W - kPad + 6;  // (the buttons close up when it is hidden)
+    if (closeShown()) discButton(cr, {closeX, y, h, h}, BtnClose, closebutton::kIcon);
+    discButton(cr, {closeX - h - 6, y, h, h}, BtnHelp, "question-circle");
     {  // the settings: a gear that is lit while its page is open
-        const Rect b{W - kPad - 3 * h - 12, y, h, h};
+        const Rect b{closeX - 2 * h - 12, y, h, h};
         const bool hov = hot(b, BtnSettings), on = g.tab == Tab::Settings;
         const Color bg = color(on ? "secondary_container" : "surface_container_high"), fg = color(on ? "on_secondary_container" : "on_surface");
         src(cr, hov ? mix(fg, bg, 0.12) : bg);

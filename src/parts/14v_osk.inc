@@ -115,6 +115,7 @@ OskGeom oskGeom() {
     G.header = {0, 0, G.w, kOskHeader};
     G.closeBtn = {G.w - kOskBtnInset - kOskBtn, (kOskHeader - kOskBtn) / 2, kOskBtn, kOskBtn};
     G.resetBtn = {G.closeBtn.x - 8 - kOskBtn, G.closeBtn.y, kOskBtn, kOskBtn};
+    if (!bloomCloseShown()) { G.resetBtn.x = G.closeBtn.x; G.closeBtn = {}; }  // (no close button: the reset one takes its place)
     return G;
 }
 
@@ -342,7 +343,7 @@ void drawOsk(App& app) {
         drawIcon(cr, icon, r.x + (r.w - 20) / 2, r.y + (r.h - 20) / 2, 20, hot && danger ? e : app.color("on_surface_variant"));
     };
     topButton(G.resetBtn, "align-bottom", S.hover == -3, false);
-    topButton(G.closeBtn, "close-circle", S.hover == -2, true);
+    if (G.closeBtn.w > 0) topButton(G.closeBtn, "close", S.hover == -2, false);
     for (size_t i = 0; i < G.keys.size(); i++) {
         const OskKey& k = G.keys[i];
         const int bit = k.kind == 2 ? oskModBit(k.sym) : 0;

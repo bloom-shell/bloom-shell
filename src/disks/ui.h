@@ -380,8 +380,10 @@ void drawHeader(cairo_t* cr, int W) {
     const std::string title = "Disk Manag3r";
     text(cr, title, x, y + (h - textHeight(title, 20, true)) / 2, 20, true, color("on_surface"));
     double rx = W - kPad - h;
-    discButton(cr, {rx, y, h, h}, BtnClose, "close-circle", true);
-    rx -= h + 6;
+    if (closeShown()) {
+        discButton(cr, {rx, y, h, h}, BtnClose, closebutton::kIcon);
+        rx -= h + 6;
+    }
     discButton(cr, {rx, y, h, h}, BtnRefresh, "refresh");
 }
 

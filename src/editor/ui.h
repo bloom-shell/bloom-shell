@@ -329,7 +329,7 @@ void drawFindBar(cairo_t* cr, const Rect& card) {
     bx += bw + 4;
     discButton(cr, {bx, y + 8, bw, 40}, FindNext, "alt-arrow-down");
     bx += bw + 4;
-    discButton(cr, {bx, y + 8, bw, 40}, FindClose, "close-circle", false, true);
+    discButton(cr, {bx, y + 8, bw, 40}, FindClose, "close");
     if (g.replaceOpen) {
         const Rect rf{x + 8, y + 57, w - 16 - 2 * 108 - 8, 42};
         drawField(cr, rf, ReplaceField, g.replace, 2, i18n::tr("Replace with"));
@@ -513,10 +513,10 @@ void drawWindow(cairo_t* cr, int W, int H) {
     x += h + 6;
     discButton(cr, {x, y, h, h}, BtnSave, "diskette", false, false, 0, !doc().readOnly);
     x += h + 14;
-    const double closeX = W - kPad - h, findX = closeX - 6 - h;
+    const double closeX = closeShown() ? W - kPad - h : W - kPad + 6, findX = closeX - 6 - h;
     drawTabs(cr, x, findX - 12);
     discButton(cr, {findX, y, h, h}, BtnFind, "magnifer", g.findOpen);
-    discButton(cr, {closeX, y, h, h}, BtnClose, "close-circle", false, true);
+    if (closeShown()) discButton(cr, {closeX, y, h, h}, BtnClose, closebutton::kIcon);
     const double top = kPad + h + 12, bottom = H - kPad;
     double left = kPad;
     if (g.sidebar) { g.sideRect = {kPad, top, kSideW, bottom - top}; drawSidebar(cr, g.sideRect); left += kSideW + 12; }

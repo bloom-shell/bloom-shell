@@ -292,7 +292,7 @@ struct AutostartPage final : ToolPage {
         const double pad = 26;
         text(cr, asT(dlgIdx < 0 ? "Add app" : "Edit app"), card.x + pad, card.y + 22, 22, true, g.color("on_surface"));
         const Rect close{card.x + card.w - pad - 36, card.y + 16, 40, 40};
-        iconBtn(cr, close, "close-circle", g.color("on_surface_variant"), hot(close, DlgCancel, 1));
+        iconBtn(cr, close, "close", g.color("on_surface_variant"), hot(close, DlgCancel, 1));
         const double x = card.x + pad, w = card.w - 2 * pad;
         double y = card.y + 72;
         y += label(cr, x, y, asT("Name"));
@@ -358,7 +358,7 @@ struct AutostartPage final : ToolPage {
         const double pad = 26;
         text(cr, asT("Choose an app"), card.x + pad, card.y + 22, 22, true, g.color("on_surface"));
         const Rect close{card.x + card.w - pad - 36, card.y + 16, 40, 40};
-        iconBtn(cr, close, "close-circle", g.color("on_surface_variant"), hot(close, PickClose));
+        iconBtn(cr, close, "close", g.color("on_surface_variant"), hot(close, PickClose));
         field(cr, {card.x + pad, card.y + 68, card.w - 2 * pad, 46}, search, asT("Search apps"), true, PickItem, -1, curSearch);
         // the footer: a command that is not in the list
         const double fy = card.y + card.h - 74;
@@ -431,7 +431,7 @@ struct AutostartPage final : ToolPage {
         text(cr, asT("Save open apps"), card.x + pad, card.y + 20, 22, true, g.color("on_surface"));
         trLine(cr, asT("The apps open now, each with its workspace. Choose the ones to add to the list."), card.x + pad, card.y + 52, card.w - 2 * pad - 50, 13, false, g.color("on_surface_variant"), 0.85);
         const Rect close{card.x + card.w - pad - 36, card.y + 16, 40, 40};
-        iconBtn(cr, close, "close-circle", g.color("on_surface_variant"), hot(close, CapCancel, 1));
+        iconBtn(cr, close, "close", g.color("on_surface_variant"), hot(close, CapCancel, 1));
         const double fy = card.y + card.h - 74;
         src(cr, g.color("outline_variant"), 0.5);
         cairo_rectangle(cr, card.x + pad, fy - 6, card.w - 2 * pad, 1);

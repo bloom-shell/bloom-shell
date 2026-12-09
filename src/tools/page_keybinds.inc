@@ -470,7 +470,7 @@ struct KeybindsPage final : ToolPage {
         const std::string title = kbT(dlgIdx < 0 ? "Add keybind" : "Edit keybind");
         text(cr, title, card.x + pad, card.y + 22, 22, true, g.color("on_surface"));
         const Rect close{card.x + card.w - pad - 36, card.y + 16, 40, 40};
-        iconBtn(cr, close, "close-circle", g.color("on_surface_variant"), hot(close, DlgCancel, 1));
+        iconBtn(cr, close, "close", g.color("on_surface_variant"), hot(close, DlgCancel, 1));
         // footer
         const double fy = card.y + card.h - 74;
         src(cr, g.color("outline_variant"), 0.5);
