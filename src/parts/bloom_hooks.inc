@@ -142,3 +142,7 @@ bool bloomPointerAxis(App& app, bool down);  // one notch of the wheel over a su
 // Desktop layers Hyprland left invisible (bloom_layer_fade.inc): a line of its event socket, and the check it may ask for (main loop).
 void bloomWmEvent(App& app, const std::string& line);
 void bloomLayerFadeTick(App& app);
+
+// A tray icon is a picture of whole pixels: its corner is put on the pixel grid (bloom_m3e_bar.inc), or the island layout's fractional places
+// sample it between pixels and it comes out soft.
+void bloomTraySnap(cairo_t* cr, double& x, double& y);

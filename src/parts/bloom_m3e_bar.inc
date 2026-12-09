@@ -401,3 +401,11 @@ bool m3eControlsStep(App& app, double dt, bool pressedLeft) {
     }
     return moving;
 }
+
+void bloomTraySnap(cairo_t* cr, double& x, double& y) {
+    cairo_user_to_device(cr, &x, &y);
+    x = std::round(x);
+    y = std::round(y);
+    cairo_device_to_user(cr, &x, &y);
+}
+

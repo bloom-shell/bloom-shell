@@ -99,7 +99,7 @@ double iconInkInset(const std::string& name, int size, bool right) {
     return right ? hit->second.second : hit->second.first;
 }
 
-constexpr int kTrayIcon = 22;
+constexpr int kTrayIcon = 20;  // (the QML shell's size)
 
 std::string trayIconFile(const std::string& name, const std::string& themePath) {
     if (name.empty()) return "";
