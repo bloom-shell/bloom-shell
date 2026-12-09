@@ -221,6 +221,7 @@ public:
     virtual bool key(const KeyEvent&) { return false; }
     virtual bool tick() { return false; }
     virtual bool animating() const { return false; }
+    virtual int wakeInMs() const { return -1; }  // a slow animation of the page: its next frame is due in this many ms (-1: none)
     virtual bool mouseButton(uint32_t) { return false; }  // a press of any button (Linux code), before the click is handled; true: taken
     virtual bool grabsKeys() const { return false; }  // true: every key, shortcuts of the window included, goes to key()
     virtual void blur() {}
@@ -1525,6 +1526,7 @@ int pollTimeoutMs() {
     int timeout = 500;
     if (!g.animationFrame && (g.switchT < 1 || g.menuStamp != Clock::time_point{} ||
             (g.tabDragFrom < 0 && cur().animating()) || bloomTabsMoving())) timeout = 16;
+    if (const int wake = cur().wakeInMs(); wake >= 0 && g.switchT >= 1) timeout = std::min(timeout, wake);
     if (g.repeatKey) {
         const long left = std::chrono::duration_cast<std::chrono::milliseconds>(g.repeatAt - Clock::now()).count();
         timeout = static_cast<int>(std::min<long>(timeout, std::max<long>(1, left)));

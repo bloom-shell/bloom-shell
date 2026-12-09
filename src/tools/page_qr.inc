@@ -14,10 +14,21 @@ struct QrPage final : ToolPage {
     m3e::Interaction makeState, copyState, saveState;
     m3e::FrameClock frameClock;
     Clock::time_point opened{};
+    // The code moves as in the shell's QR card (its finders turn, its margin floats): about 30 drawings a second whatever the screen's rate,
+    // the layer that rests drawn once and kept.
+    static constexpr double kQrFrame = 1.0 / 30;
+    bool qrShown = false;
+    Clock::time_point qrDrawn{};
+    std::shared_ptr<cairo_surface_t> qrStill;
+    double qrStillSide = 0, qrStillScale = 0;
+    m3qr::Style qrStillStyle;
+    bool qrMoving() const { return grid.n && qrShown && !m3e::reducedMotion(); }
+    double qrDue() const { return kQrFrame - std::chrono::duration<double>(Clock::now() - qrDrawn).count(); }
 
     const char* name() const override { return "QR code"; }
     const char* icon() const override { return "qr-code"; }
-    bool animating() const override { return makeState.moving() || copyState.moving() || saveState.moving(); }
+    bool animating() const override { return makeState.moving() || copyState.moving() || saveState.moving() || (qrMoving() && qrDue() <= 0.002); }
+    int wakeInMs() const override { return qrMoving() ? std::max(1, static_cast<int>(std::ceil(qrDue() * 1000))) : -1; }
 
     void updateStates() {
         makeState.update(hotMake, false);
@@ -30,6 +41,7 @@ struct QrPage final : ToolPage {
         bool changed = makeState.step(dt) | copyState.step(dt) | saveState.step(dt);
         const bool caretOn = std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - lastKey).count() / 530 % 2 == 0;
         if (focused && caretOn != lastCaret) { lastCaret = caretOn; changed = true; }
+        if (qrMoving() && qrDue() <= 0.002) changed = true;
         if (makeState.moving() || copyState.moving() || saveState.moving()) return true;
         frameClock.rest();
         return changed;
@@ -68,7 +80,7 @@ struct QrPage final : ToolPage {
         return surface;
     }
     bool encode() {
-        grid = {}; status.clear();
+        grid = {}; status.clear(); qrStill.reset();
         if (value.empty()) { status = tr("Enter text or a link"); return false; }
         if (m3qr::kCanEncode) {
             if (!m3qr::encode(value, grid)) { status = tr("Could not make a QR code"); return false; }
@@ -112,7 +124,30 @@ struct QrPage final : ToolPage {
         if (!grid.n) status = rc == 127 ? tr("QR code generator is not installed") : tr("Could not make a QR code");
         return grid.n != 0;
     }
+    void drawQr(cairo_t* cr, double x, double y, double side) {
+        const m3qr::Style st = qrStyle();
+        const double sc = hidpi::scaleOf(cr);
+        auto sameColors = [](const m3qr::Style& a, const m3qr::Style& b) {
+            return a.container == b.container && a.tones[0] == b.tones[0] && a.tones[1] == b.tones[1] && a.tones[2] == b.tones[2] && a.faint == b.faint && a.finder == b.finder;
+        };
+        if (!qrStill || qrStillSide != side || qrStillScale != sc || !sameColors(qrStillStyle, st)) {
+            const int px = static_cast<int>(std::ceil(side * sc));
+            cairo_surface_t* img = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, px, px);
+            cairo_surface_set_device_scale(img, sc, sc);
+            cairo_t* ic = cairo_create(img);
+            m3qr::draw(ic, grid, layout, 0, 0, side, st, qrShape, m3qr::kStill);
+            cairo_destroy(ic);
+            qrStill.reset(img, cairo_surface_destroy);
+            qrStillSide = side; qrStillScale = sc; qrStillStyle = st;
+        }
+        cairo_set_source_surface(cr, qrStill.get(), x, y);
+        cairo_paint(cr);
+        m3qr::draw(cr, grid, layout, x, y, side, st, qrShape, m3qr::kMoving);
+        qrShown = true;
+        qrDrawn = Clock::now();
+    }
     void draw(cairo_t* cr, Rect r) override {
+        qrShown = false;
         const double pad = 28, gap = 24;
         const bool sideBySide = r.w >= 900 && r.h >= 440;
         const double maxQr = std::max(0.0, std::min({300.0, r.w * 0.32, sideBySide ? r.h - 330 : r.h - 386}));
@@ -176,7 +211,7 @@ struct QrPage final : ToolPage {
             if (y + qrSide + 94 <= r.h) {
                 rrect(cr, x - 16, y - 16, qrSide + 32, qrSide + 32, 28);
                 src(cr, g.color("surface_container_high")); cairo_fill(cr);
-                auto st = qrStyle(); m3qr::draw(cr, grid, layout, x, y, qrSide, st, qrShape);
+                drawQr(cr, x, y, qrSide);
                 text(cr, tr("Ready to scan"), x, y + qrSide + 24, 16, true, g.color("on_surface"));
                 copyButton = {x, y + qrSide + 54, 112, 40};
                 saveButton = {x + 124, y + qrSide + 54, 112, 40};
@@ -191,7 +226,7 @@ struct QrPage final : ToolPage {
             } else copyButton = saveButton = {};
         }
     }
-    void invalidate() { grid = {}; status.clear(); }
+    void invalidate() { grid = {}; status.clear(); qrStill.reset(); }
     bool click(double x, double y, bool press) override {
         if (!press) return false;
         if (field.contains(x,y)) { focused = true; restartCaret(); return true; }
