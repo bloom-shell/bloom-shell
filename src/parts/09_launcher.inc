@@ -812,33 +812,41 @@ const AppEntry* findApp(const App& app, const std::string& id) {
     return nullptr;
 }
 
-void launchAppInWorkspace(std::initializer_list<const char*> args) {
-    if (wmKind() == Wm::Hyprland) {
-        // An empty scratchpad can be visible while window focus remains on the regular workspace.
-        const auto monitors = wsmon::monitorWorkspaces(hyprRequest("j/monitors"));
-        const auto* special = monitors.focusedSpecial(monitors.focusedConnector);
-        if (special && special->find_first_of("\n\r") == std::string::npos) {
-            std::string command = "cd \"$HOME\" 2>/dev/null; exec";
-            for (const std::string_view arg : args) {
-                command += " '";
-                for (const char c : arg) {
-                    if (c == '\'') command += "'\\''";
-                    else command += c;
-                }
-                command += '\'';
-            }
-            if (command.find_first_of("\n\r") == std::string::npos) {
-                std::ostringstream request;
-                request << "dispatch hl.dsp.exec_cmd(" << std::quoted(command)
-                        << ", { workspace = " << std::quoted("special:" + *special) << " })";
-                bool submitted = false;
-                const std::string reply = hyprRequest(request.str(), &submitted);
-                // A missing reply after submission could mean the app has already started.
-                if (reply.starts_with("ok") || (submitted && reply.empty())) return;
-            }
-        }
+void launchAppInWorkspace(const App& app, std::initializer_list<const char*> args) {
+    // An empty scratchpad can be visible while window focus remains on the regular workspace.
+    const std::string& special = app.monitorWorkspaces.focusedSpecialTarget;
+    if (wmKind() != Wm::Hyprland || special.empty() || special.find_first_of("\n\r") != std::string::npos) {
+        runDetached(args);
+        return;
     }
-    runDetached(args);
+
+    std::string command = "cd \"$HOME\" 2>/dev/null; exec";
+    for (const std::string_view arg : args) {
+        command += " '";
+        for (const char c : arg) {
+            if (c == '\'') command += "'\\''";
+            else command += c;
+        }
+        command += '\'';
+    }
+    if (command.find_first_of("\n\r") != std::string::npos) {
+        runDetached(args);
+        return;
+    }
+
+    std::ostringstream request;
+    request << "dispatch hl.dsp.exec_cmd(" << std::quoted(command)
+            << ", { workspace = " << std::quoted(special) << " })";
+    std::thread([request = request.str(), args = std::vector<std::string>(args.begin(), args.end())] {
+        bool submitted = false;
+        const std::string reply = hyprRequest(request, &submitted);
+        // A missing reply after submission could mean the app has already started.
+        if (reply.starts_with("ok") || (submitted && reply.empty())) return;
+        std::vector<const char*> argv;
+        argv.reserve(args.size());
+        for (const auto& arg : args) argv.push_back(arg.c_str());
+        runDetachedArgs(std::move(argv));
+    }).detach();
 }
 
 void launcherActivate(App& app, int index) {
@@ -862,10 +870,10 @@ void launcherActivate(App& app, int index) {
             if (const AppEntry* e = findApp(app, r.payload)) {
                 if (e->terminal) {
                     const std::string cmd = stripFieldCodes(e->exec);
-                    launchAppInWorkspace({app.cfg.terminal.c_str(), "-e", "sh", "-c", cmd.c_str()});
+                    launchAppInWorkspace(app, {app.cfg.terminal.c_str(), "-e", "sh", "-c", cmd.c_str()});
                 } else {
                     const std::string desktopFile = e->id + ".desktop";
-                    launchAppInWorkspace({"gtk-launch", desktopFile.c_str()});
+                    launchAppInWorkspace(app, {"gtk-launch", desktopFile.c_str()});
                 }
             }
             break;
