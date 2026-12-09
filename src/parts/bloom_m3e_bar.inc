@@ -409,3 +409,35 @@ void bloomTraySnap(cairo_t* cr, double& x, double& y) {
     cairo_device_to_user(cr, &x, &y);
 }
 
+// Qt's Desaturate (0.8) and ColorOverlay (on_surface at 10%), on premultiplied pixels: both are linear in the alpha, so no unpremultiply.
+bool bloomTrayTint(cairo_t* cr, const App& app, cairo_surface_t* surf, double x, double y, double alpha) {
+    cairo_surface_flush(surf);
+    const int w = cairo_image_surface_get_width(surf), h = cairo_image_surface_get_height(surf);
+    if (cairo_image_surface_get_format(surf) != CAIRO_FORMAT_ARGB32 || w <= 0 || h <= 0) return false;
+    cairo_surface_t* out = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, w, h);
+    if (cairo_surface_status(out) != CAIRO_STATUS_SUCCESS) { cairo_surface_destroy(out); return false; }
+    const Color c = app.color("on_surface");
+    constexpr double kDesaturate = 0.8, kOverlay = 0.1;
+    const unsigned char* src = cairo_image_surface_get_data(surf);
+    unsigned char* dst = cairo_image_surface_get_data(out);
+    const int ss = cairo_image_surface_get_stride(surf), ds = cairo_image_surface_get_stride(out);
+    for (int py = 0; py < h; py++)
+        for (int px = 0; px < w; px++) {
+            const uint32_t v = reinterpret_cast<const uint32_t*>(src + py * ss)[px];
+            const double a = (v >> 24) / 255.0, r = ((v >> 16) & 255) / 255.0, g = ((v >> 8) & 255) / 255.0, b = (v & 255) / 255.0;
+            const double gray = 0.299 * r + 0.587 * g + 0.114 * b;
+            auto channel = [&](double ch, double over) {
+                const double d = ch + (gray - ch) * kDesaturate;
+                return static_cast<uint32_t>(std::lround(std::clamp(d + (over * a - d) * kOverlay, 0.0, a) * 255));
+            };
+            reinterpret_cast<uint32_t*>(dst + py * ds)[px] = (v & 0xff000000u) | channel(r, c.r) << 16 | channel(g, c.g) << 8 | channel(b, c.b);
+        }
+    cairo_surface_mark_dirty(out);
+    double sx = 1, sy = 1;
+    cairo_surface_get_device_scale(surf, &sx, &sy);
+    cairo_surface_set_device_scale(out, sx, sy);
+    cairo_set_source_surface(cr, out, x, y);
+    cairo_paint_with_alpha(cr, alpha);
+    cairo_surface_destroy(out);
+    return true;
+}
