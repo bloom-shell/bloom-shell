@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 # Restarts the bloom-shell shell. Used by the control center's restart button, by `bloom "restart"` and by SUPER + R.
 # It works from outside the shell on purpose: it also fixes a shell that no longer answers.
 # Run by the systemd user service (the home-manager module), the shell is restarted by it: killing it here would let the service start one

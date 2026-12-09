@@ -1,4 +1,4 @@
-#!/bin/sh
+#!/usr/bin/env sh
 # Puts the separate programs of the shell (Play3r, Fil3s) in the application menu (and the launcher of the shell): for each assets/bloom-*.desktop
 # whose program was built, writes ~/.local/share/applications/<name>.desktop with the real path of this folder.
 # It does not change the programs that open your files (Fil3s is not made the default file manager; see the README for that).
