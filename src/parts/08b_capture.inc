@@ -1138,6 +1138,7 @@ void captureKey(App& app, uint32_t key) {
     else if (ctrl && key == kY) { capRedo(c); captureRedraw(app); }
     else if (key == kEnter || key == kKpEnter || (ctrl && key == kC)) captureFinish(app, false);
     else if (ctrl && key == kS) captureFinish(app, true);
+    else if (key == KEY_SPACE && !ctrl) captureFinish(app, false);  // (bloom: Space copies as Enter does)
 }
 
 int captureCursorShape(const App& app) {
