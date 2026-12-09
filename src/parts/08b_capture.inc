@@ -52,6 +52,7 @@ CapGeom capGeom(const Capture& c) {
     }
     bloomCaptureSnap(c, g.bar, g.btn, kCapBtnCount);
     bloomCaptureSnap(c, g.style, g.dot, kCapColors + kCapSizes);
+    bloomCaptureStyleExtra(c, g);
     return g;
 }
 
@@ -112,7 +113,7 @@ int capStyleAt(const Capture& c, double x, double y) {
     const CapGeom g = capGeom(c);
     if (!g.hasStyle) return -1;
     for (int i = 0; i < kCapColors + kCapSizes; i++) if (g.dot[i].contains(x, y)) return i;
-    return -1;
+    return bloomCaptureStyleAt(c, g, x, y);
 }
 
 void closeCapture(App& app) {
@@ -226,7 +227,7 @@ void capPaintAnnot(cairo_t* cr, const CapAnnot& a, bool editing) {
         const bool dark = capLuma(a.col) < 0.5;
         setSource(cr, dark ? Color{1, 1, 1} : Color{0, 0, 0}, 0.55);
         cairo_set_line_width(cr, std::max(2.0, a.w / 9));
-        cairo_stroke_preserve(cr);
+        if (a.outline) cairo_stroke_preserve(cr);
         setSource(cr, a.col);
         cairo_fill(cr);
         if (editing) {
@@ -622,6 +623,7 @@ void drawCapture(App& app) {
                         cairo_fill(cr);
                     }
                 }
+                bloomCaptureStylePaint(app, cr, g);
             }
         }
     }
@@ -1021,6 +1023,7 @@ void captureButton(App& app, uint32_t button, bool pressed) {
         }
         const int st = capStyleAt(c, x, y);
         if (st >= 0) {
+            if (bloomCaptureStyleClick(app, st)) return;
             if (st < kCapColors) c.colorIdx = st;
             else c.sizeIdx = st - kCapColors;
             if (c.editing >= 0 && c.editing < static_cast<int>(c.items.size())) {
@@ -1038,6 +1041,7 @@ void captureButton(App& app, uint32_t button, bool pressed) {
             a.type = c.tool;
             a.col = kCapPalette[c.colorIdx];
             a.w = c.tool == bText ? kCapFonts[c.sizeIdx] : c.tool == bNumber ? kCapNumR[c.sizeIdx] : kCapWidths[c.sizeIdx];
+            a.outline = bloomCaptureTextOutline();
             a.x0 = a.x1 = capInX(c, x);
             a.y0 = a.y1 = capInY(c, y);
             if (c.tool == bBrush) a.pts.push_back({a.x0, a.y0});
