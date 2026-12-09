@@ -24,6 +24,8 @@ struct BloomCapture {
     bool frameNext = false;                  // the next write is a copy or a save, which gets the frame
 };
 BloomCapture g_bloomCap;
+bool g_bloomInstantHeld = false;    // at the last button of the snip, what was picked would be copied at once (the window command has no App)
+bool g_bloomInstantWindow = false;  // the window grim is capturing is copied when it comes
 
 // The QR codes found on the frozen screen (bloom_capture_qr.inc).
 void bloomQrReset();
@@ -438,6 +440,7 @@ bool bloomCaptureCropWindow(App& app, int index) {
     capSetSelection(c, capWindowRect(c, window));
     bloomCapturePicked(capSel(c), bloomCaptureWindowInfo(window));
     captureRedraw(app);
+    bloomCaptureInstant(app);
     return true;
 }
 
@@ -445,6 +448,7 @@ void bloomCaptureWindowCommand(const Capture& c, int index, std::string& id, std
     const BloomWindowInfo info = bloomCaptureWindowInfo(c.windows[index]);
     bloomCapturePicked({}, info);
     g_bloomCap.picked = false;  // (until the image comes)
+    g_bloomInstantWindow = g_bloomInstantHeld;
     if (!bloomGrimWindows() || info.address.empty()) return;
     id = info.address;
     script = R"sh(timeout -k 1s 2s grim -l 1 -w "$1" - >&2 2>/dev/null && printf y)sh";
@@ -516,6 +520,28 @@ cairo_surface_t* bloomShadowMask(int cw, int ch, double ox, double oy, double w,
     cairo_destroy(cr);
     bloomBlurA8(m, sigma / k);
     return m;
+}
+
+// Whether what is picked now is copied at once (the keys held are read when it is picked: grim's window comes a moment later).
+bool bloomCaptureInstantWanted(const App& app) {
+    const Capture& c = app.cap;
+    if (bloomGet("captureInstant") != "1" || c.record || c.autoAct) return false;
+    if (bloomGet("captureInstantEdit") != "1" || !app.xkbState) return true;
+    const bool ctrl = xkb_state_mod_name_is_active(app.xkbState, XKB_MOD_NAME_CTRL, XKB_STATE_MODS_EFFECTIVE) > 0;
+    const bool shift = xkb_state_mod_name_is_active(app.xkbState, XKB_MOD_NAME_SHIFT, XKB_STATE_MODS_EFFECTIVE) > 0;
+    return !ctrl && !shift;
+}
+
+bool bloomCaptureInstant(App& app) {
+    if (!app.cap.has || !bloomCaptureInstantWanted(app)) return false;
+    captureFinish(app, false);
+    return true;
+}
+
+void bloomCaptureWindowShown(App& app) {
+    if (!g_bloomInstantWindow) return;
+    g_bloomInstantWindow = false;
+    if (app.cap.has) captureFinish(app, false);
 }
 
 void bloomCaptureAlwaysSave(const App& app, const std::string& copied) {

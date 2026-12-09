@@ -209,6 +209,7 @@ void capReadWindow(App& app) {
     bloomCaptureWindowPlace(c, window);
     capSetSelection(c, c.windowImage);
     captureRedraw(app);
+    bloomCaptureWindowShown(app);
 }
 
 void capWindowScroll(App& app, int step) {
