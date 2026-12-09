@@ -721,8 +721,10 @@ void drawTitle(cairo_t* cr) {
     text(cr, heading, sx + kShapeSize + 14, (kBarH - th) / 2, 26, true, g.color("on_surface"));
 }
 
+#include "tools/bloom_tab_motion.inc"
 void drawTabs(cairo_t* cr) {
     if (!*cur().name()) return;
+    if (true) { bloomDrawTabs(cr); return; }  // the row on springs (tools/bloom_tab_motion.inc)
     const auto& layout = tabLayout();
     const Rect s = layout.segment;
     rrect(cr, s.x, s.y, s.w, s.h, s.h / 2);
@@ -1085,7 +1087,7 @@ void render() {
     if (menuVisible) drawAnimatedTabMenu(cr);
     cairo_destroy(cr);
     cairo_surface_flush(slot->frame.surface);
-    if (g.switchT < 1 || menuVisible || cur().animating()) {
+    if (g.switchT < 1 || menuVisible || cur().animating() || bloomTabsMoving()) {
         g.animationFrame = wl_surface_frame(g.surface);
         if (g.animationFrame) wl_callback_add_listener(g.animationFrame, &kAnimationFrameListener, nullptr);
     }
@@ -1518,7 +1520,7 @@ bool connectWayland() {
 int pollTimeoutMs() {
     int timeout = 500;
     if (!g.animationFrame && (g.switchT < 1 || g.menuStamp != Clock::time_point{} ||
-            (g.tabDragFrom < 0 && cur().animating()))) timeout = 16;
+            (g.tabDragFrom < 0 && cur().animating()) || bloomTabsMoving())) timeout = 16;
     if (g.repeatKey) {
         const long left = std::chrono::duration_cast<std::chrono::milliseconds>(g.repeatAt - Clock::now()).count();
         timeout = static_cast<int>(std::min<long>(timeout, std::max<long>(1, left)));
@@ -1534,6 +1536,7 @@ void tickAll() {
         g.dirty = true;
         if (g.switchT >= 1) { clearSwitchImages(); motion(); }
     }
+    if (!g.animationFrame && bloomTabsMoving()) g.dirty = true;
     if (g.repeatKey && now >= g.repeatAt) {
         if (!handleKey(g.repeatKey)) g.repeatKey = 0;
         g.repeatAt = now + std::chrono::milliseconds(std::max(1, 1000 / std::max(1, g.kbRate)));
