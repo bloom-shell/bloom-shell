@@ -115,3 +115,10 @@ bool bloomQrCardDraw(App& app, cairo_t* cr, const Rect& r);
 void bloomQrCardFrame(App& app);
 bool bloomQrCardWrite(App& app, const std::string& file);
 void bloomQrCardClosed();
+
+// The side panel of the desktop menu (bloom_dmenu_motion.inc): its container, the morph between its kinds and its entrance and exit.
+void bloomDmSubDraw(cairo_t* cr, App& app, DesktopMenu& D, double alpha, const std::function<void(int)>& content);
+bool bloomDmSubMoving();
+void bloomDmSubBlur(cairo_t* m, const DesktopMenu& D);
+double bloomDmSubAnchor(const DesktopMenu& D);  // the top of the panel: the row that opened it, like the QML shell's
+double bloomDmSubLowest(double cardY);           // the lowest bottom a panel may reach, for the size of the surface
