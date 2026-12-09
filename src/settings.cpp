@@ -4,6 +4,7 @@
 #include "hotcorners.h"
 #include "oled.h"
 #include "bubble.h"
+#include "closebutton.h"
 #include "elastic.h"
 #include "tabanim.h"
 #include "clipboard.h"
@@ -100,6 +101,7 @@ std::string configPath() {
     if (access(now.c_str(), F_OK) == 0) return now;
     return now;
 }
+bool closeShown() { return closebutton::shown(configPath()); }  // (Settings: hideCloseButtons)
 std::string pageFile() { return stateDir() + "/settings-page"; }
 void savePage();
 double searchFlash(int pi, int ri);  // (Search, below)
@@ -478,6 +480,7 @@ std::vector<Page> makePages() {
         {Toggle, "animEnabled", "Animations", "Popups, menus, the launcher and the wallpaper picker grow and settle with a motion. Off: they appear and go at once.", {}},
         {Choice, "animStyle", "Animation style", "Boing grows out of its widget with a bounce; Fade only fades; Slide comes in from the bar's side; Zoom grows from its own middle.", {{"boing", "Boing"}, {"fade", "Fade"}, {"slide", "Slide"}, {"zoom", "Zoom"}}},
         {Slider, "animSpeed", "Animation speed", "How fast the animations run. 100 % is the default.", {}, 50, 200, 10, "%"},
+        {Toggle, "hideCloseButtons", "Hide close buttons", "Leave the close button out of the shell's windows and programs (Settings, Tools, Fil3s, Play3r...). They still close with your compositor's close key, Esc, or a click outside.", {}},
         {Toggle, "wallpaperGpuTransitions", "Rendering optimizations", "Reuse buffers in Launcher, menus and panels, and cache Launcher and Control Center during animations. Use the GPU for Control Center and wallpaper transitions when supported."},
         {Toggle, "hotCorners", "Hot corners", "Act when the pointer is in a screen corner. Scrolling always works: brightness in the top-left, volume in the top-right. A click opens what you choose below.", {}},
         {Choice, "hotCornerScreen", "Edit corner actions for", "Set default actions or override them for a monitor.", {}},
@@ -700,7 +703,7 @@ std::vector<Page> makePages() {
         else if (pg.name == "Niri") sections(pg, {{"niri:gaps", "Layout"}, {"niri:radius", "Windows"}, {"niri:follow", "Behavior"}, {"niri:repeatDelay", "Input"}, {"niriReset", "Reset"}});
         else if (pg.name == "Desktop") sections(pg, {{"wallpaperTransition", "Wallpaper"}, {"centeredWallpaper", "Centered wallpaper"}, {"collageMonitor", "Multiple wallpapers"}, {"wcards", "Widgets"}, {"cookieSides", "Cookie clock"}, {"visualizerFps", "Visualizer"}, {"customTextFont", "Text"}});
         else if (pg.name == "System") sections(pg, {{"sys:cursor", "Cursor"}, {"sys:icons", "Icons"}, {"sys:font", "Fonts"}, {"sys:app:browser", "Default Apps"}, {"screenshotDir", "Capture"}, {"doNotDisturb", "Notifications"}, {"periphSummary", "Devices"}});
-        else if (pg.name == "Interface") sections(pg, {{"animEnabled", "Animations"}, {"wallpaperGpuTransitions", "Rendering"}, {"hotCorners", "Hot Corners"}, {"controlCenterShortcutPosition", "Control center"}, {"lockOnStart", "Lock screen"}, {"dock", "Dock"}, {"osdPosition", "OSD"}, {"overviewLive", "Overview"}, {"switcherStyle", "Window switcher"}, {"magnifier", "Accessibility"}});
+        else if (pg.name == "Interface") sections(pg, {{"animEnabled", "Animations"}, {"hideCloseButtons", "Windows"}, {"wallpaperGpuTransitions", "Rendering"}, {"hotCorners", "Hot Corners"}, {"controlCenterShortcutPosition", "Control center"}, {"lockOnStart", "Lock screen"}, {"dock", "Dock"}, {"osdPosition", "OSD"}, {"overviewLive", "Overview"}, {"switcherStyle", "Window switcher"}, {"magnifier", "Accessibility"}});
         else if (pg.name == "Services") sections(pg, {{"weatherUnit", "Weather"}, {"updatesEnable", "Updates"}, {"lyricsProvider", "Lyrics"}, {"webappAdd", "Webapps"}, {"searchEngine", "Search"}, {"scoreOdds", "Score"}});
         // Every dropdown of System and the font of the shell has the same width: it must not depend on the options, which arrive later (the list of installed
         // fonts is read when the page opens), or the button grows when they do.
@@ -1091,6 +1094,7 @@ void loadConfig() {
     g.val.insert({"captureStyle", "standard"});
     g.val.insert({"captureWindowFrame", "1"});
     g.val.insert({"captureQrCodes", "1"});
+    g.val.insert({"hideCloseButtons", "0"});
     g.val.insert({"barShadow", "0"});
     g.val.insert({"dynamicIsland", "0"});
     g.val.insert({"islandClick", "0"});
@@ -4692,7 +4696,7 @@ void drawDragGhost(cairo_t* cr) {
     text(cr, m ? m->label : g.drag.id, x + 36, y + (kEdChipH - 17) / 2, 14, false, g.color("on_primary"));
 }
 
-Rect closeRect() { return {kMargin + kSideW + kGap + cardW() - 20 - 40, kMargin + 20, 40, 40}; }
+Rect closeRect() { return {kMargin + kSideW + kGap + cardW() - 20 - 40 + (closeShown() ? 0 : 40 + 10), kMargin + 20, 40, 40}; }  // (hidden: the search takes its place)
 
 int profilePage();
 std::vector<Rect> sideRects() {
@@ -5195,13 +5199,13 @@ void render() {
 
     cairo_reset_clip(cr);
     cairo_identity_matrix(cr);
-    {
+    if (closeShown()) {
         const Rect c = closeRect();
         cairo_new_sub_path(cr);
         cairo_arc(cr, c.x + c.w / 2, c.y + c.h / 2, c.w / 2, 0, 2 * M_PI);
-        src(cr, g.hoverClose ? mix(g.color("error"), g.color("surface_container_highest"), 0.3) : g.color("surface_container_highest"));
+        src(cr, g.hoverClose ? mix(g.color("on_surface"), g.color("surface_container_highest"), 0.08) : g.color("surface_container_highest"));
         cairo_fill(cr);
-        icon(cr, "close-circle", c.x + 9, c.y + 9, 22, g.hoverClose ? g.color("error") : g.color("on_surface_variant"));
+        icon(cr, closebutton::kIcon, c.x + 9, c.y + 9, 22, g.color(g.hoverClose ? "on_surface" : "on_surface_variant"));
     }
     drawSearchPill(cr);
     cairo_destroy(cr);
@@ -5455,7 +5459,7 @@ void motion() {
     const double lx = g.px - (kMargin + kSideW + kGap), ly = g.py - kMargin;
     if (g.dragHit >= 0) { setSliderFrom(g.dragHit, false); return; }
     int side = -1, hit = -1;
-    const bool onClose = closeRect().contains(g.px, g.py);
+    const bool onClose = closeShown() && closeRect().contains(g.px, g.py);
     const bool onSearch = searchRect().contains(g.px, g.py), onSearchClear = g.searchOpen && searchClearRect().contains(g.px, g.py);
     if (g.px != g.searchPointerX || g.py != g.searchPointerY) {  // the mouse chooses only when it moves: the keys keep the choice while it rests (a redraw asks again)
         g.searchPointerX = g.px;
@@ -5543,7 +5547,7 @@ bool searchClick() {
 
 void click() {
     if (searchClick()) return;
-    if (closeRect().contains(g.px, g.py)) { commitText(); g.running = false; return; }
+    if (closeShown() && closeRect().contains(g.px, g.py)) { commitText(); g.running = false; return; }
     const auto sr = sideRects();
     for (size_t i = 0; i < sr.size(); i++)
         if (sr[i].contains(g.px, g.py)) { switchPage(i < g.pages.size() ? static_cast<int>(i) : profilePage()); return; }

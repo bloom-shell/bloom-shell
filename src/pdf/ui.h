@@ -464,8 +464,10 @@ void drawHeader(cairo_t* cr, int W) {
     const double nameW = textWidth("View3r", 20, true);
     const bool doc = haveDoc();
     double rx = W - kPad - h;
-    discButton(cr, {rx, y, h, h}, BtnClose, "close-circle", false, true);
-    rx -= h + 6;
+    if (closeShown()) {
+        discButton(cr, {rx, y, h, h}, BtnClose, closebutton::kIcon);
+        rx -= h + 6;
+    }
     discButton(cr, {rx, y, h, h}, FullBtn, "full-screen", false, false, 0, doc);
     rx -= h + 6;
     discButton(cr, {rx, y, h, h}, BtnInvert, "moon", g.pageColor != PageColor::Light, false, 0, doc);
@@ -534,7 +536,7 @@ void drawFindBar(cairo_t* cr, const Rect& area) {
     bx += bw + gap;
     discButton(cr, {bx, y + 8, bw, 40}, FindNext, "alt-arrow-down", false, false, 0, total > 0);
     bx += bw + gap;
-    discButton(cr, {bx, y + 8, bw, 40}, FindClose, "close-circle", false, true);
+    discButton(cr, {bx, y + 8, bw, 40}, FindClose, "close");
 }
 
 void dialogButtons(cairo_t* cr, double x, double y, double w, double h, const char* ok) {

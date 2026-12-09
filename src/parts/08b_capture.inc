@@ -529,7 +529,7 @@ void drawCapture(App& app) {
                     cairo_arc(cr, cx, cy, r.w / 2, 0, 2 * M_PI);
                     setSource(cr, app.color("surface_container_highest"), hot ? 1.0 : 0);
                     cairo_fill(cr);
-                    drawIcon(cr, "close-circle", cx - 11, cy - 11, 22, app.color("on_surface"), hot);
+                    drawIcon(cr, "close", cx - 11, cy - 11, 22, app.color("on_surface"), hot);
                 }
             }
         }
@@ -548,7 +548,7 @@ void drawCapture(App& app) {
                 cairo_stroke(cr);
             };
             pill(g.bar);
-            static const char* icons[kCapBtnCount] = {"cursor", "arrow-right-up", nullptr, nullptr, nullptr, "pen", "text", "hashtag-circle", nullptr, "undo-left", "undo-right", "copy", "download-minimalistic", "text-selection", "eye-scan", "qr-code", "close-circle"};
+            static const char* icons[kCapBtnCount] = {"cursor", "arrow-right-up", nullptr, nullptr, nullptr, "pen", "text", "hashtag-circle", nullptr, "undo-left", "undo-right", "copy", "download-minimalistic", "text-selection", "eye-scan", "qr-code", "close"};
             for (int i = 0; i < kCapBtnCount; i++) {
                 const Rect& r = g.btn[i];
                 const bool hot = c.hoverBtn == i, main = i == bCopy, on = i <= bBlur && i == c.tool;

@@ -532,8 +532,10 @@ void drawHeader(cairo_t* cr, int W) {
     x += h + 10;
     text(cr, "Calculat3", x, y + (h - textHeight("Calculat3", 20, true)) / 2, 20, true, color("on_surface"));
     double rx = W - kPad - h;
-    discButton(cr, {rx, y, h, h}, BtnClose, "close-circle", false, true);
-    rx -= h + 6;
+    if (closeShown()) {
+        discButton(cr, {rx, y, h, h}, BtnClose, closebutton::kIcon);
+        rx -= h + 6;
+    }
     discButton(cr, {rx, y, h, h}, BtnSettings, "settings", g.settingsOpen);
     rx -= h + 6;
     discButton(cr, {rx, y, h, h}, BtnSide, "history", g.sideOpen);

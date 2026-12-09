@@ -208,7 +208,7 @@ void drawGameCard(App& app, cairo_t* cr, PangoLayout* L, int w, std::vector<Game
         cairo_arc(cr, x.x + 20, x.y + 20, 20, 0, 2 * M_PI);
         setSource(cr, app.color("surface_container_highest"), G.hover == GhClose * 10 + w ? 1 : 0.7);
         cairo_fill(cr);
-        drawIcon(cr, "close-circle", x.x + 10, x.y + 10, 20, dim);
+        drawIcon(cr, "close", x.x + 10, x.y + 10, 20, dim);
         if (w == GwNotes || w == GwFps) {  // pinned: it stays on the screen, translucent, when the overlay closes
             const bool pinned = w == GwNotes ? G.notesPinned : G.fpsPinned;
             const Rect pin{x.x - 8 - 40, x.y, 40, 40};

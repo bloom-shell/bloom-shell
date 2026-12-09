@@ -653,8 +653,8 @@ struct SelGeom {
 };
 SelGeom selGeom(const Selector& sel) {
     SelGeom g;
-    g.search = {double(kMainX), double(kSearchY), double(kMainW - 40 - 10), double(kSearchH)};
-    g.close = {double(kMainX + kMainW - 40), double(kSearchY + 2), 40, 40};
+    g.search = {double(kMainX), double(kSearchY), double(kMainW - (bloomCloseShown() ? 40 + 10 : 0)), double(kSearchH)};  // (no close button: the search runs to the edge)
+    g.close = bloomCloseShown() ? Rect{double(kMainX + kMainW - 40), double(kSearchY + 2), 40, 40} : Rect{};
     g.hero = {double(kMainX), double(kHeroY), double(kMainW), double(kHeroH)};
     const double by0 = g.hero.y + g.hero.h - 28 - 46, right = g.hero.x + g.hero.w - 28;
     g.pick = {right - 46, by0, 46, 46};
@@ -1052,14 +1052,15 @@ void drawSelector(App& app) {
         drawIcon(cr, "pipette", G.pick.x + (G.pick.w - 22) / 2.0, G.pick.y + (G.pick.h - 22) / 2.0, 22, white);
     }
 
-    {
+    if (G.close.w > 0) {
         const bool hot = sel.hoverBtn == 5;
-        const Color base = app.color("surface_container_highest"), err = app.color("error");
+        const Color base = app.color("surface_container_highest");
         cairo_new_sub_path(cr);
         cairo_arc(cr, G.close.x + G.close.w / 2, G.close.y + G.close.h / 2, G.close.w / 2, 0, 2 * M_PI);
-        setSource(cr, hot ? Color{err.r * 0.3 + base.r * 0.7, err.g * 0.3 + base.g * 0.7, err.b * 0.3 + base.b * 0.7} : base);
+        const Color ink = app.color("on_surface");
+        setSource(cr, hot ? Color{ink.r * 0.08 + base.r * 0.92, ink.g * 0.08 + base.g * 0.92, ink.b * 0.08 + base.b * 0.92} : base);
         cairo_fill(cr);
-        drawIcon(cr, "close-circle", G.close.x + 9, G.close.y + 9, 22, hot ? err : app.color("on_surface_variant"));
+        drawIcon(cr, "close", G.close.x + 9, G.close.y + 9, 22, app.color(hot ? "on_surface" : "on_surface_variant"));
     }
 
     {

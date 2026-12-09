@@ -82,8 +82,10 @@ void drawControls(cairo_t* cr, int W, int H, bool overVideo) {
     text(cr, "Vid3os", x, y + (44 - textHeight("Vid3os", 20, true)) / 2, 20, true, ink);
     x += nameW + 18;
     double rx = W - kPad - 44;
-    flatButton(cr, {rx, y, 44, 44}, BtnClose, "close-circle", ink);
-    rx -= 50;
+    if (closeShown()) {
+        flatButton(cr, {rx, y, 44, 44}, BtnClose, closebutton::kIcon, ink);
+        rx -= 50;
+    }
     flatButton(cr, {rx, y, 44, 44}, BtnOpen, "folder-open", ink);
     rx -= 8;
     if (g.loaded && rx - x > 80) text(cr, titleOfFile(), x, y + (44 - 20) / 2, 16, true, ink, 1, rx - x, 1);

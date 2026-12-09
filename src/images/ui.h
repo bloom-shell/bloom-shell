@@ -307,8 +307,10 @@ void drawHeader(cairo_t* cr, int W) {
     }
     const bool several = g.siblings.size() > 1;
     double rx = W - kPad - h;
-    discButton(cr, {rx, y, h, h}, BtnClose, "close-circle", false, true);
-    rx -= h + 6;
+    if (closeShown()) {
+        discButton(cr, {rx, y, h, h}, BtnClose, closebutton::kIcon);
+        rx -= h + 6;
+    }
     discButton(cr, {rx, y, h, h}, BtnSave, "diskette", false, false, 0, g.image && g.edits.dirty());
     rx -= h + 6;
     discButton(cr, {rx, y, h, h}, BtnTrash, "trash-bin-2", false, false, 0, !g.path.empty());

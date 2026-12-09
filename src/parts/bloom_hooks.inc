@@ -107,6 +107,9 @@ int bloomCaptureCursor(const App& app);
 // The QR card's code in the expressive style (bloom_qr_card.inc, src/m3qr.h): made in the shell (false: zxing-cpp cannot write codes,
 // upstream asks qrencode), drawn alive in the theme's colours (false: upstream draws its image), the next frame of its animation, a PNG
 // of it for Copy and Save, and the card closing.
+// The close buttons of the shell's windows (src/closebutton.h): the plain cross of M3E, and whether they are shown (hideCloseButtons).
+bool bloomCloseShown();
+
 bool bloomQrCardMake(const std::string& text);
 bool bloomQrCardDraw(App& app, cairo_t* cr, const Rect& r);
 void bloomQrCardFrame(App& app);

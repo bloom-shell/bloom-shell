@@ -53,11 +53,13 @@ void drawQrCard(App& app) {
     cairo_fill(cr);
     clkText(cr, L, "QR code", 18, true, kQrPad, G.closeBtn.y + G.closeBtn.h / 2.0, app.color("on_surface"), 1);
     const bool closeHot = S.hover == 0;
-    roundedRect(cr, G.closeBtn.x, G.closeBtn.y, G.closeBtn.w, G.closeBtn.h, G.closeBtn.h / 2);
-    const Color e = app.color("error"), high = app.color("surface_container_highest");
-    setSource(cr, closeHot ? Color{e.r * 0.3 + high.r * 0.7, e.g * 0.3 + high.g * 0.7, e.b * 0.3 + high.b * 0.7} : high, 0.85);
-    cairo_fill(cr);
-    drawIcon(cr, "close-circle", G.closeBtn.x + (G.closeBtn.w - 20) / 2, G.closeBtn.y + (G.closeBtn.h - 20) / 2, 20, closeHot ? e : app.color("on_surface_variant"));
+    if (bloomCloseShown()) {
+        roundedRect(cr, G.closeBtn.x, G.closeBtn.y, G.closeBtn.w, G.closeBtn.h, G.closeBtn.h / 2);
+        const Color high = app.color("surface_container_highest");
+        setSource(cr, closeHot ? mixColor(app.color("on_surface"), high, 0.08) : high, 0.85);
+        cairo_fill(cr);
+        drawIcon(cr, "close", G.closeBtn.x + (G.closeBtn.w - 20) / 2, G.closeBtn.y + (G.closeBtn.h - 20) / 2, 20, app.color(closeHot ? "on_surface" : "on_surface_variant"));
+    }
     if (!bloomQrCardDraw(app, cr, G.code)) {  // (the expressive code; upstream's image when it could not be made)
         roundedRect(cr, G.code.x, G.code.y, G.code.w, G.code.h, 20);
         cairo_set_source_rgb(cr, 1, 1, 1);
@@ -159,7 +161,7 @@ void openQrCard(App& app, const std::string& text) {
 
 int qrHit(double x, double y) {
     const QrGeom G = qrGeom();
-    return G.closeBtn.contains(x, y) ? 0 : G.copyBtn.contains(x, y) ? 1 : G.saveBtn.contains(x, y) ? 2 : -1;
+    return bloomCloseShown() && G.closeBtn.contains(x, y) ? 0 : G.copyBtn.contains(x, y) ? 1 : G.saveBtn.contains(x, y) ? 2 : -1;
 }
 
 void qrMotion(App& app) {
