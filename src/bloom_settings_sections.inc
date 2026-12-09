@@ -24,6 +24,34 @@ bool bloomRowOffscreen(const RowLayout& rl, double scroll) {
     return rl.y + rl.h < scroll - kSlack || rl.y > scroll + cardH() + kSlack;
 }
 
+// Culled rows add no hits, so a hit's index changes as rows scroll in and out. The slider being dragged and the hovered control are
+// held by index: point them at their own control again after a live draw, or a drag that outlives a scroll frame moves another row's
+// slider. Called around drawPage() (the body and then the chips add hits).
+struct HitKeep {
+    bool live = false, hover = false, drag = false;
+    Hit hoverHit, dragHit;
+};
+HitKeep bloomKeepHits(bool live) {
+    HitKeep k;
+    k.live = live;
+    const int n = static_cast<int>(g.hits.size());
+    if (g.hoverHit >= 0 && g.hoverHit < n) { k.hover = true; k.hoverHit = g.hits[g.hoverHit]; }
+    if (g.dragHit >= 0 && g.dragHit < n) { k.drag = true; k.dragHit = g.hits[g.dragHit]; }
+    return k;
+}
+void bloomRemapHits(const HitKeep& k) {
+    if (!k.live) return;
+    const auto find = [](const Hit& was) {
+        for (size_t i = 0; i < g.hits.size(); i++) {
+            const Hit& h = g.hits[i];
+            if (h.row == was.row && h.opt == was.opt && h.kind == was.kind) return static_cast<int>(i);
+        }
+        return -1;
+    };
+    if (k.drag && g.dragHit >= 0) g.dragHit = find(k.dragHit);
+    if (k.hover && g.hoverHit >= 0) g.hoverHit = find(k.hoverHit);
+}
+
 struct SecScroll {
     m3e::Spring scroll{m3e::SpringSpec{1.0, 420}};  // no overshoot: the page must not bounce past the section
     m3e::FrameClock clock;
