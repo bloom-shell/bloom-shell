@@ -57,6 +57,8 @@
 #include "xdg-shell-client-protocol.h"
 #include "hidpi.h"
 #include "framepace.h"
+#include "m3e/m3e.h"
+#include "m3qr.h"
 #include "text-input-unstable-v3-client-protocol.h"
 
 static cairo_t* mkcr(cairo_surface_t* s) {
@@ -545,6 +547,7 @@ Rect imeCaretFor(const std::string& value, size_t at, Rect field, double px) {
 #include "tools/page_keybinds.inc"
 #include "tools/page_phone.inc"
 #include "tools/page_score.inc"
+#include "tools/page_qr.inc"
 // Workers get their own data snapshots and never touch page or Wayland state.
 template<class F>
 auto sampleInBackground(F read) {
@@ -634,6 +637,7 @@ int buildPages() {
     g.ownedPages[Autostart] = std::make_unique<AutostartPage>();
     g.ownedPages[Phone] = std::make_unique<PhonePage>();
     g.ownedPages[Score] = std::make_unique<ScorePage>();
+    g.ownedPages[Qr] = std::make_unique<QrPage>();
     filterToolsPages();
     return requested < 0 ? -1 : visiblePage(g.ownedPages[requested].get());
 }
