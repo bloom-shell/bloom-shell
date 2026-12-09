@@ -42,7 +42,7 @@ std::string configPath() {
     return access(now.c_str(), F_OK) == 0 ? now : projectDir() + "/assets/default-config.json";
 }
 bool jsonValue(const std::string& text, const std::string& key, std::string& out) {
-    const size_t k = text.find("\"" + key + "\"");
+    const size_t k = text.find("\"" + key + "\":");
     const size_t colon = k == std::string::npos ? k : text.find(':', k);
     if (colon == std::string::npos) return false;
     size_t i = colon + 1;

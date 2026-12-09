@@ -107,7 +107,7 @@ std::string readManaged() {
     ss << f.rdbuf();
     return ss.str();
 }
-bool isManagedKey(const std::string& key) { return readManaged().find("\"" + key + "\"") != std::string::npos; }
+bool isManagedKey(const std::string& key) { return readManaged().find("\"" + key + "\":") != std::string::npos; }
 
 std::string assetsDir();
 std::string expandHome(const std::string& path);
@@ -145,7 +145,7 @@ void migrateConfig() {
 }
 
 bool readIntKey(const std::string& text, const char* key, int& out) {
-    const size_t k = text.find(std::string("\"") + key + "\"");
+    const size_t k = text.find(std::string("\"") + key + "\":");
     if (k == std::string::npos) return false;
     const size_t colon = text.find(':', k);
     if (colon == std::string::npos) return false;
@@ -154,7 +154,7 @@ bool readIntKey(const std::string& text, const char* key, int& out) {
 }
 
 bool readStringKey(const std::string& text, const char* key, std::string& out) {
-    const size_t k = text.find(std::string("\"") + key + "\"");
+    const size_t k = text.find(std::string("\"") + key + "\":");
     if (k == std::string::npos) return false;
     const size_t colon = text.find(':', k);
     const size_t q1 = colon == std::string::npos ? colon : text.find('"', colon);
@@ -165,7 +165,7 @@ bool readStringKey(const std::string& text, const char* key, std::string& out) {
 }
 
 bool readStringArray(const std::string& text, const char* key, std::vector<std::string>& out, size_t from = 0) {
-    const size_t k = text.find(std::string("\"") + key + "\"", from);
+    const size_t k = text.find(std::string("\"") + key + "\":", from);
     if (k == std::string::npos) return false;
     const size_t open = text.find('[', k), close = text.find(']', k);
     if (open == std::string::npos || close == std::string::npos || close < open) return false;
