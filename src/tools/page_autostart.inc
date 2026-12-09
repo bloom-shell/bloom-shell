@@ -16,10 +16,9 @@ struct AutostartPage final : ToolPage {
     std::vector<AsApp> rows;
     std::vector<Hit> hits;
     Hover hover;
-    Elastic listScroll, pickScroll;
-    Rect listArea{}, pickArea{};
-    double listH = 0, pickH = 0;
-    std::map<std::string, cairo_surface_t*> icons;
+    Elastic listScroll;
+    Rect listArea{};
+    double listH = 0;
     Clock::time_point lastKey = Clock::now();
     bool lastCaret = true;
 
@@ -38,10 +37,7 @@ struct AutostartPage final : ToolPage {
     double capH = 0;
 
     // the picker
-    bool pick = false;
-    std::vector<AsDesk> installed;
-    std::string search;
-    size_t curSearch = 0;
+    ToolsAppPicker picker;
 
     std::string toast;
     Clock::time_point toastUntil{}, clearArmed{};  // clearArmed: "Remove all" waits for a second click until then
@@ -50,7 +46,7 @@ struct AutostartPage final : ToolPage {
     const char* icon() const override { return "rocket"; }
     void init() override { rows = asLoad(); }
     bool roundClip() const override { return false; }  // (the Add button sits in the top right corner)
-    bool animating() const override { return listScroll.busy() || pickScroll.busy() || capScroll.busy(); }
+    bool animating() const override { return listScroll.busy() || picker.scroll.busy() || capScroll.busy(); }
     bool grabsKeys() const override { return false; }
 
     // ---- small pieces (as in the Keybinds page) ----------------------------------------------------------------------------------
@@ -126,33 +122,6 @@ struct AutostartPage final : ToolPage {
     void say(const std::string& s) { toast = s; toastUntil = Clock::now() + std::chrono::milliseconds(3500); }
     void commit() { if (!asSave(rows)) say(asT("Could not save the list")); }
 
-    // The icon of an app (28 px), or a letter on a disc when the theme does not have it.
-    void drawAppIcon(cairo_t* cr, const std::string& iconName, const std::string& label, double cx, double cy, double size, double alpha) {
-        auto it = icons.find(iconName);
-        if (it == icons.end()) {  // the icon theme in use first (its own icon for the name), then the plain lookup
-            const std::string file = thLookupIcon(iconName, static_cast<int>(size) * 2);
-            cairo_surface_t* made = file.empty() ? nullptr : tkLoadIcon(file, static_cast<int>(size));
-            it = icons.emplace(iconName, made ? made : tkLoadIcon(iconName, static_cast<int>(size))).first;
-        }
-        cairo_surface_t* ic = it->second;
-        if (ic) {
-            cairo_save(cr);
-            cairo_translate(cr, cx - size / 2, cy - size / 2);
-            cairo_scale(cr, size / cairo_image_surface_get_width(ic), size / cairo_image_surface_get_height(ic));
-            cairo_set_source_surface(cr, ic, 0, 0);
-            cairo_pattern_set_filter(cairo_get_source(cr), CAIRO_FILTER_BEST);
-            cairo_paint_with_alpha(cr, alpha);
-            cairo_restore(cr);
-            return;
-        }
-        src(cr, g.color("primary_container"), alpha);
-        cairo_arc(cr, cx, cy, size / 2 + 2, 0, 2 * M_PI);
-        cairo_fill(cr);
-        const std::string letter = label.empty() ? "?" : label.substr(0, 1);
-        double tw = 0, th = 0;
-        measure(letter, 17, true, 0, tw, th);
-        text(cr, letter, cx - tw / 2, cy - th / 2, 17, true, g.color("on_primary_container"), 0, alpha);
-    }
     // What is shown under the name: the command, or for an app started through its desktop entry, the entry's file.
     static std::string cmdText(const std::string& cmd) {
         if (cmd.rfind("gio launch '", 0) != 0 || cmd.back() != '\'') return cmd;
@@ -172,7 +141,7 @@ struct AutostartPage final : ToolPage {
         cairo_fill(cr);
         // the order, as a number
         text(cr, std::to_string(i + 1), r.x + 18, r.y + (r.h - 18) / 2, 15, true, g.color("on_surface_variant"), 0, 0.7 * al);
-        drawAppIcon(cr, a.icon, a.name, r.x + 62, r.y + r.h / 2, 30, al);
+        picker.drawAppIcon(cr, a.icon, a.name, r.x + 62, r.y + r.h / 2, 30, al);
         // the right side: switch, up, down, edit, delete
         double xr = r.x + r.w - 12;
         const Rect del{xr - 34, r.y + (r.h - 34) / 2, 34, 34};
@@ -331,70 +300,6 @@ struct AutostartPage final : ToolPage {
         }
     }
 
-    // ---- the picker ------------------------------------------------------------------------------------------------------------------
-    static std::string lower(std::string s) {
-        for (char& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-        return s;
-    }
-    std::vector<int> pickMatches() const {
-        std::vector<int> out;
-        const std::string q = lower(search);
-        for (size_t i = 0; i < installed.size(); i++) {
-            if (q.empty() || lower(installed[i].name).find(q) != std::string::npos || lower(installed[i].id).find(q) != std::string::npos) out.push_back(static_cast<int>(i));
-        }
-        return out;
-    }
-    void drawPicker(cairo_t* cr, Rect r) {
-        hits.push_back({r, PickScrim, 0});
-        src(cr, Color{0, 0, 0}, 0.5);
-        rrect(cr, r.x, r.y, r.w, r.h, 28);
-        cairo_fill(cr);
-        const double cw = std::min(640.0, r.w - 48), ch = std::min(r.h - 20, 640.0);
-        const Rect card{r.x + (r.w - cw) / 2, r.y + (r.h - ch) / 2, cw, ch};
-        hits.push_back({card, PickCard, 0});
-        src(cr, g.color("surface_container_high"));
-        rrect(cr, card.x, card.y, card.w, card.h, 30);
-        cairo_fill(cr);
-        const double pad = 26;
-        text(cr, asT("Choose an app"), card.x + pad, card.y + 22, 22, true, g.color("on_surface"));
-        const Rect close{card.x + card.w - pad - 36, card.y + 16, 40, 40};
-        iconBtn(cr, close, "close-circle", g.color("on_surface_variant"), hot(close, PickClose));
-        field(cr, {card.x + pad, card.y + 68, card.w - 2 * pad, 46}, search, asT("Search apps"), true, PickItem, -1, curSearch);
-        // the footer: a command that is not in the list
-        const double fy = card.y + card.h - 74;
-        const std::string cl = asT("Other command");
-        const Rect custom{card.x + pad, fy + 6, pillW(cl, true) + 8, 48};
-        pill(cr, custom, cl, "add-circle", g.color("surface_container_highest"), g.color("on_surface"), hot(custom, PickCustom));
-        pickArea = {card.x + pad, card.y + 126, card.w - 2 * pad, fy - 8 - (card.y + 126)};
-        cairo_save(cr);
-        cairo_rectangle(cr, pickArea.x, pickArea.y, pickArea.w, pickArea.h);
-        cairo_clip(cr);
-        const std::vector<int> m = pickMatches();
-        const double rowH = 52;
-        pickH = m.size() * rowH;
-        pickScroll.max = std::max(0.0, pickH - pickArea.h);
-        pickScroll.fit();
-        double y = pickArea.y - pickScroll.off();
-        for (const int i : m) {
-            if (y + rowH > pickArea.y && y < pickArea.y + pickArea.h) {
-                const AsDesk& a = installed[static_cast<size_t>(i)];
-                const Rect row{pickArea.x, y, pickArea.w, rowH - 4};
-                if (hot(row, PickItem, i) && pickArea.contains(g.px - kPad, g.py - kBarH)) { src(cr, g.color("on_surface"), 0.08); rrect(cr, row.x, row.y, row.w, row.h, 16); cairo_fill(cr); }
-                drawAppIcon(cr, a.icon, a.name, row.x + 28, row.y + row.h / 2, 28, 1);
-                trLine(cr, a.name, row.x + 56, row.y + 8, row.w - 70, 15, true, g.color("on_surface"));
-                trLine(cr, a.id, row.x + 56, row.y + 28, row.w - 70, 12, false, g.color("on_surface_variant"), 0.7);
-            }
-            y += rowH;
-        }
-        if (m.empty()) {
-            const std::string e = asT("No apps found");
-            double tw = 0, th = 0;
-            measure(e, 16, true, 0, tw, th);
-            text(cr, e, pickArea.x + (pickArea.w - tw) / 2, pickArea.y + 40, 16, true, g.color("on_surface_variant"));
-        }
-        cairo_restore(cr);
-    }
-
     // ---- "Save open apps" ------------------------------------------------------------------------------------------------------------
     int capCount() const {
         int n = 0;
@@ -462,7 +367,7 @@ struct AutostartPage final : ToolPage {
             src(cr, over && !o.dup ? mix(g.color("on_surface"), g.color("surface_container"), 0.06) : g.color("surface_container"));
             rrect(cr, row.x, row.y, row.w, row.h, 18);
             cairo_fill(cr);
-            drawAppIcon(cr, o.app.icon, o.app.name, row.x + 30, row.y + row.h / 2, 28, al);
+            picker.drawAppIcon(cr, o.app.icon, o.app.name, row.x + 30, row.y + row.h / 2, 28, al);
             const Rect sw{row.x + row.w - 12 - 42, row.y + (row.h - 24) / 2, 42, 24};
             toggle(cr, sw, capOn[i] && !o.dup, false);
             const std::string wl = o.dup ? asT("Already in the list") : wsText(o.app.ws);
@@ -501,7 +406,7 @@ struct AutostartPage final : ToolPage {
         drawList(cr, {0, 70, r.w, r.h - 70});
         drawToast(cr, r);
         if (dlg) drawDialog(cr, r);
-        else if (pick) drawPicker(cr, r);
+        else if (picker.open) picker.draw<true>(*this, cr, r);
         else if (cap) drawCapture(cr, r);
     }
 
@@ -510,9 +415,9 @@ struct AutostartPage final : ToolPage {
         for (auto it = hits.rbegin(); it != hits.rend(); ++it) {
             if (!it->r.contains(x, y)) continue;
             if (it->id == DlgCard || it->id == PickCard || it->id == CapCard) return {};  // (a click on the card is not a click on the scrim)
-            if ((dlg || pick || cap) && it->id < DlgScrim) continue;
+            if ((dlg || picker.open || cap) && it->id < DlgScrim) continue;
             if (cap && it->id == CapToggle && !capArea.contains(x, y)) continue;
-            if (pick && !dlg && it->id == PickItem && it->arg >= 0 && !pickArea.contains(x, y)) continue;
+            if (picker.open && !dlg && it->id == PickItem && it->arg >= 0 && !picker.area.contains(x, y)) continue;
             if (it->id == Row || it->id == RowToggle || it->id == RowUp || it->id == RowDown || it->id == RowEdit || it->id == RowDel) { if (!listArea.contains(x, y)) continue; }
             return {it->id, it->arg};
         }
@@ -538,7 +443,7 @@ struct AutostartPage final : ToolPage {
 
     void openEditor(int idx, const AsApp& draft) {
         dlg = true;
-        pick = false;
+        picker.open = false;
         dlgIdx = idx;
         d = draft;
         focus = 1;
@@ -546,13 +451,6 @@ struct AutostartPage final : ToolPage {
         curCmd = d.cmd.size();
     }
     void closeEditor() { dlg = false; dlgIdx = -1; }
-    void openPicker() {
-        if (installed.empty()) installed = asInstalled();
-        pick = true;
-        search.clear();
-        curSearch = 0;
-        pickScroll.reset();
-    }
     void saveEditor() {
         if (!valid()) return;
         d.name = asClean(d.name);
@@ -570,8 +468,8 @@ struct AutostartPage final : ToolPage {
         say(asT("App removed"));
     }
     void choose(int i) {
-        if (i < 0 || i >= static_cast<int>(installed.size())) return;
-        const AsDesk& a = installed[static_cast<size_t>(i)];
+        if (i < 0 || i >= static_cast<int>(picker.installed.size())) return;
+        const AsDesk& a = picker.installed[static_cast<size_t>(i)];
         AsApp n;
         n.name = a.name;
         n.icon = a.icon;
@@ -581,7 +479,7 @@ struct AutostartPage final : ToolPage {
 
     bool act(const Hover& h) {
         switch (h.id) {
-            case Add: openPicker(); break;
+            case Add: picker.show(); break;
             case SaveOpen: openCapture(); break;
             case CapScrim: case CapCancel: cap = false; break;
             case CapToggle: if (h.arg >= 0 && h.arg < static_cast<int>(caps.size()) && !caps[static_cast<size_t>(h.arg)].dup) capOn[static_cast<size_t>(h.arg)] = !capOn[static_cast<size_t>(h.arg)]; break;
@@ -600,7 +498,7 @@ struct AutostartPage final : ToolPage {
             case DlgDelete: { const int i = dlgIdx; closeEditor(); removeRow(i); break; }
             case DlgField: focus = h.arg; break;
             case DlgWs: d.ws = std::clamp(h.arg, kAsSpecial, kAsMaxWs); break;
-            case PickScrim: case PickClose: pick = false; break;
+            case PickScrim: case PickClose: picker.open = false; break;
             case PickItem: if (h.arg >= 0) choose(h.arg); break;
             case PickCustom: openEditor(-1, AsApp{}); break;
             default: return false;
@@ -626,7 +524,7 @@ struct AutostartPage final : ToolPage {
     bool scroll(double x, double y, double dy) override {
         if (dlg) return false;
         if (cap) { if (capArea.contains(x, y)) { capScroll.by(dy * 3); return true; } return false; }
-        if (pick) { if (pickArea.contains(x, y)) { pickScroll.by(dy * 3); return true; } return false; }
+        if (picker.open) { if (picker.area.contains(x, y)) { picker.scroll.by(dy * 3); return true; } return false; }
         if (listArea.contains(x, y)) { listScroll.by(dy * 3); return true; }
         return false;
     }
@@ -659,11 +557,11 @@ struct AutostartPage final : ToolPage {
         return true;
     }
     bool imeContext(ImeContext& context) override {
-        if (cap || (!dlg && !pick)) return false;
-        const auto& value = !dlg ? search : focus == 1 ? d.name : d.cmd;
-        const size_t cursor = !dlg ? curSearch : focus == 1 ? curName : curCmd;
+        if (cap || (!dlg && !picker.open)) return false;
+        const auto& value = !dlg ? picker.search : focus == 1 ? d.name : d.cmd;
+        const size_t cursor = !dlg ? picker.curSearch : focus == 1 ? curName : curCmd;
         for (const auto& hit : hits) {
-            if ((dlg && hit.id == DlgField && hit.arg == focus) || (!dlg && pick && hit.id == PickItem && hit.arg == -1)) {
+            if ((dlg && hit.id == DlgField && hit.arg == focus) || (!dlg && picker.open && hit.id == PickItem && hit.arg == -1)) {
                 context = imeField(value, cursor, imeCaretFor(value, cursor,
                     {hit.r.x + 16, hit.r.y, hit.r.w - 32, hit.r.h}, 15));
                 return true;
@@ -673,7 +571,7 @@ struct AutostartPage final : ToolPage {
     }
     void imeEdit(const ImeEdit& edit) override {
         lastKey = Clock::now();
-        if (!dlg) { if (applyImeText(search, curSearch, edit, 60)) pickScroll.reset(); }
+        if (!dlg) { if (applyImeText(picker.search, picker.curSearch, edit, 60)) picker.scroll.reset(); }
         else if (focus == 1) applyImeText(d.name, curName, edit, 80);
         else if (focus == 2) applyImeText(d.cmd, curCmd, edit, 600);
     }
@@ -691,11 +589,11 @@ struct AutostartPage final : ToolPage {
             if (k.sym == XKB_KEY_Return || k.sym == XKB_KEY_KP_Enter) { if (capCount() > 0) addCaptured(); return true; }
             return false;
         }
-        if (pick) {
-            if (k.sym == XKB_KEY_Escape) { pick = false; return true; }
-            if (k.sym == XKB_KEY_Return || k.sym == XKB_KEY_KP_Enter) { const std::vector<int> m = pickMatches(); if (!m.empty()) choose(m[0]); return true; }
-            const bool used = typeInto(search, curSearch, k, 60);
-            if (used) pickScroll.reset();
+        if (picker.open) {
+            if (k.sym == XKB_KEY_Escape) { picker.open = false; return true; }
+            if (k.sym == XKB_KEY_Return || k.sym == XKB_KEY_KP_Enter) { const std::vector<int> m = picker.matches(); if (!m.empty()) choose(m[0]); return true; }
+            const bool used = typeInto(picker.search, picker.curSearch, k, 60);
+            if (used) picker.scroll.reset();
             return used;
         }
         if (k.sym == XKB_KEY_Page_Down) { listScroll.by(listArea.h * 0.8); return true; }
@@ -705,7 +603,7 @@ struct AutostartPage final : ToolPage {
 
     bool tick() override {
         bool changed = listScroll.step();
-        if (pickScroll.step()) changed = true;
+        if (picker.scroll.step()) changed = true;
         if (capScroll.step()) changed = true;
         if (!toast.empty() && Clock::now() >= toastUntil) { toast.clear(); changed = true; }
         if (clearArmed != Clock::time_point{} && Clock::now() >= clearArmed) { clearArmed = {}; changed = true; }

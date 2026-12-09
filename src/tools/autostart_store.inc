@@ -74,9 +74,13 @@ std::string asExec(const std::string& exec) {
 }
 
 // The command that starts an app of a desktop entry: `gio launch` reads the file as the desktop does (its Exec quoting and escapes, Path, the terminal).
-std::string asLaunch(const std::string& desktopFile) {
+std::string asLaunch(const std::string& desktopFile, bool escapeKeybindPlaceholders = false) {
     std::string q = "'";
-    for (const char c : desktopFile) { if (c == '\'') q += "'\\''"; else q += c; }
+    for (const char c : desktopFile) {
+        if (c == '\'') q += "'\\''";
+        else if (escapeKeybindPlaceholders && c == '{') q += "'\\{'";
+        else q += c;
+    }
     return "gio launch " + q + "'";
 }
 
