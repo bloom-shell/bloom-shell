@@ -647,3 +647,74 @@ bool bloomWritePng(cairo_surface_t* image, const std::string& file) {
     g_object_unref(pb);
     return ok;
 }
+
+// ---- The outline of the editor's text ---------------------------------------------------------------------------------------------------
+// A toggle after the sizes, apart from them as the sizes are from the colors: the letter A in the chosen color, outlined as the text will be.
+// Selected (the outline on) it sits on the sizes' selected circle.
+constexpr double kCapOutlineDot = 24, kCapOutlineGap = 18;
+constexpr int kCapOutlineStyle = kCapColors + kCapSizes;
+
+bool bloomCaptureTextOutline() { return bloomGet("captureTextOutline") != "0"; }
+
+Rect bloomCaptureOutlineRect(const CapGeom& g) {
+    const Rect& last = g.dot[kCapColors + kCapSizes - 1];
+    return {last.x + last.w + kCapOutlineGap, last.y, kCapOutlineDot, kCapOutlineDot};
+}
+
+void bloomCaptureStyleExtra(const Capture& c, CapGeom& g) {
+    if (!g.hasStyle || c.tool != bText) return;
+    const double extra = kCapOutlineGap + kCapOutlineDot;
+    const double x = std::clamp(std::round(g.style.x - extra / 2), 8.0, std::max(8.0, std::floor(c.w - g.style.w - extra - 8.0)));
+    const double dx = x - g.style.x;
+    g.style.x = x;
+    g.style.w += extra;
+    for (int i = 0; i < kCapColors + kCapSizes; i++) g.dot[i].x += dx;
+}
+
+int bloomCaptureStyleAt(const Capture& c, const CapGeom& g, double x, double y) {
+    if (!g.hasStyle || c.tool != bText) return -1;
+    return bloomCaptureOutlineRect(g).contains(x, y) ? kCapOutlineStyle : -1;
+}
+
+void bloomCaptureStylePaint(App& app, cairo_t* cr, const CapGeom& g) {
+    const Capture& c = app.cap;
+    if (c.tool != bText) return;
+    const Rect r = bloomCaptureOutlineRect(g);
+    const double cx = r.x + r.w / 2, cy = r.y + r.h / 2;
+    const bool on = bloomCaptureTextOutline(), hot = c.hoverStyle == kCapOutlineStyle;
+    if (on || hot) {
+        cairo_new_sub_path(cr);
+        cairo_arc(cr, cx, cy, r.w / 2, 0, 2 * M_PI);
+        setSource(cr, app.color(on ? "secondary_container" : "surface_container_highest"));
+        cairo_fill(cr);
+    }
+    const Color col = kCapPalette[c.colorIdx];
+    PangoLayout* lay = pango_cairo_create_layout(cr);
+    PangoFontDescription* fd = pango_font_description_from_string("Sans Bold");
+    pango_font_description_set_absolute_size(fd, 15 * PANGO_SCALE);
+    pango_layout_set_font_description(lay, fd);
+    pango_font_description_free(fd);
+    pango_layout_set_text(lay, "A", -1);
+    PangoRectangle ink;
+    pango_layout_get_pixel_extents(lay, &ink, nullptr);
+    cairo_move_to(cr, cx - ink.x - ink.width / 2.0, cy - ink.y - ink.height / 2.0);
+    pango_cairo_layout_path(cr, lay);
+    if (on) {  // (as the text draws it: white around a dark color, black around a light one)
+        setSource(cr, capLuma(col) < 0.5 ? Color{1, 1, 1} : Color{0, 0, 0}, 0.55);
+        cairo_set_line_width(cr, 2.5);
+        cairo_stroke_preserve(cr);
+    }
+    setSource(cr, col);
+    cairo_fill(cr);
+    g_object_unref(lay);
+}
+
+bool bloomCaptureStyleClick(App& app, int style) {
+    if (style != kCapOutlineStyle) return false;
+    const bool on = !bloomCaptureTextOutline();
+    setConfig(app, "captureTextOutline", on ? "1" : "0");
+    Capture& c = app.cap;
+    if (c.editing >= 0 && c.editing < static_cast<int>(c.items.size())) c.items[c.editing].outline = on;
+    captureRedraw(app);
+    return true;
+}

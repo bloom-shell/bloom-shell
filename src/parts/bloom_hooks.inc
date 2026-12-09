@@ -148,3 +148,13 @@ void bloomLayerFadeTick(App& app);
 void bloomTraySnap(cairo_t* cr, double& x, double& y);
 // The tinted tray (trayTint) as the QML shell drew it: the icon 80% desaturated, then 10% of on_surface over it (true: drawn).
 bool bloomTrayTint(cairo_t* cr, const App& app, cairo_surface_t* surf, double x, double y, double alpha);
+
+// The outline of the snip editor's text (bloom_capture.inc): a toggle after the sizes in the style bar while the Text tool is on, kept in
+// config.json (captureTextOutline). The bar made wider for it, the toggle under the pointer (style index kCapColors + kCapSizes, -1:
+// none), its paint, its click (true: taken), and whether new text gets the outline.
+struct CapGeom;
+void bloomCaptureStyleExtra(const Capture& c, CapGeom& g);
+int bloomCaptureStyleAt(const Capture& c, const CapGeom& g, double x, double y);
+void bloomCaptureStylePaint(App& app, cairo_t* cr, const CapGeom& g);
+bool bloomCaptureStyleClick(App& app, int style);
+bool bloomCaptureTextOutline();

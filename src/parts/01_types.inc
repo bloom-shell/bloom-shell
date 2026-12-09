@@ -953,6 +953,7 @@ struct CapAnnot {
     std::shared_ptr<cairo_surface_t> mosaic;
     double iw = 1, ih = 1;
     int block = 10;
+    bool outline = true;  // text: drawn with its contrasting outline (bloom_capture.inc)
 };
 
 struct CapWindow {
