@@ -31,6 +31,7 @@ struct Elastic {
     void by(double d) {
         if (max <= 0) return;
         sync();
+        if (band == 0 && glide == 0) last = Clock::now();  // at rest the loop slept: the glide starts now, not 50 ms into the past
         wheel = Clock::now();
         if (band != 0 && (band > 0) != (d > 0)) {  // going back: the stretch is given back first
             const double s = band > 0 ? 1 : -1, back = std::min(std::fabs(band), std::fabs(d));
