@@ -187,6 +187,7 @@ bool trayForward(const App& app, bool side) {
 void drawTrayGlyph(cairo_t* cr, const App& app, cairo_surface_t* surf, double x, double y, double alpha) {
     if (!surf) return;
     bloomTraySnap(cr, x, y);
+    if (app.cfg.trayTint && bloomTrayTint(cr, app, surf, x, y, alpha)) return;
     if (app.cfg.trayTint) {
         const Color c = app.color("on_surface");
         cairo_set_source_surface(cr, surf, x, y);

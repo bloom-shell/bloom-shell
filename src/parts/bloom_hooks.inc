@@ -146,3 +146,5 @@ void bloomLayerFadeTick(App& app);
 // A tray icon is a picture of whole pixels: its corner is put on the pixel grid (bloom_m3e_bar.inc), or the island layout's fractional places
 // sample it between pixels and it comes out soft.
 void bloomTraySnap(cairo_t* cr, double& x, double& y);
+// The tinted tray (trayTint) as the QML shell drew it: the icon 80% desaturated, then 10% of on_surface over it (true: drawn).
+bool bloomTrayTint(cairo_t* cr, const App& app, cairo_surface_t* surf, double x, double y, double alpha);
