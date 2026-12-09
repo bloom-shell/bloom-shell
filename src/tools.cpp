@@ -555,8 +555,6 @@ Rect imeCaretFor(const std::string& value, size_t at, Rect field, double px) {
 #include "tools/page_timers.inc"
 #include "tools/textbox.inc"
 #include "tools/page_units.inc"
-#include "tools/keybinds_store.inc"
-#include "tools/page_keybinds.inc"
 #include "tools/page_phone.inc"
 #include "tools/page_score.inc"
 // Workers get their own data snapshots and never touch page or Wayland state.
@@ -591,6 +589,9 @@ void drawSampleLoading(cairo_t* cr, Rect r) {
 #include "tools/page_power.inc"
 #include "tools/icon_theme.inc"
 #include "tools/autostart_store.inc"
+#include "tools/app_picker.inc"
+#include "tools/keybinds_store.inc"
+#include "tools/page_keybinds.inc"
 #include "tools/page_autostart.inc"
 
 struct EmptyToolsPage : ToolPage {
