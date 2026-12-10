@@ -439,6 +439,57 @@ void paintWallpaper(cairo_t* cr, int W, int H) {
     cairo_paint(cr);
 }
 
+// The desktop clock's "Pixel" face, vertical: hours over minutes in the chunky display digits, each cut out of the one before.
+// x, y: top-left of the 276 x 264 design box; scale: its size on screen.
+constexpr double kPixelNatW = 276, kPixelNatH = 264, kPixelClockScale = 1.2;
+void paintPixelClock(cairo_t* cr, const tm& lt, double x, double y, double scale) {
+    const double nw = kPixelNatW, nh = kPixelNatH;
+    const double tile = nw * 0.66, tileH = nh * 0.66, glyph = nh * 0.66, fringe = nw * 0.026;
+    const double gx[4] = {0, nw * 0.30, 0, nw * 0.30};
+    const double gy[4] = {nh * -0.04, nh * -0.04, nh * 0.42, nh * 0.42};
+    char hm[8];
+    std::snprintf(hm, sizeof hm, "%02d%02d", g_look.clock24 ? lt.tm_hour : (lt.tm_hour % 12 == 0 ? 12 : lt.tm_hour % 12), lt.tm_min);
+    cairo_save(cr);
+    cairo_translate(cr, x, y);
+    cairo_scale(cr, scale, scale);
+    PangoLayout* layout = pango_cairo_create_layout(cr);
+    PangoFontDescription* fd = pango_font_description_new();
+    pango_font_description_set_family(fd, kDisplayFamily);
+    pango_font_description_set_weight(fd, static_cast<PangoWeight>(1000));
+    pango_font_description_set_variations(fd, "wght=1000");
+    pango_font_description_set_absolute_size(fd, glyph * PANGO_SCALE);
+    pango_layout_set_font_description(layout, fd);
+    pango_font_description_free(fd);
+    const auto digitPath = [&](int i) {
+        const char one[2] = {hm[i], 0};
+        pango_layout_set_text(layout, one, -1);
+        int lw = 0, lh = 0;
+        pango_layout_get_pixel_size(layout, &lw, &lh);
+        cairo_move_to(cr, gx[i] + (tile - lw) / 2.0, gy[i] + (tileH - lh) / 2.0);
+        pango_cairo_layout_path(cr, layout);
+    };
+    const Color soft = color("primary_container"), bold = color("primary");
+    cairo_push_group(cr);
+    for (int i = 0; i < 4; i++) {
+        if (i > 0) {
+            digitPath(i);
+            cairo_set_operator(cr, CAIRO_OPERATOR_CLEAR);
+            cairo_set_line_width(cr, fringe * 2);
+            cairo_set_line_join(cr, CAIRO_LINE_JOIN_ROUND);
+            cairo_stroke_preserve(cr);
+            cairo_fill(cr);
+            cairo_set_operator(cr, CAIRO_OPERATOR_OVER);
+        }
+        digitPath(i);
+        src(cr, i == 0 || i == 3 ? soft : bold);
+        cairo_fill(cr);
+    }
+    cairo_pop_group_to_source(cr);
+    cairo_paint(cr);
+    g_object_unref(layout);
+    cairo_restore(cr);
+}
+
 void paintFrame(cairo_t* cr, int W, int H, Output* o) {
     if (o) o->zones.clear();
     const double k = revealK();
@@ -467,36 +518,26 @@ void paintFrame(cairo_t* cr, int W, int H, Output* o) {
     tm lt{};
     localtime_r(&now, &lt);
     char buf[64];
-    std::strftime(buf, sizeof buf, g_look.clock24 ? "%H" : "%I", &lt);
-    const std::string hh = buf;
-    std::strftime(buf, sizeof buf, "%M", &lt);
-    const std::string mm = buf;
-    const std::string& period = g_look.clockPeriods[lt.tm_hour >= 12];
-    const double cfs = 140 * S;
-    const TextSize hhS = text(cr, hh, 0, 0, cfs, true, onSurf, 1, false);
-    const TextSize mmS = text(cr, mm, 0, 0, cfs, true, onSurfVar, 1, false);
-    const TextSize perS = g_look.clock24 ? TextSize{} : text(cr, period, 0, 0, 30 * S, true, onSurfVar, 1, false);
     std::strftime(buf, sizeof buf, "%A, %b %-d", &lt);
     const std::string dateText = upper(buf);
     const TextSize dateS = text(cr, dateText, 0, 0, 11 * S, true, onSurf, 1, false, 0.12);
     const double pillW = dateS.w + 32 * S;
-    double leftW = std::max({double(hhS.w), double(mmS.w) + (g_look.clock24 ? 0 : 12 * S + perS.w), pillW});
-    const double clockBlockH = hhS.h * 2 - 24 * S;
+    const double clockScale = kPixelClockScale * S, clockBlockW = kPixelNatW * clockScale, clockBlockH = kPixelNatH * clockScale;
+    double leftW = std::max(clockBlockW, pillW);
     const double leftH = clockBlockH + 24 * S + 44 * S;
     const double rightH = 14 * S + 24 * S + 168 * S + 24 * S + 180 * S;
     const double topY = (H - std::max(leftH, rightH)) / 2;
     const double leftX = std::max(8.0, (W - (leftW + 96 * S + 376 * S)) / 2);
     const double rightX = leftX + leftW + 96 * S;
 
-    text(cr, hh, leftX, topY, cfs, true, onSurf);
-    text(cr, mm, leftX, topY + hhS.h - 24 * S, cfs, true, onSurfVar);
-    if (!g_look.clock24) text(cr, period, leftX + mmS.w + 12 * S, topY + hhS.h - 24 * S + mmS.h - perS.h, 30 * S, true, onSurfVar);
+    paintPixelClock(cr, lt, leftX + (leftW - clockBlockW) / 2, topY, clockScale);
     {
         const double pillY = topY + clockBlockH + 24 * S;
-        rrect(cr, leftX, pillY, pillW, 44 * S, 22 * S);
+        const double pillX = leftX + (leftW - pillW) / 2;
+        rrect(cr, pillX, pillY, pillW, 44 * S, 22 * S);
         srcRole(cr, "surface_container_high", 0.95);
         cairo_fill(cr);
-        text(cr, dateText, leftX + (pillW - dateS.w) / 2, pillY + (44 * S - dateS.h) / 2, 11 * S, true, onSurf, 1, true, 0.12);
+        text(cr, dateText, pillX + (pillW - dateS.w) / 2, pillY + (44 * S - dateS.h) / 2, 11 * S, true, onSurf, 1, true, 0.12);
     }
 
     text(cr, "QUICK SETTINGS", rightX, topY, 11 * S, true, onSurfVar, 1, true, 0.14);

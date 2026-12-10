@@ -540,6 +540,7 @@ std::vector<Page> makePages() {
         {Toggle, "unlockKeyring", "Unlock the keyring", "When you unlock the lock screen, also unlock the password keyring (gnome-keyring) with the same password, so apps do not ask for it again. Your API keys for the online wallpapers live there.", {}},
         {Toggle, "lockPlayer", "Show the player", "While music plays, the lock screen shows the title, the artist and the controls on the right side.", {}},
         {Choice, "lockScreens", "Lock screen monitors", "Pick the screens that show the full lock screen. Other screens show the dimmed wallpaper.", {}},
+        {Toggle, "sys:greeter", "Login screen", "The end4pC screen you see when the computer starts, instead of the text login. It asks for your password and takes over from the next boot. Turn it off to go back to the login you had.", {}},
         {Toggle, "dock", "Dock", "A floating dock at the edge of the screen with your pinned apps and the ones that are open."},
         {Choice, "dockPosition", "Position", "Which edge of the screen the dock sits on.", {{"bottom", "Bottom"}, {"left", "Left"}, {"right", "Right"}, {"top", "Top"}}},
         {Choice, "dockScreen", "Dock on screen", "The screen where the dock is shown.", {}},
@@ -737,7 +738,7 @@ std::vector<Page> makePages() {
         else if (pg.name == "Mango") sections(pg, {{"mango:gapsIn", "Layout"}, {"mango:radius", "Windows"}, {"mango:follow", "Behavior"}, {"mango:anim", "Animations"}, {"mango:repeatDelay", "Input"}, {"mango:cursorSize", "Cursor"}, {"mangoReset", "Reset"}});
         else if (pg.name == "Desktop") sections(pg, {{"wallpaperTransition", "Wallpaper"}, {"centeredWallpaper", "Centered wallpaper"}, {"collageMonitor", "Multiple wallpapers"}, {"wcards", "Widgets"}, {"cookieSides", "Cookie clock"}, {"visualizerFps", "Visualizer"}, {"customTextFont", "Text"}});
         else if (pg.name == "System") sections(pg, {{"sys:cursor", "Cursor"}, {"sys:icons", "Icons"}, {"sys:font", "Fonts"}, {"sys:app:browser", "Default Apps"}, {"screenshotDir", "Capture"}, {"doNotDisturb", "Notifications"}, {"periphSummary", "Devices"}});
-        else if (pg.name == "Interface") sections(pg, {{"animEnabled", "Animations"}, {"wallpaperGpuTransitions", "Rendering"}, {"hotCorners", "Hot Corners"}, {"controlCenterShortcutPosition", "Control center"}, {"lockOnStart", "Lock screen"}, {"dock", "Dock"}, {"osdPosition", "OSD"}, {"overviewLive", "Overview"}, {"switcherStyle", "Window switcher"}, {"magnifier", "Accessibility"}});
+        else if (pg.name == "Interface") sections(pg, {{"animEnabled", "Animations"}, {"wallpaperGpuTransitions", "Rendering"}, {"hotCorners", "Hot Corners"}, {"controlCenterShortcutPosition", "Control center"}, {"lockOnStart", "Lock screen"}, {"sys:greeter", "Login screen"}, {"dock", "Dock"}, {"osdPosition", "OSD"}, {"overviewLive", "Overview"}, {"switcherStyle", "Window switcher"}, {"magnifier", "Accessibility"}});
         else if (pg.name == "Services") sections(pg, {{"weatherUnit", "Weather"}, {"updatesEnable", "Updates"}, {"lyricsProvider", "Lyrics"}, {"webappAdd", "Webapps"}, {"searchEngine", "Search"}, {"scoreOdds", "Score"}});
         // Every dropdown of System and the font of the shell has the same width: it must not depend on the options, which arrive later (the list of installed
         // fonts is read when the page opens), or the button grows when they do.
@@ -1531,7 +1532,7 @@ bool mangoPoll() {
 }
 
 bool g_sysLoaded = false;
-bool g_sysHasPower = false, g_sysHasTime = false;
+bool g_sysHasPower = false, g_sysHasTime = false, g_sysHasGreeter = false;
 std::string sysCmd(const std::string& script, const std::string& args) { return "python3 -I '" + scriptPath(script.c_str()) + "' " + args + " 2>/dev/null"; }
 std::string g_sysBundle;
 std::thread g_sysThread;
@@ -1575,7 +1576,7 @@ void loadSystem() {
                 r.opts.push_back({bar == std::string::npos ? line : line.substr(0, bar), bar == std::string::npos ? line : line.substr(bar + 1)});
             }
         }
-    for (const char* name : {"get-appearance", "get-apps", "get-audio", "get-time"})
+    for (const char* name : {"get-appearance", "get-apps", "get-audio", "get-time", "get-greeter"})
         for (const std::string& l : sec[name]) {
             const size_t eq = l.find('=');
             if (eq == std::string::npos) continue;
@@ -1585,6 +1586,7 @@ void loadSystem() {
     g.val["sys:power"] = power;
     g_sysHasPower = !power.empty();
     g_sysHasTime = g.val.count("sys:timezone") && !g.val["sys:timezone"].empty();
+    g_sysHasGreeter = g.val.count("sys:greeter") && !g.val["sys:greeter"].empty();
     g.dirty = true;
 }
 std::string shq(const std::string& v);
@@ -1738,6 +1740,7 @@ void sysSend(const std::string& key, const std::string& value) {
         // (the shell is told when the zone is changed, so its clocks follow at once; it also notices it by itself within a minute)
         cmd = sysCmd("system_session.py", "--time-zone " + shq(value)) + "; " + shq(bin) + " tzsync >/dev/null 2>&1";
     }
+    else if (key == "sys:greeter") cmd = sysCmd("system_session.py", "--greeter-set " + std::string(value == "1" ? "1" : "0"));
     else if (key == "sys:ntp") cmd = sysCmd("system_session.py", "--time-ntp " + std::string(value == "1" ? "1" : "0"));
     if (!cmd.empty()) spawn({"bash", "-c", cmd});
 }
@@ -3039,6 +3042,7 @@ bool rowAvailable(const Row& r) {
     if (r.key == "clockDaily") return g.val["clockStyle"] == "daily";
     if (r.key == "clockPixel") return g.val["clockStyle"] == "pixel";
     if (r.key == "sys:power") return g_sysHasPower;
+    if (r.key == "sys:greeter") return g_sysHasGreeter;
     if (r.key == "sys:timezone" || r.key == "sys:ntp") return g_sysHasTime;
     if (r.key == "centeredWallpaperShape" || r.key == "centeredWallpaperColor" || r.key == "centeredWallpaperSize") return g.val["centeredWallpaper"] == "1";
     if (r.key == "collageMonitor") return g.val["perMonitorWallpapers"] == "1" && g_screens.size() > 1;
