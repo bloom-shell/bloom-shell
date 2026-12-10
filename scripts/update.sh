@@ -12,7 +12,7 @@ set -euo pipefail
 PROJECT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 BUILD="$PROJECT/build"
 ROLLBACK="$BUILD/.rollback"
-BINS=(end4pC end4pC-settings end4pC-tools end4pC-lock end4pC-play3r end4pC-fil3s end4pC-t3xt end4pC-imag3s end4pC-calculat3 end4pC-view3r end4pC-part3d end4pC-part3d-write end4pC-vid3os end4pC-softwar3)
+BINS=(end4pC end4pC-settings end4pC-tools end4pC-lock end4pC-greet end4pC-play3r end4pC-fil3s end4pC-t3xt end4pC-imag3s end4pC-calculat3 end4pC-view3r end4pC-part3d end4pC-part3d-write end4pC-vid3os end4pC-softwar3)
 
 if [ -t 1 ]; then B=$'\e[1m'; G=$'\e[32m'; R=$'\e[31m'; N=$'\e[0m'; else B= G= R= N=; fi
 die() { echo "${R}error:${N} $*" >&2; exit 1; }

@@ -94,6 +94,7 @@ Binaries produced in `build/`:
 | `end4pC-vid3os` | The video player (needs `libmpv`, in the `mpv` package) |
 | `end4pC-softwar3` | The software store (uses `flatpak`, `pacman`, and `yay` or `paru` for the AUR, if you have them) |
 | `end4pC-lock` | The lock screen |
+| `end4pC-greet` | The greetd login screen (optional; see [installer/greetd](../installer/greetd/README.md)) |
 
 <details>
 <summary><b>Connect Hyprland</b></summary>
@@ -136,6 +137,10 @@ It follows the `stable` branch (`git fetch` + fast-forward, then `ninja`) and on
 ### Lock screen
 
 The lock screen checks your password through PAM. It uses `/etc/pam.d/end4pC-lock` if it exists, otherwise `hyprlock`, otherwise `login`, so on most systems it works without setup.
+
+### Login screen (greetd)
+
+`end4pC-greet` is a greetd greeter with the lock screen's face, drawn inside a private mango/niri/Hyprland/sway host that `greet-session` spawns per boot. Try it over your session with `end4pC-greet --demo` (password `end4pC`), and install it with `installer/greetd/install-system.sh` (see [installer/greetd/README.md](../installer/greetd/README.md)). The shell publishes its colours and wallpaper to `/var/lib/end4pC-greet/look` on every theme change.
 
 ## Launch
 

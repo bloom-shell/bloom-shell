@@ -35,6 +35,8 @@ if [[ "$action" == external ]]; then
 fi
 # The palette written for the other programs (kitty...): only the templates switched on in Settings -> Appearance -> Templates.
 python3 -I "$HOME/.config/end4pC/scripts/templates.py" >/dev/null 2>&1 || true
+# The login screen's published look (/var/lib/end4pC-greet/look): a no-op when the greeter is not installed.
+if [ -x "$HOME/.config/end4pC/build/end4pC-greet" ]; then "$HOME/.config/end4pC/build/end4pC-greet" --sync >/dev/null 2>&1 || true; elif command -v end4pC-greet >/dev/null 2>&1; then end4pC-greet --sync >/dev/null 2>&1 || true; fi
 # The user's own matugen templates (~/.config/matugen/config.toml, for the apps the shell has no template for): the same wallpaper,
 # mode and type. With an accent, or a named theme (which matugen cannot read), they get a palette built from that colour instead.
 user_cfg="${XDG_CONFIG_HOME:-$HOME/.config}/matugen/config.toml"

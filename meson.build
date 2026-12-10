@@ -19,6 +19,9 @@ xkb = dependency('xkbcommon')  # turns key codes into text for the launcher's se
 scanner = find_program('wayland-scanner')
 xdg_xml = '/usr/share/wayland-protocols/stable/xdg-shell/xdg-shell.xml'
 layer_xml = '/usr/share/wlr-protocols/unstable/wlr-layer-shell-unstable-v1.xml'
+if not fs.exists(layer_xml)  # Void ships no wlr-protocols package: the vendored copy (v4; the shell binds v1)
+  layer_xml = meson.project_source_root() / 'protocols/wlr-layer-shell-unstable-v1.xml'
+endif
 cursor_xml = '/usr/share/wayland-protocols/staging/cursor-shape/cursor-shape-v1.xml'
 tablet_xml = '/usr/share/wayland-protocols/stable/tablet/tablet-v2.xml'
 lock_xml = '/usr/share/wayland-protocols/staging/ext-session-lock/ext-session-lock-v1.xml'  # cursor-shape refers to its types
@@ -86,6 +89,12 @@ executable('end4pC-lock-debug', 'src/lock.cpp', generated,
   dependencies: [wayland_client, pangocairo, pangoft2, fontconfig, gdkpixbuf, rsvg, xkb, pam, threads],
   install: false)
 
+# The greetd login screen (src/greet.cpp): the lock screen's face on layer-shell surfaces of the
+# greet-session's host compositor. Authentication goes to greetd, never to PAM directly, so no pam dep.
+executable('end4pC-greet', 'src/greet.cpp', generated,
+  dependencies: [wayland_client, pangocairo, pangoft2, fontconfig, gdkpixbuf, xkb, threads],
+  install: false)
+
 # Where the desktop widgets are placed on screens of many sizes (src/deskplace.h): `meson test -C build`, or tests/desk/run.sh
 test('deskplace', executable('deskplace-test', 'tests/desk/test_deskplace.cpp', install: false))
 
@@ -115,6 +124,9 @@ test('wsmonitors', executable('wsmonitors-test', 'tests/wsmonitors/test_wsmonito
 
 # The display name and the host name (src/identity.h): `meson test -C build`, or tests/identity/run.sh
 test('identity', executable('identity-test', 'tests/identity/test_identity.cpp', install: false))
+
+# The login screen's users, sessions, host configs and greetd wire shapes (src/greetdata.h, src/greetproto.h)
+test('greetdata', executable('greetdata-test', 'tests/greet/test_greetdata.cpp', install: false, dependencies: threads))
 
 # Headless media integration: real shell code with a temporary fake playerctl.
 test('media', executable('media-test', 'tests/media/test_media.cpp',
