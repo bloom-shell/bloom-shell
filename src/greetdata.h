@@ -197,7 +197,7 @@ inline std::string buildHyprlandConfig(const std::string& layout, const std::str
         if (okChars(layout, ",_-()", 120)) c += " kb_layout = " + quoteToml(layout) + ",";
         if (okChars(options, ",_-():", 200)) c += " kb_options = " + quoteToml(options) + ",";
         if (numlock) c += " numlock_by_default = true,";
-        c += " touchpad = { tap = true } },\n";
+        c += " touchpad = { tap_to_click = true } },\n";
     }
     c += "})\n";
     c += "hl.on(\"hyprland.start\", function() hl.exec_cmd(" + quoteToml(greeter) + ") end)\n";
