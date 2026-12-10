@@ -199,7 +199,7 @@ void switchTo(int i) {
     g.dirty = true;
 }
 void addEmptyDoc() {
-    g.docs.push_back(std::make_unique<t3::Doc>());
+    g.docs.push_back(std::make_shared<t3::Doc>());
     switchTo(static_cast<int>(g.docs.size()) - 1);
 }
 // Opens a file in a tab (or goes to the tab it is already in). A name that does not exist becomes a new file with that name.
@@ -208,7 +208,7 @@ void openPath(const std::string& given) {
     std::string path = fs::weakly_canonical(given, ec).string();
     if (ec) path = given;
     for (size_t i = 0; i < g.docs.size(); i++) if (g.docs[i]->path == path) { switchTo(static_cast<int>(i)); return; }
-    auto d = std::make_unique<t3::Doc>();
+    auto d = std::make_shared<t3::Doc>();
     std::string error;
     if (!fs::exists(path, ec)) { d->path = path; d->detect(); }
     else if (!d->load(path, error)) { say(fs::path(path).filename().string() + ": " + error); return; }
@@ -222,6 +222,10 @@ void openPath(const std::string& given) {
 }
 void closeDoc(int i) {
     if (i < 0 || i >= static_cast<int>(g.docs.size())) return;
+    if (g.dialogDoc.lock() == g.docs[static_cast<size_t>(i)]) {
+        g.dialog = Dlg::None;
+        g.dialogDoc.reset();
+    }
     g.docs.erase(g.docs.begin() + i);
     if (g.docs.empty()) addEmptyDoc();
     g.active = std::clamp(g.active > i ? g.active - 1 : g.active, 0, static_cast<int>(g.docs.size()) - 1);
@@ -230,38 +234,65 @@ void closeDoc(int i) {
     g.dirty = true;
 }
 
-// What to do once a save-as dialog has answered (the dialog runs on its own, so the window never freezes).
-enum class After { Nothing, CloseDoc, Quit };
-After g_after = After::Nothing;
-int g_afterDoc = -1;
 void closeWindowChecked();
 
-void startDialogThread(std::vector<std::string> argv, bool saving) {
-    std::thread([argv = std::move(argv), saving] {
+void startFileDialog(const fs::path& start, const std::shared_ptr<t3::Doc>& target = {}, After after = After::Nothing) {
+    if (g.fileDialog) { say(i18n::tr("Close the open file dialog first")); return; }
+    auto dialog = std::make_shared<FileDialog>();
+    dialog->saving = static_cast<bool>(target);
+    dialog->document = target;
+    dialog->after = after;
+    g.fileDialog = dialog;
+
+    const bool saving = dialog->saving;
+    const char* title = saving ? i18n::tr("Save As") : i18n::tr("Open files");
+    std::error_code ec;
+    const auto executable = fs::read_symlink("/proc/self/exe", ec);
+    std::vector<std::string> native;
+    if (!ec) {
+        native = {(executable.parent_path() / "bloom-fil3s").string(), "--pick", "--title", title};
+        if (saving) {
+            native.push_back("--save");
+            native.push_back(start.filename().string());
+        } else native.push_back("--multiple");
+        native.push_back("--");
+        native.push_back((saving ? start.parent_path() : start).string());
+    }
+    std::vector<std::string> fallback = {"zenity", "--file-selection", std::string("--title=") + title};
+    if (saving) fallback.insert(fallback.end(), {"--save", "--confirm-overwrite", "--filename=" + start.string()});
+    else fallback.insert(fallback.end(), {"--multiple", "--separator=\n", "--filename=" + (start / "").string()});
+
+    const int wakeFd = fcntl(g_wakeFd, F_DUPFD_CLOEXEC, 0);
+    std::thread([dialog, native = std::move(native), fallback = std::move(fallback), wakeFd] {
         bool ok = false;
-        std::string out = runCapture(argv, 0, ok);
-        while (!out.empty() && (out.back() == '\n' || out.back() == '\r')) out.pop_back();
+        int status = 127;
+        std::string paths;
+        if (!native.empty()) paths = runCapture(native, 0, ok, &status);
+        if (status != 0 && status != 1) paths = runCapture(fallback, 0, ok, &status);
+        if (!paths.empty() && paths.back() == '\n') paths.pop_back();
         {
-            std::lock_guard<std::mutex> lock(g.chosenMutex);
-            if (ok && !out.empty()) {
-                if (saving) g.chosenSave = out;
-                else { std::stringstream ss(out); std::string line; while (std::getline(ss, line)) if (!line.empty()) g.chosenOpen.push_back(line); }
-            } else if (saving) g.chosenSave = "\x01";  // cancelled: the pending action is dropped
+            std::lock_guard<std::mutex> lock(dialog->mutex);
+            dialog->paths = std::move(paths);
+            dialog->status = status;
         }
-        const char c = 1;
-        if (write(g_wakeFd, &c, 1) < 0) {}
+        if (wakeFd >= 0) {
+            const char c = 1;
+            if (write(wakeFd, &c, 1) < 0) {}
+            close(wakeFd);
+        }
     }).detach();
 }
+
 void chooseFiles() {
-    startDialogThread({"zenity", "--file-selection", "--multiple", "--separator=\n", "--title=T3xt"}, false);
+    startFileDialog(g.sideDir.empty() ? homeDir() : g.sideDir);
 }
 void saveDocAs(int i, After after = After::Nothing) {
     if (i < 0 || i >= static_cast<int>(g.docs.size())) return;
-    g_after = after;
-    g_afterDoc = i;
-    const t3::Doc& d = *g.docs[static_cast<size_t>(i)];
-    const std::string start = (d.path.empty() ? (g.sideDir.empty() ? homeDir() : g.sideDir) + "/" + d.title() : d.path);
-    startDialogThread({"zenity", "--file-selection", "--save", "--confirm-overwrite", "--filename=" + start, "--title=T3xt"}, true);
+    const auto& target = g.docs[static_cast<size_t>(i)];
+    if (target->readOnly) { say(i18n::tr("This file is read-only")); return; }
+    const fs::path dir = g.sideDir.empty() ? homeDir() : g.sideDir;
+    const fs::path start = target->path.empty() ? dir / target->title() : fs::path(target->path);
+    startFileDialog(start, target, after);
 }
 // Saves a document; an unnamed one asks for a name first. True when it was written right now.
 bool saveDoc(int i, After after = After::Nothing) {
@@ -274,13 +305,38 @@ bool saveDoc(int i, After after = After::Nothing) {
     g.dirty = true;
     return true;
 }
-void afterSaved() {
-    const After a = g_after;
-    const int i = g_afterDoc;
-    g_after = After::Nothing;
-    g_afterDoc = -1;
-    if (a == After::CloseDoc) closeDoc(i);
-    else if (a == After::Quit) closeWindowChecked();
+void finishFileDialog() {
+    if (!g.fileDialog) return;
+    const auto dialog = g.fileDialog;
+    std::string paths;
+    int status;
+    {
+        std::lock_guard<std::mutex> lock(dialog->mutex);
+        status = dialog->status;
+        if (status < 0) return;
+        paths = std::move(dialog->paths);
+    }
+    g.fileDialog.reset();
+    const auto target = dialog->document.lock();
+    if (status == 1 || (dialog->saving && !target)) return;
+    if (status != 0 || paths.empty()) { say(i18n::tr("Could not open the file dialog")); return; }
+    if (!dialog->saving) {
+        std::stringstream files(paths);
+        for (std::string path; std::getline(files, path);) if (!path.empty()) openPath(path);
+        return;
+    }
+
+    const auto tab = std::find(g.docs.begin(), g.docs.end(), target);
+    if (tab == g.docs.end()) return;
+    std::string error;
+    if (!target->save(paths, error)) { say(fs::path(paths).filename().string() + ": " + error); return; }
+
+    const int index = static_cast<int>(tab - g.docs.begin());
+    if (index == g.active) { g.sideDir.clear(); followActiveFile(); }
+    saveSession();
+    g.dirty = true;
+    if (dialog->after == After::CloseDoc) closeDoc(index);
+    else if (dialog->after == After::Quit) closeWindowChecked();
 }
 
 // Closing: a document with unsaved changes asks first.
@@ -288,27 +344,42 @@ void requestCloseDoc(int i) {
     if (i < 0 || i >= static_cast<int>(g.docs.size())) return;
     if (!g.docs[static_cast<size_t>(i)]->modified) { closeDoc(i); return; }
     g.dialog = Dlg::CloseTab;
-    g.dialogDoc = i;
+    g.dialogDoc = g.docs[static_cast<size_t>(i)];
     g.dirty = true;
 }
 void closeWindowChecked() {
     for (size_t i = 0; i < g.docs.size(); i++)
-        if (g.docs[i]->modified) { g.dialog = Dlg::Quit; g.dialogDoc = static_cast<int>(i); g.dirty = true; return; }
+        if (g.docs[i]->modified) { g.dialog = Dlg::Quit; g.dialogDoc = g.docs[i]; g.dirty = true; return; }
     g.running = false;
 }
 void dialogAnswer(int id) {
     const Dlg kind = g.dialog;
-    const int i = g.dialogDoc;
+    const auto target = g.dialogDoc.lock();
+    const auto tab = std::find(g.docs.begin(), g.docs.end(), target);
+    const After after = kind == Dlg::CloseTab ? After::CloseDoc : After::Quit;
+    if (id == DlgSave && tab != g.docs.end() && g.fileDialog) {
+        if (g.fileDialog->document.lock() == target) {
+            g.fileDialog->after = after;
+            g.dialog = Dlg::None;
+            g.dialogDoc.reset();
+            g.dirty = true;
+            return;
+        }
+        if (target->path.empty()) { say(i18n::tr("Close the open file dialog first")); return; }
+    }
     g.dialog = Dlg::None;
+    g.dialogDoc.reset();
     g.dirty = true;
-    if (id == DlgCancel || i < 0 || i >= static_cast<int>(g.docs.size())) return;
+    if (id == DlgCancel || tab == g.docs.end()) return;
+    const int i = static_cast<int>(tab - g.docs.begin());
     if (id == DlgDiscard) {
+        if (g.fileDialog && g.fileDialog->document.lock() == target) g.fileDialog->document.reset();
         if (kind == Dlg::CloseTab) closeDoc(i);
         else { g.docs[static_cast<size_t>(i)]->modified = false; closeWindowChecked(); }
         return;
     }
     // Save
-    if (saveDoc(i, kind == Dlg::CloseTab ? After::CloseDoc : After::Quit)) {
+    if (saveDoc(i, after)) {
         if (kind == Dlg::CloseTab) closeDoc(i); else closeWindowChecked();
     }
 }
@@ -823,26 +894,7 @@ bool connectWayland() {
 
 void tick() {
     const auto now = Clock::now();
-    {  // what the file dialogs answered
-        std::vector<std::string> opened;
-        std::string saved;
-        {
-            std::lock_guard<std::mutex> lock(g.chosenMutex);
-            opened.swap(g.chosenOpen);
-            saved.swap(g.chosenSave);
-        }
-        for (const std::string& p : opened) openPath(p);
-        if (!saved.empty()) {
-            if (saved == "\x01") { g_after = After::Nothing; g_afterDoc = -1; }
-            else if (g_afterDoc >= 0 && g_afterDoc < static_cast<int>(g.docs.size())) {
-                std::string error;
-                t3::Doc& d = *g.docs[static_cast<size_t>(g_afterDoc)];
-                if (d.save(saved, error)) { if (g_afterDoc == g.active) { g.sideDir.clear(); followActiveFile(); } afterSaved(); }
-                else { say(fs::path(saved).filename().string() + ": " + error); g_after = After::Nothing; }
-            }
-            g.dirty = true;
-        }
-    }
+    finishFileDialog();
     if (g.repeatKey && now >= g.repeatAt) {
         if (!handleKey(g.repeatKey)) g.repeatKey = 0;
         g.repeatAt = now + std::chrono::milliseconds(std::max(1, 1000 / std::max(1, g.kbRate)));
@@ -930,7 +982,7 @@ int run(int argc, char** argv) {
     int wake[2];
     if (pipe2(wake, O_CLOEXEC | O_NONBLOCK) < 0) return 1;
     g_wakeFd = wake[1];
-    g.docs.push_back(std::make_unique<t3::Doc>());
+    g.docs.push_back(std::make_shared<t3::Doc>());
     g.sideDir = homeDir();
     if (g.restoreSession) restoreSession();
     for (int i = 1; i < argc; i++) openPath(argv[i]);

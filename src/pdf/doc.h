@@ -100,7 +100,8 @@ cairo_surface_t* renderPage(const Want& w) {
     poppler_page_get_size(page, &pw, &ph);
     double s = w.scale;
     const pv::Size t = pv::turned({pw, ph}, w.rot);
-    if (t.w * s * t.h * s > 80e6) s = std::sqrt(80e6 / (t.w * t.h));  // (a poster at a big zoom: not more than this in memory)
+    constexpr double maxPagePixels = 16e6;  // bounds one raster even when the page fills the view at high zoom
+    if (t.w * s * t.h * s > maxPagePixels) s = std::sqrt(maxPagePixels / (t.w * t.h));
     const int iw = std::max(1, static_cast<int>(std::lround(t.w * s))), ih = std::max(1, static_cast<int>(std::lround(t.h * s)));
     cairo_surface_t* img = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, iw, ih);
     if (cairo_surface_status(img) != CAIRO_STATUS_SUCCESS) { cairo_surface_destroy(img); g_object_unref(page); return nullptr; }

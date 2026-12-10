@@ -113,6 +113,7 @@ struct MonitorWorkspaces {
     std::map<std::string, std::string> special;
     std::set<std::string> openSpecialKeys;
     std::string focusedConnector;
+    std::string focusedSpecialTarget;
     const std::string* focusedSpecial(std::string_view connector) const {
         if (focusedConnector.empty() || connector != focusedConnector) return nullptr;
         const auto it = special.find(focusedConnector);
@@ -127,10 +128,17 @@ inline MonitorWorkspaces monitorWorkspaces(std::string_view json) {
     detail::forObjects(json, [&](std::string_view obj) {
         const std::string connector = detail::stringField(obj, "name");
         if (connector.empty()) return;
-        if (detail::field(obj, "focused").starts_with("true")) out.focusedConnector = connector;
+        const bool focused = detail::field(obj, "focused").starts_with("true");
+        if (focused) out.focusedConnector = connector;
         const int id = detail::intField(detail::objectField(obj, "activeWorkspace"), "id");
         if (id > 0) out.active.emplace(connector, id);
-        auto name = detail::stringField(detail::objectField(obj, "specialWorkspace"), "name");
+        const auto specialWorkspace = detail::objectField(obj, "specialWorkspace");
+        auto name = detail::stringField(specialWorkspace, "name");
+        if (focused) {
+            const auto address = detail::stringField(specialWorkspace, "address");
+            if (address.starts_with("special:")) out.focusedSpecialTarget = address;
+            else if (!name.empty()) out.focusedSpecialTarget = "special:" + detail::specialLabel(name);
+        }
         if (!name.empty()) {
             out.openSpecialKeys.insert(detail::isSpecial(name) ? name : "special:" + name);
             out.special.emplace(connector, detail::specialLabel(std::move(name)));

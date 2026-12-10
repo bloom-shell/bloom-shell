@@ -505,12 +505,20 @@ void destroyOverview(App& app) {
     ovRestoreGaps(app);
     const bool withLauncher = O.withLauncher;
     O.withLauncher = false;
-    for (auto& w : O.wins) {
-        ovCaptureStop(*w);  // (the picture of each window is kept small: it shows at once the next time)
-        if (!w->last) continue;
-        cairo_surface_t*& slot = app.ovCache[w->address];
-        if (slot) cairo_surface_destroy(slot);
-        slot = cairo_surface_reference(w->last);
+    for (auto& [address, image] : app.ovCache) cairo_surface_destroy(image);
+    app.ovCache.clear();
+    for (auto& w : O.wins) ovCaptureStop(*w);
+    size_t cachedBytes = 0;
+    constexpr size_t budget = 8 * 1024 * 1024;
+    for (bool selected : {true, false}) {
+        for (const auto& w : O.wins) {
+            if (!w->last || (w->ws == O.sel) != selected || app.ovCache.contains(w->address)) continue;
+            const size_t bytes = static_cast<size_t>(cairo_image_surface_get_stride(w->last)) *
+                                 cairo_image_surface_get_height(w->last);
+            if (bytes > budget - cachedBytes) continue;
+            app.ovCache.emplace(w->address, cairo_surface_reference(w->last));
+            cachedBytes += bytes;
+        }
     }
     O.wins.clear();
     ovFreeSlots(O);

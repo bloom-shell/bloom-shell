@@ -24,6 +24,9 @@ wlr = dependency('wlr-protocols', required: false)
 wlr_dir = wlr.found() ? wlr.get_variable('pkgdatadir') : '/usr/share/wlr-protocols'
 xdg_xml = wp_dir + '/stable/xdg-shell/xdg-shell.xml'
 layer_xml = wlr_dir + '/unstable/wlr-layer-shell-unstable-v1.xml'
+if not fs.exists(layer_xml)  # Void ships no wlr-protocols package: the vendored copy (the shell binds v1)
+  layer_xml = meson.project_source_root() / 'protocols/wlr-layer-shell-unstable-v1.xml'
+endif
 cursor_xml = wp_dir + '/staging/cursor-shape/cursor-shape-v1.xml'
 tablet_xml = wp_dir + '/stable/tablet/tablet-v2.xml'
 lock_xml = wp_dir + '/staging/ext-session-lock/ext-session-lock-v1.xml'  # cursor-shape refers to its types
@@ -105,13 +108,19 @@ test('tablet-tools', executable('tablet-tools-test', 'tests/tablet/test_window.c
   install: false))
 
 executable('bloom-lock', 'src/lock.cpp', generated,
-  dependencies: [wayland_client, pangocairo, pangoft2, fontconfig, gdkpixbuf, rsvg, xkb, pam, threads],
+  dependencies: [wayland_client, pangocairo, pangoft2, fontconfig, gdkpixbuf, rsvg, xkb, pam, threads, gio],
   install: false)
 
 # Test build: unlocks itself after 16 seconds. Never installed or bound to a key.
 executable('bloom-lock-debug', 'src/lock.cpp', generated,
   cpp_args: ['-DLOCK_DEBUG=16'],
-  dependencies: [wayland_client, pangocairo, pangoft2, fontconfig, gdkpixbuf, rsvg, xkb, pam, threads],
+  dependencies: [wayland_client, pangocairo, pangoft2, fontconfig, gdkpixbuf, rsvg, xkb, pam, threads, gio],
+  install: false)
+
+# The greetd login screen (src/greet.cpp): the lock screen's face on layer-shell surfaces of the
+# greet-session's host compositor. Authentication goes to greetd, never to PAM directly, so no pam dep.
+executable('bloom-greet', 'src/greet.cpp', generated,
+  dependencies: [wayland_client, pangocairo, pangoft2, fontconfig, gdkpixbuf, xkb, threads],
   install: false)
 
 # Where the desktop widgets are placed on screens of many sizes (src/deskplace.h): `meson test -C build`, or tests/desk/run.sh
@@ -143,6 +152,9 @@ test('wsmonitors', executable('wsmonitors-test', 'tests/wsmonitors/test_wsmonito
 
 # The display name and the host name (src/identity.h): `meson test -C build`, or tests/identity/run.sh
 test('identity', executable('identity-test', 'tests/identity/test_identity.cpp', install: false))
+
+# The login screen's users, sessions, host configs and greetd wire shapes (src/greetdata.h, src/greetproto.h)
+test('greetdata', executable('greetdata-test', 'tests/greet/test_greetdata.cpp', install: false, dependencies: threads))
 
 # Headless media integration: real shell code with a temporary fake playerctl.
 test('media', executable('media-test', 'tests/media/test_media.cpp',

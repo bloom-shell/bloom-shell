@@ -376,11 +376,18 @@ void deskVizIdle(App& app) {
     deskVizDraw(app);
 }
 
-// ---- a fullscreen window on the screen of the visualizer: it stops (Hyprland: asked after the events that can change it) ------------------
+// ---- a fullscreen window on the screen of the visualizer: it stops (asked after the events that can change it) ------------------
 bool deskVizCoveredNow(App& app) {
-    if (wmKind() != Wm::Hyprland) return false;
     const Bar* home = widgetBar(app);
     const std::string conn = home ? home->connector : "";
+    if (wmKind() == Wm::Mango) {
+        const std::string out = captureArgv({"bash", "-c",
+            "mmsg get all-clients 2>/dev/null | jq -r --arg n \"$1\" "
+            "'any(.clients[]; (.monitor == $n or $n == \"\") and .is_fullscreen and .is_visible)'",
+            "sh", conn});
+        return out.rfind("true", 0) == 0;
+    }
+    if (wmKind() != Wm::Hyprland) return false;
     const std::string out = captureArgv({"bash", "-c",
         "m=$(hyprctl -j monitors 2>/dev/null); hyprctl -j clients 2>/dev/null | jq -r --argjson m \"${m:-[]}\" --arg n \"$1\" "
         "'($m | map(select(.name == $n or $n == \"\")) | .[0].activeWorkspace.id // -1) as $w | any(.[]; .mapped and .fullscreen > 0 and .workspace.id == $w)'",

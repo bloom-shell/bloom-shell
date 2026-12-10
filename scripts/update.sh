@@ -12,7 +12,7 @@ set -euo pipefail
 PROJECT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 BUILD="$PROJECT/build"
 ROLLBACK="$BUILD/.rollback"
-BINS=(bloom-shell bloom-settings bloom-tools bloom-lock bloom-play3r bloom-fil3s bloom-t3xt bloom-imag3s bloom-calculat3 bloom-view3r bloom-part3d bloom-part3d-write bloom-vid3os bloom-softwar3)
+BINS=(bloom-shell bloom-settings bloom-tools bloom-lock bloom-greet bloom-play3r bloom-fil3s bloom-t3xt bloom-imag3s bloom-calculat3 bloom-view3r bloom-part3d bloom-part3d-write bloom-vid3os bloom-softwar3)
 
 if [ -t 1 ]; then B=$'\e[1m'; G=$'\e[32m'; R=$'\e[31m'; N=$'\e[0m'; else B= G= R= N=; fi
 die() { echo "${R}error:${N} $*" >&2; exit 1; }

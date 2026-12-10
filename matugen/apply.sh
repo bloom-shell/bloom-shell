@@ -36,8 +36,10 @@ if [[ "$action" == external ]]; then
     [ -n "$bin" ] || bin="$root/build/bloom"
     "$bin" wallpaper "$wall" >/dev/null 2>&1 || true
 fi
-# The palette written for the other programs (kitty...): only the templates switched on in Settings -> Appearance -> Templates.
+# The palette written for the other programs (kitty, foot...): only the templates switched on in Settings -> Appearance -> Templates.
 python3 -I "$root/scripts/templates.py" >/dev/null 2>&1 || true
+# The login screen's published look (/var/lib/bloom-greet/look): a no-op when the greeter is not installed.
+if [ -x "$root/build/bloom-greet" ]; then "$root/build/bloom-greet" --sync >/dev/null 2>&1 || true; elif command -v bloom-greet >/dev/null 2>&1; then bloom-greet --sync >/dev/null 2>&1 || true; fi
 # The user's own matugen templates (~/.config/matugen/config.toml, for the apps the shell has no template for): the same wallpaper,
 # mode and type. With an accent, or a named theme (which matugen cannot read), they get a palette built from that colour instead.
 user_cfg="${XDG_CONFIG_HOME:-$HOME/.config}/matugen/config.toml"

@@ -1,10 +1,44 @@
 // ------------------------------------------------------------- compositor backends
-// The shell talks to the compositor only through the functions below. Hyprland keeps the commands the shell always used. niri is read with
-// `niri msg --json` and jq, and turned into the same tab separated lines the callers already parse, so the callers do not know which
-// compositor runs. Workspaces: Hyprland's ids; on niri the index of the workspace on the focused output (niri numbers them per output,
-// from 1, and the bar shows the focused output's ones).
+// The shell talks to the compositor only through the functions below. Hyprland keeps the commands the shell always used. niri and MangoWC
+// are read with their own tools (`niri msg --json`, `mmsg`) and jq, and turned into the same tab separated lines the callers already
+// parse, so the callers do not know which compositor runs. Workspaces: Hyprland's ids; on niri the index of the workspace on the focused
+// output; on MangoWC the tags of the focused monitor (1..tag_num).
 // Included by main.cpp inside its anonymous namespace, after 08_shapes_selector.inc (captureArgv) and 02_layout_data.inc (hyprRequest,
 // runDetached, wmKind: the enum is there because the parts before this one check it too).
+
+// ---- MangoWC helpers. mmsg prints one JSON object; the shell below uses jq (as the niri and sway ones do).
+// The focused monitor is the one with "active": true.
+std::string mangoClientsJq(const std::string& program) {
+    return "mon=$(mmsg get all-monitors 2>/dev/null | jq -r '.monitors[] | select(.active) | .name' 2>/dev/null); "
+           "mmsg get all-clients 2>/dev/null | jq -r --arg mon \"$mon\" '" + program + "'";
+}
+
+// A config line (`xkb_rules_layout=us,de` or `xkb_rules_layout = "us,de"`) from MangoWC's files, in the order MangoWC itself looks
+// them up (its .conf before its .toml); the first file that sets the key wins.
+std::string mangoConfigValue(const char* key) {
+    const std::string home = std::getenv("HOME") ? std::getenv("HOME") : "";
+    const std::vector<std::string> paths = {home + "/.config/mango/config.conf", home + "/.config/mango/config.toml",
+                                            "/etc/mango/config.conf", "/etc/mango/config.toml"};
+    for (const std::string& path : paths) {
+        std::ifstream f(path);
+        std::string line, found;
+        while (std::getline(f, line)) {
+            const size_t eq = line.find('=');
+            if (eq == std::string::npos) continue;
+            std::string name = line.substr(0, eq);
+            const size_t b = name.find_first_not_of(" \t"), e = name.find_last_not_of(" \t");
+            if (b == std::string::npos || name.substr(b, e - b + 1) != key) continue;
+            std::string value = line.substr(eq + 1);
+            const size_t vb = value.find_first_not_of(" \t"), ve = value.find_last_not_of(" \t");
+            if (vb == std::string::npos) continue;
+            value = value.substr(vb, ve - vb + 1);
+            if (value.size() >= 2 && value.front() == '"' && value.back() == '"') value = value.substr(1, value.size() - 2);
+            if (!value.empty()) found = value;
+        }
+        if (!found.empty()) return found;
+    }
+    return "";
+}
 
 const char* const kNiriOutputIdx =
     "($ws | map(select(.is_focused)) | .[0].output) as $out"
@@ -86,6 +120,8 @@ std::string wmActiveWindowTsv() {
         return captureArgv({"bash", "-c", "niri msg --json focused-window 2>/dev/null | jq -r '[.app_id // \"\", .title // \"\"] | @tsv'"});
     if (wmKind() == Wm::Sway)
         return captureArgv({"bash", "-c", swayJq("get_tree", "[.. | objects | select(.focused == true and (.type == \"con\" or .type == \"floating_con\"))] | (.[0] // {}) | [appid, (.name // \"\")] | @tsv")});
+    if (wmKind() == Wm::Mango)
+        return captureArgv({"bash", "-c", "mmsg get focusing-client 2>/dev/null | jq -r '[.appid // \"\", .title // \"\"] | @tsv'"});
     return captureArgv({"bash", "-c", "hyprctl -j activewindow 2>/dev/null | jq -r '[.class // \"\", .title // \"\"] | @tsv'"});
 }
 
@@ -100,6 +136,12 @@ std::string wmWindowsTsv() {
     if (wmKind() == Wm::Sway)
         return captureArgv({"bash", "-c", swayJq("get_tree", "wins | to_entries[] | .key as $r | .value as $x"
             " | [($x.w.id|tostring), ($x.w|appid), ($r|tostring), ($x.w.id|tostring), ($x.num|tostring), ($x.w.name // \"\")] | @tsv")});
+    if (wmKind() == Wm::Mango)
+        return captureArgv({"bash", "-c", mangoClientsJq(
+            "(.clients | map(select($mon == \"\" or .monitor == $mon))"
+            " | sort_by([if .is_focused then 0 else 1 end, if .is_visible then 0 else 1 end, .id]) | to_entries[] | .key as $r | .value as $w"
+            " | [($w.id|tostring), ($w.appid // \"\"), ($r|tostring), ($w.foreign_toplevel_id // ($w.id|tostring)),"
+            "    (($w.tags[0] // 0)|tostring), ($w.title // \"\")] | @tsv)")});
     return captureArgv({"bash", "-c",
         "hyprctl clients -j | jq -r '[.[]|select(.mapped and (.hidden|not))]|sort_by(.focusHistoryID)|.[]"
         "|[.address,.class,(.focusHistoryID|tostring),.stableId,(.workspace.id|tostring),.title]|@tsv'"});
@@ -117,6 +159,12 @@ std::string wmWorkspaceAppsTsv() {
     if (wmKind() == Wm::Sway)
         return captureArgv({"bash", "-c", swayJq("get_tree", "wins | .[] | select(.num > 0)"
             " | [(.num|tostring), (.w|appid), (if .first then 1e15 else ((.w.rect.width // 0) * (.w.rect.height // 0)) end)] | @tsv")});
+    if (wmKind() == Wm::Mango)
+        return captureArgv({"bash", "-c", mangoClientsJq(
+            ".clients[] | select($mon == \"\" or .monitor == $mon) | . as $c"
+            " | select(($c.tags[0] // 0) > 0)"
+            " | [(($c.tags[0])|tostring), ($c.appid // \"\"),"
+            "    (if $c.is_focused then 1e15 else (($c.width // 0) * ($c.height // 0)) end)] | @tsv")});
     return captureArgv({"bash", "-c", "ws=$(hyprctl -j workspaces 2>/dev/null); hyprctl -j clients 2>/dev/null | jq -r --argjson ws \"${ws:-[]}\" '. as $c | ($ws | map({(.id|tostring): .lastwindow}) | add // {}) as $last | $c[] | select(.mapped) | [.workspace.id, .class, (if $last[(.workspace.id|tostring)] == .address then 1e15 else (.size[0]*.size[1]) end)] | @tsv'"});
 }
 
@@ -134,6 +182,13 @@ std::set<int> wmOccupiedWorkspaces() {
         for (int id; in >> id;) occ.insert(id);
         return occ;
     }
+    if (wmKind() == Wm::Mango) {
+        const std::string out = captureArgv({"bash", "-c",
+            "mmsg get all-monitors 2>/dev/null | jq -r '.monitors[] | select(.active) | .tags[] | select(.client_count > 0) | .index' 2>/dev/null"});
+        std::istringstream in(out);
+        for (int id; in >> id;) occ.insert(id);
+        return occ;
+    }
     return occ;
 }
 
@@ -142,6 +197,9 @@ int wmActiveWorkspace() {
         return std::atoi(captureArgv({"bash", "-c", "niri msg --json workspaces 2>/dev/null | jq -r '[.[] | select(.is_focused)][0].idx // 0'"}).c_str());
     if (wmKind() == Wm::Sway)
         return std::atoi(captureArgv({"bash", "-c", "swaymsg -r -t get_workspaces 2>/dev/null | jq -r '[.[] | select(.focused)][0].num // 0 | if . < 0 then 0 else . end'"}).c_str());
+    if (wmKind() == Wm::Mango)
+        return std::atoi(captureArgv({"bash", "-c",
+            "mmsg get all-monitors 2>/dev/null | jq -r '.monitors[] | select(.active) | .active_tags[0] // 0' 2>/dev/null"}).c_str());
     const std::string j = hyprRequest("j/activeworkspace");
     const size_t pos = j.find("\"id\":");
     return pos == std::string::npos ? 0 : std::atoi(j.c_str() + pos + 5);
@@ -150,6 +208,7 @@ int wmActiveWorkspace() {
 void wmFocusWindow(const std::string& addr) {
     if (wmKind() == Wm::Niri) { runDetached({"niri", "msg", "action", "focus-window", "--id", addr.c_str()}); return; }
     if (wmKind() == Wm::Sway) { const std::string c = "[con_id=" + addr + "] focus"; runDetached({"swaymsg", c.c_str()}); return; }
+    if (wmKind() == Wm::Mango) { const std::string c = "client," + addr; runDetached({"mmsg", "dispatch", "focusid", c.c_str()}); return; }
     const std::string r = hyprRequest("dispatch hl.dsp.focus({ window = \"address:" + addr + "\" })");
     if (r.rfind("ok", 0) != 0) hyprRequest("dispatch focuswindow address:" + addr);
 }
@@ -157,6 +216,7 @@ void wmFocusWindow(const std::string& addr) {
 void wmCloseWindow(const std::string& addr) {
     if (wmKind() == Wm::Niri) { runDetached({"niri", "msg", "action", "close-window", "--id", addr.c_str()}); return; }
     if (wmKind() == Wm::Sway) { const std::string c = "[con_id=" + addr + "] kill"; runDetached({"swaymsg", c.c_str()}); return; }
+    if (wmKind() == Wm::Mango) { const std::string c = "client," + addr; runDetached({"mmsg", "dispatch", "killclient", c.c_str()}); return; }
     const std::string r = hyprRequest("dispatch hl.dsp.window.close({ window = \"address:" + addr + "\" })");
     if (r.rfind("ok", 0) != 0) hyprRequest("dispatch closewindow address:" + addr);
 }
@@ -164,37 +224,56 @@ void wmCloseWindow(const std::string& addr) {
 std::string wmKillWindowsCommand() {
     if (wmKind() == Wm::Niri) return "niri msg --json windows 2>/dev/null | jq -r '.[].pid' | xargs -r kill; sleep 0.4; ";
     if (wmKind() == Wm::Sway) return swayJq("get_tree", "[wins[] | .w.pid] | unique[]") + " | xargs -r kill; sleep 0.4; ";
+    if (wmKind() == Wm::Mango) return "mmsg get all-clients 2>/dev/null | jq -r '.clients[].pid' | xargs -r kill; sleep 0.4; ";
     return "hyprctl clients -j | jq -r '.[].pid' | xargs -r kill; sleep 0.4; ";
 }
 
 std::string wmQuitCommand() {
     if (wmKind() == Wm::Niri) return "niri msg action quit --skip-confirmation";
     if (wmKind() == Wm::Sway) return "swaymsg exit";
+    if (wmKind() == Wm::Mango) return "mmsg dispatch quit";
     return "pkill -i Hyprland";
 }
 
-// Workspaces: the bar's numbers. Hyprland's ids; on niri the focused output's index.
+// Workspaces: the bar's numbers. Hyprland's ids; on niri the focused output's index; on MangoWC the focused monitor's tags.
 void focusWorkspace(int id) {
     if (wmKind() == Wm::Niri) { runDetached({"niri", "msg", "action", "focus-workspace", std::to_string(id).c_str()}); return; }
     if (wmKind() == Wm::Sway) {
         if (wmActiveWorkspace() != id) runDetached({"swaymsg", "workspace", "number", std::to_string(id).c_str()});
         return;
     }
+    if (wmKind() == Wm::Mango) {
+        const std::string c = "view," + std::to_string(id);
+        if (wmActiveWorkspace() != id) runDetached({"mmsg", "dispatch", c.c_str()});
+        return;
+    }
     const std::string r = hyprRequest("dispatch hl.dsp.focus({ workspace = " + std::to_string(id) + " })");
     if (r.rfind("ok", 0) != 0) hyprRequest("dispatch workspace " + std::to_string(id));
 }
+
+int wmWorkspaceCount();  // (defined below; focusWorkspaceRelative needs it)
 
 // The wheel over the workspaces of the bar: the next or the previous one.
 void focusWorkspaceRelative(int dir) {
     if (wmKind() == Wm::Niri) { runDetached({"niri", "msg", "action", dir > 0 ? "focus-workspace-down" : "focus-workspace-up"}); return; }
     if (wmKind() == Wm::Sway) { runDetached({"swaymsg", "workspace", dir > 0 ? "next" : "prev"}); return; }
+    if (wmKind() == Wm::Mango) {
+        const int count = wmWorkspaceCount();
+        if (count <= 0) return;
+        const int cur = wmActiveWorkspace();
+        focusWorkspace((cur - 1 + dir + count) % count + 1);
+        return;
+    }
     const std::string r = hyprRequest(std::string("dispatch hl.dsp.focus({ workspace = \"r") + (dir > 0 ? "+1" : "-1") + "\" })");
     if (r.rfind("ok", 0) != 0) hyprRequest(std::string("dispatch workspace r") + (dir > 0 ? "+1" : "-1"));
 }
 
 // niri's workspaces are dynamic: the ones that exist on the focused output (always one empty at the end). 0 on Hyprland (its count is
-// the configured one).
+// the configured one). MangoWC's tag_num is its configured count.
 int wmWorkspaceCount() {
+    if (wmKind() == Wm::Mango)
+        return std::atoi(captureArgv({"bash", "-c",
+            "mmsg get all-monitors 2>/dev/null | jq -r '.monitors[] | select(.active) | .tag_num // 0' 2>/dev/null"}).c_str());
     if (wmKind() != Wm::Niri) return 0;
     return std::atoi(captureArgv({"bash", "-c", "niri msg --json workspaces 2>/dev/null | jq -r '(map(select(.is_focused)) | .[0].output) as $o | [.[] | select(.output == $o)] | length'"}).c_str());
 }
@@ -224,6 +303,7 @@ void refreshOccupied(App& app) {
         app.closedSpecial = wsmon::closedSpecialCount(app.monitorWorkspaces, app.occupiedSpecial);
     } else app.occupied = wmOccupiedWorkspaces();
     app.wsCount = wmWorkspaceCount();
+    if (wmKind() == Wm::Mango && app.wsCount > app.cfg.workspaces) app.wsCount = app.cfg.workspaces;  // the bar shows the configured number of tags (of tag_num)
 }
 
 void refreshActiveWorkspace(App& app) {
@@ -231,6 +311,38 @@ void refreshActiveWorkspace(App& app) {
 }
 
 std::string wmKeyboardsTsv() {
+    if (wmKind() == Wm::Mango) {
+        std::string current = captureArgv({"bash", "-c", "mmsg get keyboardlayout 2>/dev/null | jq -r '.layout // empty' 2>/dev/null"});
+        current = current.substr(0, current.find('\n'));
+        if (current.empty()) return "";
+        std::string codes = mangoConfigValue("xkb_rules_layout"), variants = mangoConfigValue("xkb_rules_variant");
+        if (codes.empty()) {
+            codes = xkbForName(current).code;
+        } else {
+            std::vector<std::string> codeList, variantList;
+            std::stringstream sc(codes), sv(variants);
+            for (std::string c; std::getline(sc, c, ',');) codeList.push_back(c);
+            for (std::string v; std::getline(sv, v, ',');) variantList.push_back(v);
+            variants.clear();
+            const XkbLayout cur = xkbForName(current);
+            int active = -1, byCode = 0;
+            for (size_t i = 0; i < codeList.size(); i++) {
+                if (i) variants += ",";
+                const std::string var = i < variantList.size() ? variantList[i] : "";
+                variants += var;
+                if (codeList[i] == cur.code) {
+                    byCode = static_cast<int>(i);
+                    if (var == cur.variant) active = static_cast<int>(i);
+                }
+            }
+            if (active < 0) active = byCode;
+            codes = "";
+            for (size_t i = 0; i < codeList.size(); i++) codes += (i ? "," : "") + codeList[i];
+            if (codes.empty()) return "";
+            return "mango\t" + codes + "\t" + variants + "\t" + std::to_string(active) + "\t" + current;
+        }
+        return "mango\t" + codes + "\t\t0\t" + current;
+    }
     if (wmKind() == Wm::Niri) {
         const std::string out = captureArgv({"bash", "-c",
             "niri msg --json keyboard-layouts 2>/dev/null | jq -r '[(.names | join(\"|\")), (.current_idx | tostring)] | @tsv'"});
@@ -271,6 +383,10 @@ std::string wmKeyboardsTsv() {
 void wmSwitchKeyboard(const std::string& device, int idx) {
     if (wmKind() == Wm::Niri) { runDetached({"niri", "msg", "action", "switch-layout", std::to_string(idx).c_str()}); return; }
     if (wmKind() == Wm::Sway) { runDetached({"swaymsg", "input", "type:keyboard", "xkb_switch_layout", std::to_string(idx).c_str()}); return; }
+    if (wmKind() == Wm::Mango) {  // mmsg counts the layouts from 1
+        runDetached({"mmsg", "dispatch", ("switch_keyboard_layout," + std::to_string(idx + 1)).c_str()});
+        return;
+    }
     runDetached({"hyprctl", "switchxkblayout", device.c_str(), std::to_string(idx).c_str()});
 }
 
@@ -279,6 +395,9 @@ std::string wmFocusedOutputInfo() {
         return captureArgv({"bash", "-c", "niri msg --json focused-output 2>/dev/null | jq -r '[.name, (.logical.x|tostring), (.logical.y|tostring)] | join(\" \")'"});
     if (wmKind() == Wm::Sway)
         return captureArgv({"bash", "-c", "swaymsg -r -t get_outputs 2>/dev/null | jq -r '.[] | select(.focused) | [.name, (.rect.x|tostring), (.rect.y|tostring)] | join(\" \")'"});
+    if (wmKind() == Wm::Mango)
+        return captureArgv({"bash", "-c",
+            "mmsg get all-monitors 2>/dev/null | jq -r '.monitors[] | select(.active) | \"\\(.name) \\(.x) \\(.y)\"' 2>/dev/null"});
     return captureArgv({"bash", "-c", "hyprctl monitors -j | jq -r '.[]|select(.focused)|\"\\(.name) \\(.x) \\(.y)\"'"});
 }
 
@@ -296,6 +415,14 @@ struct WmEvents {
 };
 
 void wmClassifyEvent(const std::string& line, WmEvents& e, std::string& hyprActiveWindow) {
+    if (wmKind() == Wm::Mango) {
+        // `mmsg watch all-monitors` sends the whole state after every change: tags, the active client and the keyboard layout.
+        if (line.rfind("{\"monitors\":", 0) == 0) {
+            e.occupied = e.window = e.focus = e.reread = e.keyboard = e.monitors = true;
+            e.covered = true;
+        }
+        return;
+    }
     if (wmKind() == Wm::Niri) {
         const auto is = [&line](const char* name) { return line.rfind(std::string("{\"") + name + "\":", 0) == 0; };
         if (is("WorkspacesChanged")) e.occupied = e.window = e.focus = e.reread = true;
@@ -386,6 +513,11 @@ std::string wmWindowsPidTsv() {
     if (wmKind() == Wm::Sway)
         return captureArgv({"bash", "-c", swayJq("get_tree", "wins | to_entries[] | .key as $r | .value as $x"
             " | [($x.w.id|tostring), ($x.w|appid), (($x.w.pid // 0)|tostring), ($r|tostring), ($x.w.name // \"\"), ($x.w.window_properties.class // ($x.w|appid))] | @tsv")});
+    if (wmKind() == Wm::Mango)
+        return captureArgv({"bash", "-c", mangoClientsJq(
+            "(.clients | map(select($mon == \"\" or .monitor == $mon))"
+            " | sort_by([if .is_focused then 0 else 1 end, if .is_visible then 0 else 1 end, .id]) | to_entries[] | .key as $r | .value as $w"
+            " | [($w.id|tostring), ($w.appid // \"\"), (($w.pid // 0)|tostring), ($r|tostring), ($w.title // \"\"), ($w.appid // \"\")] | @tsv)")});
     return captureArgv({"bash", "-c",
         "hyprctl clients -j | jq -r '[.[]|select(.mapped and (.hidden|not))]|sort_by(.focusHistoryID)|.[]"
         "|[.address,.class,(.pid|tostring),(.focusHistoryID|tostring),.title,.initialClass]|@tsv'"});

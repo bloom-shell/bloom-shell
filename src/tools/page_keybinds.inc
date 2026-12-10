@@ -7,7 +7,8 @@ std::string kbT(const char* s) { return std::string(i18n::tr(s)); }
 
 struct KeybindsPage final : ToolPage {
     enum Id { None, Search, SearchClear, Add, Restore, Cat, Alt, Row, RowToggle, RowEdit, RowDel, Undo,
-              DlgScrim, DlgCapture, DlgClear, DlgKind, DlgField, DlgPick, DlgFlag, DlgCat, DlgSave, DlgCancel, DlgDelete };
+              DlgScrim, DlgCapture, DlgClear, DlgKind, DlgField, DlgPick, DlgChooseApp, DlgFlag, DlgCat, DlgSave, DlgCancel, DlgDelete,
+              PickScrim, PickCard, PickItem, PickClose };
     struct Hit { Rect r; int id, arg; };
     struct Hover { int id = None, arg = 0; };
 
@@ -23,9 +24,11 @@ struct KeybindsPage final : ToolPage {
     Clock::time_point lastKey = Clock::now();
     bool lastCaret = true;
 
+    ToolsAppPicker picker;
+
     // the editor
     bool dlg = false, capturing = false;
-    int dlgIdx = -1, focus = 0;  // focus: 1 the argument, 2 the name
+    int dlgIdx = -1, focus = 0;  // focus: 1 the argument, 2 the name, 3 Choose an app
     size_t curSearch = 0, curArg = 0, curDesc = 0;  // the caret of each text box: a byte offset
     Kb d;
     Elastic dlgScroll;
@@ -48,7 +51,7 @@ struct KeybindsPage final : ToolPage {
     bool grabsKeys() const override { return capturing; }
     bool roundClip() const override { return false; }  // (the Add button sits in the top right corner)
     void blur() override { if (capturing) stopCapture(); }
-    bool animating() const override { return capturing || listScroll.busy() || dlgScroll.busy(); }
+    bool animating() const override { return capturing || listScroll.busy() || dlgScroll.busy() || picker.scroll.busy(); }
 
     // ---- data ---------------------------------------------------------------------------------------------------------------------
     std::vector<std::string> categories() const {
@@ -205,8 +208,7 @@ struct KeybindsPage final : ToolPage {
         measure(value.substr(0, std::min(cur, value.size())), 15, false, 0, cw, ch);
         return cw > inner - 4 ? inner - 4 - cw : 0;
     }
-    void field(cairo_t* cr, Rect r, const std::string& value, const std::string& hint, bool focused, int id, int arg) {
-        size_t& cur = arg == 1 ? curArg : curDesc;
+    void field(cairo_t* cr, Rect r, const std::string& value, const std::string& hint, bool focused, int id, int arg, size_t& cur) {
         cur = std::min(cur, value.size());
         const bool hv = hot(r, id, arg);
         src(cr, hv ? mix(g.color("on_surface"), g.color("surface_container"), 0.05) : g.color("surface_container"));
@@ -454,6 +456,8 @@ struct KeybindsPage final : ToolPage {
         }
     }
 
+    bool canChooseApp() const { return d.kind == "exec" && d.rng.empty(); }
+
     void drawDialog(cairo_t* cr, Rect r) {
         hits.push_back({r, DlgScrim, 0});
         src(cr, Color{0, 0, 0}, 0.5);
@@ -522,7 +526,20 @@ struct KeybindsPage final : ToolPage {
         if (kind && kind->argLabel) {
             y += label(cr, x, y, kbT(kind->argLabel));
             if (d.rng.empty()) {
-                if (kind->textArg) { field(cr, {x, y, w, 46}, d.arg, kbT(kind->argLabel), focus == 1, DlgField, 1); y += 54; }
+                if (kind->textArg) {
+                    double commandWidth = w;
+                    if (canChooseApp()) {
+                        const std::string choose = kbT("Choose an app");
+                        const double buttonWidth = pillW(choose, false);
+                        commandWidth -= buttonWidth + 8;
+                        const Rect button{x + commandWidth + 8, y, buttonWidth, 46};
+                        pill(cr, button, choose, nullptr,
+                             g.color(focus == 3 ? "primary" : "surface_container_highest"),
+                             g.color(focus == 3 ? "on_primary" : "on_surface"), hot(button, DlgChooseApp));
+                    }
+                    field(cr, {x, y, commandWidth, 46}, d.arg, kbT(kind->argLabel), focus == 1, DlgField, 1, curArg);
+                    y += 54;
+                }
                 if (!kind->picks.empty()) {
                     std::vector<std::string> pl;
                     int ps = -1;
@@ -536,7 +553,7 @@ struct KeybindsPage final : ToolPage {
             y += 14;
         }
         y += label(cr, x, y, kbT("Name"));
-        field(cr, {x, y, w, 46}, d.desc, kbT("What it does"), focus == 2, DlgField, 2);
+        field(cr, {x, y, w, 46}, d.desc, kbT("What it does"), focus == 2, DlgField, 2, curDesc);
         y += 62;
         y += label(cr, x, y, kbT("Options"));
         const char* fl[] = {"Works with the screen locked", "Repeat while held", "Run when the key is released", "Alternate (hidden from the list)"};
@@ -601,12 +618,19 @@ struct KeybindsPage final : ToolPage {
         drawList(cr, {0, 112, r.w, r.h - 112});
         drawToast(cr, r);
         if (dlg) drawDialog(cr, r);
+        if (picker.open) picker.draw(*this, cr, r);
     }
 
     // ---- input --------------------------------------------------------------------------------------------------------------------
     Hover hitAt(double x, double y) const {
         for (auto it = hits.rbegin(); it != hits.rend(); ++it) {
             if (!it->r.contains(x, y)) continue;
+            if (picker.open) {
+                if (it->id < PickScrim || it->id == PickCard) return {};
+                if (it->id == PickItem && it->arg >= 0 && !picker.area.contains(x, y)) continue;
+                return {it->id, it->arg};
+            }
+            if (it->id >= PickScrim && it->id <= PickClose) continue;
             if (it->id >= DlgCapture + 100) return {};      // a click on the card (or the disabled Save) does nothing
             if (dlg && it->id < DlgScrim) continue;
             if (it->id == Row || it->id == RowToggle || it->id == RowEdit || it->id == RowDel) { if (!listArea.contains(x, y)) continue; }
@@ -628,8 +652,8 @@ struct KeybindsPage final : ToolPage {
     }
     Cursor cursor(double x, double y) const override {
         const Hover h = hitAt(x, y);
-        if (h.id == Search || (h.id == DlgField)) return Cursor::Text;
-        if (h.id == DlgScrim || h.id == None) return Cursor::Default;
+        if (h.id == Search || h.id == DlgField || (h.id == PickItem && h.arg < 0)) return Cursor::Text;
+        if (h.id == DlgScrim || h.id == PickScrim || h.id == None) return Cursor::Default;
         return Cursor::Pointer;
     }
 
@@ -651,12 +675,14 @@ struct KeybindsPage final : ToolPage {
         focus = 0;
         curArg = d.arg.size();
         curDesc = d.desc.size();
+        lastAutoName.clear();
         capturing = false;
         if (idx < 0) startCapture();
     }
     void closeEditor() {
         if (capturing) stopCapture();
         dlg = false;
+        picker.open = false;
         focus = 0;
     }
     void saveEditor() {
@@ -691,6 +717,32 @@ struct KeybindsPage final : ToolPage {
         say(kbT("The original keybinds are back"));
     }
 
+    void openPicker() {
+        if (capturing) stopCapture();
+        g.repeatKey = 0;
+        focus = 3;
+        picker.show();
+    }
+
+    void closePicker() {
+        g.repeatKey = 0;
+        picker.open = false;
+    }
+
+    void chooseApp(int index) {
+        if (index < 0 || index >= static_cast<int>(picker.installed.size())) return;
+        const AsDesk& app = picker.installed[static_cast<size_t>(index)];
+        d.arg = asLaunch(app.path, /*escapeKeybindPlaceholders=*/true);
+        curArg = d.arg.size();
+        if (d.desc.empty() || d.desc == lastAutoName) {
+            d.desc = app.name;
+            lastAutoName = d.desc;
+            curDesc = d.desc.size();
+        }
+        closePicker();
+        focus = 1;
+    }
+
     bool act(const Hover& h) {
         switch (h.id) {
             case Search: return false;
@@ -719,12 +771,16 @@ struct KeybindsPage final : ToolPage {
                     const std::string old = d.kind;
                     d.kind = listed[static_cast<size_t>(h.arg)]->id;
                     if (d.kind != old) {
+                        if (focus == 3) focus = 0;
                         const KbKind* nk = kbKind(d.kind);
                         d.arg = nk && !nk->picks.empty() && !nk->textArg ? nk->picks[0].first : "";
                     }
                 }
                 break;
             }
+            case DlgChooseApp: openPicker(); break;
+            case PickClose: case PickScrim: closePicker(); break;
+            case PickItem: chooseApp(h.arg); break;
             case DlgPick: {
                 const KbKind* k = kbKind(d.kind);
                 if (k && h.arg >= 0 && h.arg < static_cast<int>(k->picks.size())) {
@@ -753,6 +809,16 @@ struct KeybindsPage final : ToolPage {
             return true;
         }
         if (h.id == None) return false;
+        if (h.id == PickItem && h.arg < 0) {
+            for (const Hit& t : hits) {
+                if (t.id != PickItem || t.arg >= 0) continue;
+                const double inner = t.r.w - 32;
+                picker.curSearch = caretAt(picker.search, 15,
+                    x - (t.r.x + 16) - fieldOffset(picker.search, picker.curSearch, inner));
+                break;
+            }
+            return true;
+        }
         const bool wasField = h.id == DlgField;
         const bool done = act(h);
         if (wasField) {  // the caret goes where the click was
@@ -768,6 +834,11 @@ struct KeybindsPage final : ToolPage {
     }
     bool scroll(double x, double y, double dy) override {
         if (capturing) return captureScroll(dy);
+        if (picker.open) {
+            if (!picker.area.contains(x, y)) return false;
+            picker.scroll.by(dy * 3);
+            return true;
+        }
         if (dlg) { if (dlgInner.contains(x, y)) { dlgScroll.by(dy * 3); return true; } return false; }
         if (listArea.contains(x, y)) { listScroll.by(dy * 3); return true; }
         return false;
@@ -833,14 +904,38 @@ struct KeybindsPage final : ToolPage {
     }
     bool dialogKey(const KeyEvent& k) {
         if (k.sym == XKB_KEY_Escape) { closeEditor(); return true; }
-        if (k.sym == XKB_KEY_Tab || k.sym == XKB_KEY_ISO_Left_Tab) { focus = focus == 1 ? 2 : 1; const KbKind* kd = kbKind(d.kind); if (focus == 1 && !(kd && kd->textArg)) focus = 2; return true; }
+        if (k.sym == XKB_KEY_Tab || k.sym == XKB_KEY_ISO_Left_Tab) {
+            if (canChooseApp()) {
+                const bool backwards = k.shift || k.sym == XKB_KEY_ISO_Left_Tab;
+                if (focus == 1) focus = backwards ? 2 : 3;
+                else if (focus == 3) focus = backwards ? 1 : 2;
+                else focus = backwards ? 3 : 1;
+            } else {
+                const KbKind* kind = kbKind(d.kind);
+                focus = focus != 1 && kind && kind->textArg ? 1 : 2;
+            }
+            return true;
+        }
+        if (focus == 3 && (k.sym == XKB_KEY_Return || k.sym == XKB_KEY_KP_Enter || k.sym == XKB_KEY_space)) {
+            openPicker();
+            return true;
+        }
         if (k.sym == XKB_KEY_Return || k.sym == XKB_KEY_KP_Enter) { if (valid()) saveEditor(); return true; }
         if (focus == 1) return typeInto(d.arg, curArg, k, 600);
         if (focus == 2) { const bool used = typeInto(d.desc, curDesc, k, 80); if (used) lastAutoName.clear(); return used; }
         return false;
     }
     bool imeContext(ImeContext& context) override {
-        if (capturing || (dlg && !focus)) return false;
+        if (picker.open) {
+            for (const Hit& hit : hits) {
+                if (hit.id != PickItem || hit.arg >= 0) continue;
+                context = imeField(picker.search, picker.curSearch, imeCaretFor(picker.search, picker.curSearch,
+                    {hit.r.x + 16, hit.r.y, hit.r.w - 32, hit.r.h}, 15));
+                return true;
+            }
+            return false;
+        }
+        if (capturing || (dlg && (focus == 0 || focus == 3))) return false;
         const auto& value = !dlg ? search : focus == 1 ? d.arg : d.desc;
         const size_t cursor = !dlg ? curSearch : focus == 1 ? curArg : curDesc;
         for (const auto& hit : hits) {
@@ -855,7 +950,8 @@ struct KeybindsPage final : ToolPage {
     }
     void imeEdit(const ImeEdit& edit) override {
         lastKey = Clock::now();
-        if (!dlg) { if (applyImeText(search, curSearch, edit, 80)) listScroll.reset(); }
+        if (picker.open) { if (applyImeText(picker.search, picker.curSearch, edit, 60)) picker.scroll.reset(); }
+        else if (!dlg) { if (applyImeText(search, curSearch, edit, 80)) listScroll.reset(); }
         else if (focus == 1) applyImeText(d.arg, curArg, edit, 600);
         else if (focus == 2 && applyImeText(d.desc, curDesc, edit, 80)) lastAutoName.clear();
     }
@@ -863,6 +959,17 @@ struct KeybindsPage final : ToolPage {
     bool key(const KeyEvent& k) override {
         lastKey = Clock::now();
         if (capturing) return captureKey(k);
+        if (picker.open) {
+            if (k.sym == XKB_KEY_Escape) { closePicker(); return true; }
+            if (k.sym == XKB_KEY_Return || k.sym == XKB_KEY_KP_Enter) {
+                const auto matches = picker.matches();
+                if (!matches.empty()) chooseApp(matches.front());
+                return true;
+            }
+            const bool used = typeInto(picker.search, picker.curSearch, k, 60);
+            if (used) picker.scroll.reset();
+            return used;
+        }
         if (dlg) return dialogKey(k);
         if (k.sym == XKB_KEY_Escape) { if (!search.empty()) { search.clear(); curSearch = 0; listScroll.reset(); return true; } return false; }
         if (k.sym == XKB_KEY_Page_Down) { listScroll.by(listArea.h * 0.8); return true; }
@@ -875,6 +982,7 @@ struct KeybindsPage final : ToolPage {
     bool tick() override {
         bool changed = listScroll.step();
         if (dlgScroll.step()) changed = true;
+        if (picker.scroll.step()) changed = true;
         if (capturing && Clock::now() - capStart > std::chrono::seconds(25)) { stopCapture(); changed = true; }
         if (!toast.empty() && Clock::now() >= toastUntil) { toast.clear(); canUndo = false; changed = true; }
         if (restoreArmed != Clock::time_point{} && Clock::now() >= restoreArmed) { restoreArmed = {}; changed = true; }

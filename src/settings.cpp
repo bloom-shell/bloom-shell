@@ -217,6 +217,7 @@ std::string compositorName() {
     if (has("HYPRLAND_INSTANCE_SIGNATURE")) return "Hyprland";
     if (has("NIRI_SOCKET")) return "Niri";
     if (has("SWAYSOCK")) return "Sway";
+    if (has("MANGO_INSTANCE_SIGNATURE")) return "MangoWC";
     if (has("WAYFIRE_SOCKET")) return "Wayfire";
     if (has("RIVER_SOCKET") || has("RIVERWM")) return "River";
     const char* d = std::getenv("XDG_CURRENT_DESKTOP");
@@ -344,6 +345,7 @@ std::vector<Row> hyprRows() {
 
 std::string captureCmd(const std::string& cmd);
 bool isNiriKey(const std::string& k) { return k.compare(0, 5, "niri:") == 0; }
+bool isMangoKey(const std::string& k) { return k.compare(0, 6, "mango:") == 0; }
 std::vector<Row> niriRows() {
     return {
         {Slider, "niri:gaps", "Gaps", "Space between windows.", {}, 0, 40, 1, "px"},
@@ -372,6 +374,45 @@ std::vector<Row> niriRows() {
     };
 }
 
+std::vector<Row> mangoRows() {
+    return {
+        {Slider, "mango:gapsIn", "Gaps in", "Space between windows.", {}, 0, 40, 1, "px"},
+        {Info, "mango:status", "Not saved", ""},
+        {Slider, "mango:gapsOut", "Gaps out", "Space between windows and the screen edge.", {}, 0, 60, 1, "px"},
+        {Toggle, "mango:smartGaps", "No gaps on one window", "No gaps around a single window that fills the screen."},
+        {Slider, "mango:masterFactor", "Master size", "How much of the screen the master window takes.", {}, 5, 95, 5, "%"},
+        {Slider, "mango:masterCount", "Master windows", "How many windows sit in the master area.", {}, 0, 4, 1, ""},
+        {Toggle, "mango:newIsMaster", "New windows become the master", "A new window takes the master place instead of joining the stack."},
+        {Slider, "mango:scrollerProportion", "Scroller width", "How wide a new scroller window is, as a part of the screen.", {}, 10, 100, 5, "%"},
+        {Slider, "mango:radius", "Window rounding", "How round the window corners are.", {}, 0, 40, 1, "px"},
+        {Slider, "mango:borderPx", "Border size", "Thickness of the window borders.", {}, 0, 10, 1, "px"},
+        {Toggle, "borderColor", "Palette border colors", "Color the window borders from the wallpaper palette. They change with it."},
+        {Swatch, "borderActive", "Active border", "Color of the focused window's border.", {{"primary", "Primary"}, {"secondary", "Secondary"}, {"tertiary", "Tertiary"}, {"primary_container", "Primary container"}, {"secondary_container", "Secondary container"}, {"tertiary_container", "Tertiary container"}, {"outline", "Outline"}, {"outline_variant", "Outline variant"}}},
+        {Slider, "borderActiveOpacity", "Active border opacity", "How strong the focused border is.", {}, 0, 100, 5, "%"},
+        {Swatch, "borderInactive", "Inactive border", "Color of the other windows' borders.", {{"primary", "Primary"}, {"secondary", "Secondary"}, {"tertiary", "Tertiary"}, {"primary_container", "Primary container"}, {"secondary_container", "Secondary container"}, {"tertiary_container", "Tertiary container"}, {"outline", "Outline"}, {"outline_variant", "Outline variant"}}},
+        {Slider, "borderInactiveOpacity", "Inactive border opacity", "How strong the other borders are.", {}, 0, 100, 5, "%"},
+        {Toggle, "mango:shadows", "Window shadows", "A shadow under the windows."},
+        {Slider, "mango:shadowBlur", "Shadow blur", "How far the shadow fades out.", {}, 0, 40, 1, "px"},
+        {Toggle, "mango:blur", "Blur", "Blur what is behind see-through windows."},
+        {Toggle, "mango:follow", "Focus follows the pointer", "The window under the pointer gets the focus."},
+        {Toggle, "mango:warpCursor", "Warp the pointer", "Move the pointer to the focused window when the focus changes."},
+        {Toggle, "mango:focusOnActivate", "Focus on activate", "A window that asks for attention takes the focus."},
+        {Toggle, "mango:noBorderSingle", "No border on one window", "No border around a single window."},
+        {Toggle, "mango:noRadiusSingle", "No rounding on one window", "No rounded corners on a single window."},
+        {Choice, "mango:anim", "Animations", "The speed of the window and workspace animations.", {{"normal", "Normal"}, {"fast", "Fast"}, {"slow", "Slow"}, {"off", "Off"}}},
+        {Slider, "mango:repeatDelay", "Repeat delay", "How long a key is held before it repeats.", {}, 100, 1000, 10, "ms"},
+        {Slider, "mango:repeatRate", "Repeat rate", "How many times per second a held key repeats.", {}, 5, 100, 1, "/s"},
+        {Text, "mango:kbLayout", "Keyboard layout", "Layout codes, like us or us,es."},
+        {Text, "mango:kbVariant", "Keyboard variant", "For example intl. Empty for the default."},
+        {Toggle, "mango:numlock", "Numlock by default", "Turn numlock on when the session starts."},
+        {Toggle, "mango:mouseNatural", "Natural scroll (mouse)", "Content follows your fingers. Needs a new login to apply."},
+        {Toggle, "mango:trackpadNatural", "Natural scroll (touchpad)", "Content follows your fingers. Needs a new login to apply."},
+        {Toggle, "mango:tapToClick", "Tap to click", "A tap on the touchpad is a click."},
+        {Slider, "mango:cursorSize", "Cursor size", "Size of the mouse pointer.", {}, 8, 64, 2, "px"},
+        {Action, "mangoReset", "Reset", "Put everything on this page back as it was before you changed anything here.", {}, 0, 100, 1, "Reset all"},
+    };
+}
+
 std::vector<Page> makePages() {
     std::vector<Page> p;
     p.push_back({"Appearance", "palette", {
@@ -396,6 +437,7 @@ std::vector<Page> makePages() {
         {Text, "presetSave", "Save the current look", "A name, and after a comma a description. Press Enter to save. The same name overwrites that preset."},
         {PresetCards, "presets", "Presets", "Click one to apply it. Hover it to overwrite it with the current look or to delete it. It keeps the look and the wallpaper, not your personal settings."},
         {Toggle, "templateKitty", "Kitty", "The shell's colors for kitty (~/.local/state/bloom/generated/terminal). The include line is added to kitty.conf if it is missing and the file is not managed by Nix; open windows follow at once.", {}},
+        {Toggle, "templateFoot", "Foot", "The shell's colors for foot: foot.ini's include line is pointed at the theme foot itself ships for the shell's theme (in /usr/share/foot/themes), so changing the theme in the shell changes foot's too. Themes foot has no file for (Everforest, your own) leave foot.ini alone. The old foot.ini is kept once as foot.ini.bloom-backup, and open windows follow at once.", {}},
         {Toggle, "templateGhostty", "Ghostty", "The shell's colors for Ghostty. A config-file line is added to its config unless that file is managed by Nix; open windows reload at once.", {}},
         {Toggle, "templateKde", "KDE", "A color scheme named BloomShell for Plasma and the KDE apps, made from the shell's colors and applied at once.", {}},
         {Toggle, "templateGtk", "GTK", "The shell's colors for GTK 3 and 4 apps (gtk.css). The old file is kept next to it as gtk.css.bloom-backup. Some open apps need a restart.", {}},
@@ -501,6 +543,7 @@ std::vector<Page> makePages() {
         {Toggle, "unlockKeyring", "Unlock the keyring", "When you unlock the lock screen, also unlock the password keyring (gnome-keyring) with the same password, so apps do not ask for it again. Your API keys for the online wallpapers live there.", {}},
         {Toggle, "lockPlayer", "Show the player", "While music plays, the lock screen shows the title, the artist and the controls on the right side.", {}},
         {Choice, "lockScreens", "Lock screen monitors", "Pick the screens that show the full lock screen. Other screens show the dimmed wallpaper.", {}},
+        {Toggle, "sys:greeter", "Login screen", "The bloom-shell screen you see when the computer starts, instead of the text login. It asks for your password, installs greetd if it is missing, and takes over from the next boot. Turn it off to go back to the login you had.", {}},
         {Toggle, "dock", "Dock", "A floating dock at the edge of the screen with your pinned apps and the ones that are open."},
         {Choice, "dockPosition", "Position", "Which edge of the screen the dock sits on.", {{"bottom", "Bottom"}, {"left", "Left"}, {"right", "Right"}, {"top", "Top"}}},
         {Choice, "dockScreen", "Dock on screen", "The screen where the dock is shown.", {}},
@@ -628,7 +671,7 @@ std::vector<Page> makePages() {
     }});
     p.push_back({"Desktop", "monitor", {
         {Choice, "wallpaperTransition", "Wallpaper transition", "How a new wallpaper replaces the old one.",
-         {{"none", "None"}, {"fade", "Fade"}, {"wipe", "Wipe"}, {"circle", "Circle"}, {"slide", "Slide"}, {"blinds", "Blinds"}, {"diamond", "Diamond"}, {"split", "Split"}, {"random", "Random"}}},
+         {{"none", "None"}, {"fade", "Fade"}, {"wipe", "Wipe"}, {"circle", "Circle"}, {"slide", "Slide"}, {"blinds", "Blinds"}, {"diamond", "Diamond"}, {"split", "Split"}, {"ripple", "Ripple"}, {"dissolve", "Dissolve"}, {"glitch", "Glitch"}, {"random", "Random"}}},
         {Slider, "wallpaperTransitionMs", "Transition length", "How long the transition lasts.", {}, 100, 1500, 50, "ms"},
         {Text, "wallpaperDir", "Wallpaper folder", "Where the wallpaper selector looks for images."},
         {Text, "videoDir", "Video wallpaper folder", "Where the wallpaper selector looks for video wallpapers. They play with mpvpaper."},
@@ -690,6 +733,7 @@ std::vector<Page> makePages() {
     }});
     if (compositorName() == "Hyprland") p.push_back({"Hyprland", "widget", hyprRows()});
     else if (compositorName() == "Niri") p.push_back({"Niri", "widget", niriRows()});
+    else if (compositorName() == "MangoWC") p.push_back({"Mango", "widget", mangoRows()});
     else p.push_back({compositorName(), "widget", {}, false, false, true});
     p.push_back({"About", "info-circle", {}, true});
     p.push_back({"Profile", "user-circle", {
@@ -705,15 +749,16 @@ std::vector<Page> makePages() {
         else if (pg.name == "Bar") sections(pg, {{"barPosition", "Position & Style"}, {"layoutFor", "Widgets"}, {"workspaceStyle", "Workspaces"}, {"networkAlways", "Network"}, {"mediaHorizontalStyle", "Player"}, {"notificationPanelPosition", "Notifications"}, {"privacyAlways", "Privacy"}, {"quick:picker", "Quick actions"}, {"trayPinDefault", "Tray"}, {"batteryPercent", "Battery"}, {"resCpu", "Resources"}, {"aiClaude", "AI usage"}, {"agentsWindow", "Agent limits"}});
         else if (pg.name == "Hyprland") sections(pg, {{"hyprStatus", "Config"}, {"mon:map", "Displays"}, {"hypr:general:layout", "Layout"}, {"hypr:input:kb_layout", "Keyboard"}, {"hypr:input:sensitivity", "Mouse"}, {"hypr:input:touchpad:natural_scroll", "Touchpad"}, {"idle:lock", "Idle"}, {"hypr:decoration:rounding", "Look"}, {"borderColor", "Borders"}, {"hypr:animations:enabled", "Animations"}, {"hypr:general:resize_on_border", "Windows"}, {"hypr:misc:focus_on_activate", "Misc"}, {"rule:add", "Rules"}});
         else if (pg.name == "Niri") sections(pg, {{"niri:gaps", "Layout"}, {"niri:radius", "Windows"}, {"niri:follow", "Behavior"}, {"niri:repeatDelay", "Input"}, {"niriReset", "Reset"}});
+        else if (pg.name == "Mango") sections(pg, {{"mango:gapsIn", "Layout"}, {"mango:radius", "Windows"}, {"mango:follow", "Behavior"}, {"mango:anim", "Animations"}, {"mango:repeatDelay", "Input"}, {"mango:cursorSize", "Cursor"}, {"mangoReset", "Reset"}});
         else if (pg.name == "Desktop") sections(pg, {{"wallpaperTransition", "Wallpaper"}, {"centeredWallpaper", "Centered wallpaper"}, {"collageMonitor", "Multiple wallpapers"}, {"wcards", "Widgets"}, {"cookieSides", "Cookie clock"}, {"visualizerFps", "Visualizer"}, {"customTextFont", "Text"}});
         else if (pg.name == "System") sections(pg, {{"sys:cursor", "Cursor"}, {"sys:icons", "Icons"}, {"sys:font", "Fonts"}, {"sys:app:browser", "Default Apps"}, {"screenshotDir", "Capture"}, {"doNotDisturb", "Notifications"}, {"periphSummary", "Devices"}});
-        else if (pg.name == "Interface") sections(pg, {{"animEnabled", "Animations"}, {"hideCloseButtons", "Windows"}, {"wallpaperGpuTransitions", "Rendering"}, {"hotCorners", "Hot Corners"}, {"sidebar", "Control center"}, {"lockOnStart", "Lock screen"}, {"dock", "Dock"}, {"osdPosition", "OSD"}, {"overviewLive", "Overview"}, {"switcherStyle", "Window switcher"}, {"magnifier", "Accessibility"}});
+        else if (pg.name == "Interface") sections(pg, {{"animEnabled", "Animations"}, {"hideCloseButtons", "Windows"}, {"wallpaperGpuTransitions", "Rendering"}, {"hotCorners", "Hot Corners"}, {"sidebar", "Control center"}, {"lockOnStart", "Lock screen"}, {"sys:greeter", "Login screen"}, {"dock", "Dock"}, {"osdPosition", "OSD"}, {"overviewLive", "Overview"}, {"switcherStyle", "Window switcher"}, {"magnifier", "Accessibility"}});
         else if (pg.name == "Services") sections(pg, {{"weatherUnit", "Weather"}, {"updatesEnable", "Updates"}, {"lyricsProvider", "Lyrics"}, {"webappAdd", "Webapps"}, {"searchEngine", "Search"}, {"scoreOdds", "Score"}});
         // Every dropdown of System and the font of the shell has the same width: it must not depend on the options, which arrive later (the list of installed
         // fonts is read when the page opens), or the button grows when they do.
         for (auto& r : pg.rows) if (r.kind == Split && (r.key.compare(0, 4, "sys:") == 0 || r.key == "fontFamily")) r.splitW = 280;
     }
-    if (compositorName() != "Hyprland" && compositorName() != "Niri")
+    if (compositorName() != "Hyprland" && compositorName() != "Niri" && compositorName() != "MangoWC")
         for (auto& pg : p) std::erase_if(pg.rows, [](const Row& r) { return r.key == "borderColor"; });
     // Sidebar order follows makePages(): the compositor's own page is the Hyprland slot; Profile is hidden and reached from the profile card.
     const std::vector<std::string> order = {"Appearance", "Bar", "Interface", "Desktop", "Hyprland", "System", "General", "Services", "About"};
@@ -1045,7 +1090,7 @@ void loadConfig() {
     const std::string t = readFile(configPath());
     g.val["hotCornerActions"].clear();
     jsonValue(t, "hotCornerActions", g.val["hotCornerActions"]);
-    for (const auto& d : std::vector<std::pair<const char*, const char*>>{{"dividerStyle", "line"}, {"overviewLive", "1"}, {"overviewBackground", "1"}, {"switcherStyle", "grid"}, {"overviewLauncher", "0"}, {"overviewIcon", "right"}, {"overviewPosition", "top"}, {"overviewPlacement", "retile"}, {"privacyMic", "1"}, {"privacyCam", "1"}, {"privacyScreen", "1"}, {"weatherTheme", "0"}, {"iconScale", "100"}, {"fontWeightText", "450"}, {"fontWeightTitle", "550"}, {"launcherFiles", "0"}, {"batteryPercent", "1"}, {"templateKitty", "0"}, {"templateGhostty", "0"}, {"templateGtk", "0"}, {"templateKde", "0"}, {"aiClaude", "1"}, {"aiCodex", "1"}, {"aiTokenLimit", "1000"}, {"weatherInterval", "10"}, {"resCpu", "1"}, {"resRam", "1"}, {"resTemp", "0"}, {"resDisk", "0"}, {"resSwap", "0"}, {"resValue", "0"}, {"resInterval", "3000"}, {"resWarnCpu", "90"}, {"resWarnMem", "95"}, {"resWarnSwap", "85"}, {"resStyle", "filled"}, {"trayPinDefault", "0"}, {"trayTint", "0"}, {"notificationPosition", "top_right"}, {"notificationAppIcons", "0"}, {"conflictCheck", "1"}, {"clock24", "1"}, {"clockDate", "1"}, {"workspaceApps", "0"}, {"volumeMax", "100"}, {"volumeStep", "2"}, {"batteryLow", "20"}, {"batteryCritical", "5"}, {"batteryNotify", "1"}, {"widgetsLocked", "0"}, {"widgetShadow", "1"}, {"widgetGap", "12"}, {"widgetGrid", "0"}, {"calendarMonday", "1"}})
+    for (const auto& d : std::vector<std::pair<const char*, const char*>>{{"dividerStyle", "line"}, {"overviewLive", "1"}, {"overviewBackground", "1"}, {"switcherStyle", "grid"}, {"overviewLauncher", "0"}, {"overviewIcon", "right"}, {"overviewPosition", "top"}, {"overviewPlacement", "retile"}, {"privacyMic", "1"}, {"privacyCam", "1"}, {"privacyScreen", "1"}, {"weatherTheme", "0"}, {"iconScale", "100"}, {"fontWeightText", "450"}, {"fontWeightTitle", "550"}, {"launcherFiles", "0"}, {"batteryPercent", "1"}, {"templateKitty", "0"}, {"templateGhostty", "0"}, {"templateGtk", "0"}, {"templateKde", "0"}, {"templateFoot", "0"}, {"aiClaude", "1"}, {"aiCodex", "1"}, {"aiTokenLimit", "1000"}, {"weatherInterval", "10"}, {"resCpu", "1"}, {"resRam", "1"}, {"resTemp", "0"}, {"resDisk", "0"}, {"resSwap", "0"}, {"resValue", "0"}, {"resInterval", "3000"}, {"resWarnCpu", "90"}, {"resWarnMem", "95"}, {"resWarnSwap", "85"}, {"resStyle", "filled"}, {"trayPinDefault", "0"}, {"trayTint", "0"}, {"notificationPosition", "top_right"}, {"notificationAppIcons", "0"}, {"conflictCheck", "1"}, {"clock24", "1"}, {"clockDate", "1"}, {"workspaceApps", "0"}, {"volumeMax", "100"}, {"volumeStep", "2"}, {"batteryLow", "20"}, {"batteryCritical", "5"}, {"batteryNotify", "1"}, {"widgetsLocked", "0"}, {"widgetShadow", "1"}, {"widgetGap", "12"}, {"widgetGrid", "0"}, {"calendarMonday", "1"}})
         g.val.insert(d);
     if (const std::string zoom = ipc("magnifier get"); !zoom.empty() && std::isdigit(static_cast<unsigned char>(zoom[0]))) g.val["magnifier"] = zoom.substr(0, 3);
     g.val.insert({"mediaAlways", "0"});
@@ -1639,8 +1684,48 @@ bool niriPoll() {
     return true;
 }
 
+bool g_mangoLoaded = false;
+std::time_t g_mangoStatusStamp = 0;
+std::string mangoCmd(const std::string& args) { return "python3 '" + scriptPath("mangoconf.py") + "' " + args + " 2>/dev/null"; }
+std::string mangoStatusFile() {
+    const char* st = std::getenv("XDG_STATE_HOME");
+    const char* home = std::getenv("HOME");
+    return (st && *st ? std::string(st) : std::string(home ? home : "") + "/.local/state") + "/bloom/mango-status.txt";
+}
+void mangoShowStatus() {
+    std::string t = readFile(mangoStatusFile());
+    while (!t.empty() && (t.back() == '\n' || t.back() == '\r')) t.pop_back();
+    g.val["mango:status"] = t;
+    if (Row* r = hyprRow("mango:status")) r->desc = t.compare(0, 7, "error: ") == 0 ? t.substr(7) : t;
+    g_mangoStatusStamp = mtimeOf(mangoStatusFile());
+}
+void loadMango() {
+    if (g_mangoLoaded) return;
+    g_mangoLoaded = true;
+    std::string cmd = "--dump";
+    for (const auto& pg : g.pages)
+        for (const auto& r : pg.rows)
+            if (isMangoKey(r.key) && r.key != "mango:status") cmd += " " + r.key.substr(6);
+    for (const std::string& l : linesOf(captureCmd(mangoCmd(cmd)))) {
+        const size_t eq = l.find('=');
+        if (eq != std::string::npos) g.val["mango:" + l.substr(0, eq)] = l.substr(eq + 1);
+    }
+    mangoShowStatus();
+}
+void mangoSend(const std::string& key, const std::string& ui) {
+    g.val[key] = ui;
+    spawn({"python3", scriptPath("mangoconf.py"), "--set", key.substr(6), ui});
+}
+bool mangoPoll() {
+    const std::time_t m = mtimeOf(mangoStatusFile());
+    if (m == g_mangoStatusStamp) return false;
+    mangoShowStatus();
+    if (g.val["mango:status"].compare(0, 5, "error") == 0) { g_mangoLoaded = false; loadMango(); }
+    return true;
+}
+
 bool g_sysLoaded = false;
-bool g_sysHasPower = false, g_sysHasTime = false;
+bool g_sysHasPower = false, g_sysHasTime = false, g_sysHasGreeter = false;
 std::string sysCmd(const std::string& script, const std::string& args) { return "python3 -I '" + scriptPath(script.c_str()) + "' " + args + " 2>/dev/null"; }
 std::string g_sysBundle;
 std::thread g_sysThread;
@@ -1684,7 +1769,7 @@ void loadSystem() {
                 r.opts.push_back({bar == std::string::npos ? line : line.substr(0, bar), bar == std::string::npos ? line : line.substr(bar + 1)});
             }
         }
-    for (const char* name : {"get-appearance", "get-apps", "get-audio", "get-time"})
+    for (const char* name : {"get-appearance", "get-apps", "get-audio", "get-time", "get-greeter"})
         for (const std::string& l : sec[name]) {
             const size_t eq = l.find('=');
             if (eq == std::string::npos) continue;
@@ -1694,6 +1779,7 @@ void loadSystem() {
     g.val["sys:power"] = power;
     g_sysHasPower = !power.empty();
     g_sysHasTime = g.val.count("sys:timezone") && !g.val["sys:timezone"].empty();
+    g_sysHasGreeter = g.val.count("sys:greeter") && !g.val["sys:greeter"].empty();
     g.dirty = true;
 }
 std::string shq(const std::string& v);
@@ -1847,6 +1933,7 @@ void sysSend(const std::string& key, const std::string& value) {
         // (the shell is told when the zone is changed, so its clocks follow at once; it also notices it by itself within a minute)
         cmd = sysCmd("system_session.py", "--time-zone " + shq(value)) + "; " + shq(bin) + " tzsync >/dev/null 2>&1";
     }
+    else if (key == "sys:greeter") cmd = sysCmd("system_session.py", "--greeter-set " + std::string(value == "1" ? "1" : "0"));
     else if (key == "sys:ntp") cmd = sysCmd("system_session.py", "--time-ntp " + std::string(value == "1" ? "1" : "0"));
     if (!cmd.empty()) spawn({"bash", "-c", cmd});
 }
@@ -1926,6 +2013,7 @@ void sendSet(const std::string& key, const std::string& value) {
     if (key == "layoutFor") { g.val[key] = value; loadConfig(); g.dirty = true; return; }
     if (isHyprKey(key)) { hyprSend(key, value); g.dirty = true; return; }
     if (isNiriKey(key)) { niriSend(key, value); g.dirty = true; return; }
+    if (isMangoKey(key)) { mangoSend(key, value); g.dirty = true; return; }
     g.val[key] = value;
     ipc("set " + key + " " + (value.empty() ? "-" : value));
     if (key == "updatesAur" || key == "updatesFlatpak") refreshUpdSummary();
@@ -3099,6 +3187,8 @@ bool rowAvailable(const Row& r) {
     if (r.key == "niri:borderWidth") return g.val["niri:border"] == "1";
     if (r.key == "niri:ringWidth") return g.val["niri:ring"] == "1";
     if (r.key == "niri:shadowSoftness") return g.val["niri:shadow"] == "1";
+    if (r.key == "mango:status") return g.val["mango:status"].compare(0, 5, "error") == 0;
+    if (r.key == "mango:shadowBlur") return g.val["mango:shadows"] == "1";
     if (r.key == "mon:enabled") return g_mons.size() > 1;
     if (r.key == "magnifier" || r.key == "screenshotWindows" || r.key == "captureWindowFrame") return compositorName() == "Hyprland";
     if (r.key == "captureInstantEdit") return g.val["captureInstant"] == "1";
@@ -3129,6 +3219,7 @@ bool rowAvailable(const Row& r) {
     if (r.key == "clockDaily") return g.val["clockStyle"] == "daily";
     if (r.key == "clockPixel") return g.val["clockStyle"] == "pixel";
     if (r.key == "sys:power") return g_sysHasPower;
+    if (r.key == "sys:greeter") return g_sysHasGreeter;
     if (r.key == "sys:timezone" || r.key == "sys:ntp") return g_sysHasTime;
     if (r.key == "centeredWallpaperShape" || r.key == "centeredWallpaperColor" || r.key == "centeredWallpaperSize") return g.val["centeredWallpaper"] == "1";
     if (r.key == "collageMonitor") return g.val["perMonitorWallpapers"] == "1" && g_screens.size() > 1;
@@ -5286,6 +5377,7 @@ void switchPage(int to) {
     g.secAnim.snap(chipIndex(to));
     if (g.pages[to].name == "Hyprland") loadHypr();
     if (g.pages[to].name == "Niri") loadNiri();
+    if (g.pages[to].name == "Mango") loadMango();
     if (g.pages[to].name == "System" || g.pages[to].name == "General" || g.pages[to].name == "Interface") loadSystem();
     if (g.pages[to].name == "System") loadIntegrations();
     if (g.pages[to].name == "Appearance") { loadThemes(); loadPresets(); }
@@ -5729,6 +5821,13 @@ void click() {
             g_niriLoaded = false;
             loadNiri();
         }
+        else if (r.key == "mangoReset" && g_armed != r.key) { g_armed = r.key; g.dirty = true; }
+        else if (r.key == "mangoReset") {
+            g_armed.clear();
+            std::system((mangoCmd("--restore") + " >/dev/null").c_str());
+            g_mangoLoaded = false;
+            loadMango();
+        }
         else if (r.key == "layoutEditor" && g_armed != "layoutClear") { g_armed = "layoutClear"; g.dirty = true; }
         else if (r.key == "layoutEditor") { g_armed.clear(); clearLayout(); }
         else if (r.key == "oskToggle") ipc("osk toggle");
@@ -6128,7 +6227,8 @@ int main() {
     preloadHypr();
     if (g.page < static_cast<int>(g.pages.size()) && g.pages[g.page].name == "Hyprland") loadHypr();
     if (g.page < static_cast<int>(g.pages.size()) && g.pages[g.page].name == "Niri") loadNiri();
-    if (g.page < static_cast<int>(g.pages.size()) && (g.pages[g.page].name == "System" || g.pages[g.page].name == "General")) loadSystem();
+    if (g.page < static_cast<int>(g.pages.size()) && g.pages[g.page].name == "Mango") loadMango();
+    if (g.page < static_cast<int>(g.pages.size()) && (g.pages[g.page].name == "System" || g.pages[g.page].name == "General" || g.pages[g.page].name == "Interface")) loadSystem();
     if (g.page < static_cast<int>(g.pages.size()) && g.pages[g.page].name == "System") loadIntegrations();
     if (g.page < static_cast<int>(g.pages.size()) && g.pages[g.page].name == "Appearance") { loadThemes(); loadPresets(); }
 
@@ -6225,6 +6325,7 @@ int main() {
         if (g.pages[g.page].about && g_sys.loaded && now - g_sys.stamp > std::chrono::seconds(3)) { refreshSysLive(); g.dirty = true; }
         if (mtimeOf(updatesPath()) != g.updStamp) { loadUpdates(); g.dirty = true; }
         if (g.pages[g.page].name == "Niri" && niriPoll()) g.dirty = true;
+        if (g.pages[g.page].name == "Mango" && mangoPoll()) g.dirty = true;
         {
             std::string accent = g.val.count("accent") ? g.val["accent"] : "";
             ensureSchemes(g.val.count("colorMode") ? g.val["colorMode"] : "dark", accent);

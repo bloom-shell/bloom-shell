@@ -156,10 +156,13 @@ void collectWallpaperJobs(App& app) {
         bar.animKind = job->kind;
         bar.animMs = job->ms;
 #ifdef BLOOM_HAVE_WALLPAPER_EGL
-        if (app.cfg.renderOptimizations && !app.cwpA.active && std::cmp_equal(bar.wpW, job->w) &&
+        // (ripple, dissolve and glitch only exist on the GPU, so they use it even with the rendering optimizations off)
+        if ((app.cfg.renderOptimizations || wallpaper::EglRenderer::gpuOnly(bar.animKind)) && !app.cwpA.active && std::cmp_equal(bar.wpW, job->w) &&
             std::cmp_equal(bar.wpH, job->h) && bar.wpScale.factor() == job->scale) {
             if (!app.wallpaperEgl) app.wallpaperEgl = std::make_unique<wallpaper::EglRenderer>(app.display);
-            bar.wpTransition = app.wallpaperEgl->begin(bar.wpSurface, bar.animFrom, bar.animTo, bar.animKind, job->w, job->h);
+            const Color accent = app.color("primary");
+            const float accentRgb[3] = {static_cast<float>(accent.r), static_cast<float>(accent.g), static_cast<float>(accent.b)};
+            bar.wpTransition = app.wallpaperEgl->begin(bar.wpSurface, bar.animFrom, bar.animTo, bar.animKind, job->w, job->h, accentRgb);
             if (bar.wpTransition && bar.wpScale.viewport) wp_viewport_set_destination(bar.wpScale.viewport, job->w, job->h);
         }
 #endif
@@ -334,30 +337,6 @@ void destroyBar(Bar& bar) {
 // picture is kept small (a few hundred KB); each time it is shown it is stretched to the screen's size into a short-lived buffer
 // (niri does not draw a backdrop surface whose buffer scale differs from 1).
 constexpr int kBackdropScale = 8, kBackdropBlurRadius = 4, kBackdropBlurPasses = 3;
-
-void boxBlurArgb32(cairo_surface_t* s, int radius, int passes) {
-    cairo_surface_flush(s);
-    const int w = cairo_image_surface_get_width(s), h = cairo_image_surface_get_height(s), stride = cairo_image_surface_get_stride(s);
-    auto* px = cairo_image_surface_get_data(s);
-    std::vector<uint8_t> line(static_cast<size_t>(std::max(w, h)) * 4);
-    const int win = radius * 2 + 1;
-    const auto run = [&](int n, auto at) {
-        for (int i = 0; i < n; i++) std::memcpy(&line[i * 4], at(i), 4);
-        for (int c = 0; c < 4; c++) {
-            int sum = 0;
-            for (int k = -radius; k <= radius; k++) sum += line[std::clamp(k, 0, n - 1) * 4 + c];
-            for (int i = 0; i < n; i++) {
-                at(i)[c] = static_cast<uint8_t>(sum / win);
-                sum += line[std::min(n - 1, i + radius + 1) * 4 + c] - line[std::max(0, i - radius) * 4 + c];
-            }
-        }
-    };
-    for (int pass = 0; pass < passes; pass++) {
-        for (int y = 0; y < h; y++) run(w, [&](int i) { return px + y * stride + i * 4; });
-        for (int x = 0; x < w; x++) run(h, [&](int i) { return px + i * stride + x * 4; });
-    }
-    cairo_surface_mark_dirty(s);
-}
 
 void drawBackdrop(Bar& bar, App& app) {
     if (!bar.bdSurface || !bar.bdPic || bar.bdW == 0 || bar.bdH == 0) return;
@@ -844,7 +823,7 @@ void applyConfig(App& app) {
     measureMusic(app);
     {
         static int lastTemplates = -1;
-        const int now = app.cfg.templateKitty | (app.cfg.templateGtk << 1) | (app.cfg.templateKde << 2) | (app.cfg.templateGhostty << 3);
+        const int now = app.cfg.templateKitty | (app.cfg.templateGtk << 1) | (app.cfg.templateKde << 2) | (app.cfg.templateFoot << 3) | (app.cfg.templateGhostty << 4);
         if (lastTemplates != now) {
             if (lastTemplates >= 0 && (now & ~lastTemplates)) {
                 const std::string script = assetsDir() + "/../scripts/templates.py";

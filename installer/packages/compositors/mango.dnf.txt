@@ -1,0 +1,6 @@
+# MangoWC: the compositor and what it needs for X11 apps and screen sharing.
+# mangowm itself is not in Fedora's repositories: it comes from the COPR of mango.copr.txt (the installer asks first).
+# Installed when you pick MangoWC in the "Compositors" step of install.sh; a name the repositories do not have is skipped with a warning.
+mangowm
+xdg-desktop-portal-wlr
+xorg-x11-server-Xwayland

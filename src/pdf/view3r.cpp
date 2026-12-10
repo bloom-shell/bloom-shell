@@ -60,6 +60,7 @@ constexpr double kPad = 16, kRadius = 28, kHead = 44;
 constexpr double kPageGap = 14, kPageMargin = 22, kEdge = 16;  // between pages, around a fitted page, the column from the card's edge
 constexpr double kSideW = 236, kThumbW = 150;
 constexpr size_t kKeepImages = 14;
+constexpr size_t kPageCacheBytes = 96 * 1024 * 1024;
 
 enum class Overlay { None, Find, Goto, Password };
 enum class Fit { Width, Page, Custom };
@@ -202,6 +203,7 @@ struct App {
     // The pages drawn so far (and the thread that draws them).
     std::map<int, PageImage> images, thumbs;
     std::vector<Want> pending;         // asked of the thread, not yet back
+    int firstVisibleThumb = -1, lastVisibleThumb = -1;
     std::vector<Want> wantThumbs;      // the thumbnails the side panel shows and does not have yet
     int restorePage = -1;              // a document that was read before opens on the page it was left on
     std::mutex workMutex;
