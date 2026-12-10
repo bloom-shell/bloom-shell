@@ -2423,7 +2423,7 @@
  "The drive is not there any more.": "Jednotka už tam není.",
  "The drive is too small for this image.": "Jednotka je pro tento obraz příliš malá.",
  "The edge of the screen where the overview shows every workspace, live.": "Okraj obrazovky, kde přehled zobrazuje všechny pracovní plochy živě.",
- "The end4pC screen you see when the computer starts, instead of the text login. It asks for your password and takes over from the next boot. Turn it off to go back to the login you had.": "Obrazovka end4pC, která se zobrazí po zapnutí počítače místo textového přihlášení. Vyžaduje heslo a od dalšího spuštění přihlášení nahrazuje. Vypněte ji, pokud se chcete vrátit k dřívějšímu přihlášení.",
+ "The end4pC screen you see when the computer starts, instead of the text login. It asks for your password, installs greetd if it is missing, and takes over from the next boot. Turn it off to go back to the login you had.": "Obrazovka end4pC, která se zobrazí po startu počítače místo textového přihlášení. Vyžádá si heslo, nainstaluje greetd, pokud chybí, a od dalšího spuštění přebírá přihlášení. Vypněte ji, pokud se chcete vrátit k dřívějšímu přihlášení.",
  "The face of the clock widget.": "Ciferník widgetu hodin.",
  "The first day of the week in the calendar widget.": "První den týdne ve widgetu kalendáře.",
  "The font of terminals and code editors.": "Písmo terminálů a editorů kódu.",

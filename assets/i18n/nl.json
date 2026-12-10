@@ -2423,7 +2423,7 @@
  "The drive is not there any more.": "Het station is er niet meer.",
  "The drive is too small for this image.": "Het station is te klein voor deze image.",
  "The edge of the screen where the overview shows every workspace, live.": "De rand van het scherm waar het overzicht alle werkruimten live toont.",
- "The end4pC screen you see when the computer starts, instead of the text login. It asks for your password and takes over from the next boot. Turn it off to go back to the login you had.": "Het end4pC-scherm dat je ziet wanneer de computer start, in plaats van het tekstuele inloggen. Het vraagt om je wachtwoord en neemt het inloggen over vanaf de volgende start. Schakel het uit om terug te gaan naar het inloggen dat je had.",
+ "The end4pC screen you see when the computer starts, instead of the text login. It asks for your password, installs greetd if it is missing, and takes over from the next boot. Turn it off to go back to the login you had.": "Het end4pC-scherm dat je ziet bij het opstarten van de computer, in plaats van de tekstlogin. Het vraagt om je wachtwoord, installeert greetd als dat ontbreekt en neemt het over vanaf de volgende keer opstarten. Zet het uit om terug te gaan naar de login die je had.",
  "The face of the clock widget.": "Het uiterlijk van de klokwidget.",
  "The first day of the week in the calendar widget.": "De eerste dag van de week in de agendawidget.",
  "The font of terminals and code editors.": "Het lettertype van terminals en code-editors.",

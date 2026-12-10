@@ -540,7 +540,7 @@ std::vector<Page> makePages() {
         {Toggle, "unlockKeyring", "Unlock the keyring", "When you unlock the lock screen, also unlock the password keyring (gnome-keyring) with the same password, so apps do not ask for it again. Your API keys for the online wallpapers live there.", {}},
         {Toggle, "lockPlayer", "Show the player", "While music plays, the lock screen shows the title, the artist and the controls on the right side.", {}},
         {Choice, "lockScreens", "Lock screen monitors", "Pick the screens that show the full lock screen. Other screens show the dimmed wallpaper.", {}},
-        {Toggle, "sys:greeter", "Login screen", "The end4pC screen you see when the computer starts, instead of the text login. It asks for your password and takes over from the next boot. Turn it off to go back to the login you had.", {}},
+        {Toggle, "sys:greeter", "Login screen", "The end4pC screen you see when the computer starts, instead of the text login. It asks for your password, installs greetd if it is missing, and takes over from the next boot. Turn it off to go back to the login you had.", {}},
         {Toggle, "dock", "Dock", "A floating dock at the edge of the screen with your pinned apps and the ones that are open."},
         {Choice, "dockPosition", "Position", "Which edge of the screen the dock sits on.", {{"bottom", "Bottom"}, {"left", "Left"}, {"right", "Right"}, {"top", "Top"}}},
         {Choice, "dockScreen", "Dock on screen", "The screen where the dock is shown.", {}},
@@ -6049,7 +6049,7 @@ int main() {
     if (g.page < static_cast<int>(g.pages.size()) && g.pages[g.page].name == "Hyprland") loadHypr();
     if (g.page < static_cast<int>(g.pages.size()) && g.pages[g.page].name == "Niri") loadNiri();
     if (g.page < static_cast<int>(g.pages.size()) && g.pages[g.page].name == "Mango") loadMango();
-    if (g.page < static_cast<int>(g.pages.size()) && (g.pages[g.page].name == "System" || g.pages[g.page].name == "General")) loadSystem();
+    if (g.page < static_cast<int>(g.pages.size()) && (g.pages[g.page].name == "System" || g.pages[g.page].name == "General" || g.pages[g.page].name == "Interface")) loadSystem();
     if (g.page < static_cast<int>(g.pages.size()) && g.pages[g.page].name == "Appearance") { loadThemes(); loadPresets(); }
 
     g.surface = wl_compositor_create_surface(g.compositor);

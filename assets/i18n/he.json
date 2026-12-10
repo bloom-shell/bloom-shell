@@ -2423,7 +2423,7 @@
  "The drive is not there any more.": "הכונן כבר לא שם.",
  "The drive is too small for this image.": "הכונן קטן מדי לתמונה זו.",
  "The edge of the screen where the overview shows every workspace, live.": "הקצה של המסך שבו הסקירה מציגה את כל מרחבי העבודה, בזמן אמת.",
- "The end4pC screen you see when the computer starts, instead of the text login. It asks for your password and takes over from the next boot. Turn it off to go back to the login you had.": "מסך end4pC שמופיע בהפעלת המחשב, במקום כניסה טקסטואלית. הוא מבקש סיסמה ומחליף את מסך ההתחברות החל מההפעלה הבאה. כבה אותו כדי לחזור להתחברות שהייתה לך.",
+ "The end4pC screen you see when the computer starts, instead of the text login. It asks for your password, installs greetd if it is missing, and takes over from the next boot. Turn it off to go back to the login you had.": "מסך end4pC שמופיע כשהמחשב נדלק, במקום כניסה טקסטואלית. הוא מבקש את הסיסמה שלך, מתקין את greetd אם הוא חסר, ונוטל את השליטה מההפעלה הבאה. כבה אותו כדי לחזור לכניסה שהייתה לך.",
  "The face of the clock widget.": "פני הווידג׳ט של השעון.",
  "The first day of the week in the calendar widget.": "היום הראשון בשבוע בווידג׳ט לוח השנה.",
  "The font of terminals and code editors.": "הגופן של מסופים ועורכי קוד.",

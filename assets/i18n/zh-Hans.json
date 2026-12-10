@@ -2423,7 +2423,7 @@
  "The drive is not there any more.": "驱动器已不存在。",
  "The drive is too small for this image.": "驱动器容量不足以容纳此镜像。",
  "The edge of the screen where the overview shows every workspace, live.": "概览实时显示所有工作区的屏幕边缘。",
- "The end4pC screen you see when the computer starts, instead of the text login. It asks for your password and takes over from the next boot. Turn it off to go back to the login you had.": "电脑开机时显示的 end4pC 界面，取代文字登录。它会要求输入密码，并从下次开机起替代原来的登录方式。关闭它即可恢复为原来的登录方式。",
+ "The end4pC screen you see when the computer starts, instead of the text login. It asks for your password, installs greetd if it is missing, and takes over from the next boot. Turn it off to go back to the login you had.": "电脑开机时显示的 end4pC 界面，取代文本登录。它会要求输入密码，若缺少 greetd 则自动安装，并从下次开机起接管登录。关闭它即可恢复为原来的登录方式。",
  "The face of the clock widget.": "时钟小组件的表盘。",
  "The first day of the week in the calendar widget.": "日历小组件中一周的第一天。",
  "The font of terminals and code editors.": "终端和代码编辑器的字体。",

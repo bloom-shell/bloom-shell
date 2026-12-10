@@ -2423,7 +2423,7 @@
  "The drive is not there any more.": "Диск больше не подключён.",
  "The drive is too small for this image.": "Диск слишком мал для этого образа.",
  "The edge of the screen where the overview shows every workspace, live.": "Край экрана, где обзор в реальном времени показывает все рабочие области.",
- "The end4pC screen you see when the computer starts, instead of the text login. It asks for your password and takes over from the next boot. Turn it off to go back to the login you had.": "Экран end4pC, который появляется при запуске компьютера вместо текстового входа. Он запрашивает пароль и заменяет вход начиная со следующей загрузки. Выключите его, чтобы вернуть прежний вход.",
+ "The end4pC screen you see when the computer starts, instead of the text login. It asks for your password, installs greetd if it is missing, and takes over from the next boot. Turn it off to go back to the login you had.": "Экран end4pC, который появляется при запуске компьютера вместо текстового входа. Он запрашивает пароль, устанавливает greetd, если его нет, и берёт вход на себя начиная со следующей загрузки. Отключите его, чтобы вернуться к прежнему входу.",
  "The face of the clock widget.": "Циферблат виджета часов.",
  "The first day of the week in the calendar widget.": "Первый день недели в виджете календаря.",
  "The font of terminals and code editors.": "Шрифт терминалов и редакторов кода.",

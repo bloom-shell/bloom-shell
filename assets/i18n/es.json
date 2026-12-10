@@ -2423,7 +2423,7 @@
  "The drive is not there any more.": "La unidad ya no está.",
  "The drive is too small for this image.": "La unidad es demasiado pequeña para esta imagen.",
  "The edge of the screen where the overview shows every workspace, live.": "El borde de la pantalla donde la vista general muestra todos los workspaces, en vivo.",
- "The end4pC screen you see when the computer starts, instead of the text login. It asks for your password and takes over from the next boot. Turn it off to go back to the login you had.": "La pantalla end4pC que aparece al encender el equipo, en lugar del inicio de sesión de texto. Pide tu contraseña y lo sustituye a partir del siguiente arranque. Desactívala para volver al inicio de sesión que tenías.",
+ "The end4pC screen you see when the computer starts, instead of the text login. It asks for your password, installs greetd if it is missing, and takes over from the next boot. Turn it off to go back to the login you had.": "La pantalla de end4pC que ves al arrancar el equipo, en lugar del inicio de sesión de texto. Pide tu contraseña, instala greetd si falta y toma el control desde el siguiente arranque. Desactívala para volver al inicio de sesión que tenías.",
  "The face of the clock widget.": "La cara del widget del reloj.",
  "The first day of the week in the calendar widget.": "El primer día de la semana en el widget del calendario.",
  "The font of terminals and code editors.": "La fuente de las terminales y los editores de código.",

@@ -2423,7 +2423,7 @@
  "The drive is not there any more.": "Stasjonen er ikkje der lenger.",
  "The drive is too small for this image.": "Stasjonen er for liten for dette biletet.",
  "The edge of the screen where the overview shows every workspace, live.": "Kanten av skjermen der oversikten viser alle arbeidsområde, live.",
- "The end4pC screen you see when the computer starts, instead of the text login. It asks for your password and takes over from the next boot. Turn it off to go back to the login you had.": "end4pC-skjermen som vises når datamaskinen startar, i staden for tekstinnlogginga. Han spør etter passordet og erstattar innlogginga frå neste oppstart. Slå han av for å gå tilbake til innlogginga du hadde.",
+ "The end4pC screen you see when the computer starts, instead of the text login. It asks for your password, installs greetd if it is missing, and takes over from the next boot. Turn it off to go back to the login you had.": "End4pC-skjermen du ser når datamaskinen startar, i staden for tekstinnlogginga. Han spør etter passordet ditt, installerer greetd viss han manglar, og tek over frå neste oppstart. Slå han av for å gå tilbake til innlogginga du hadde.",
  "The face of the clock widget.": "Utsjånaden til klokkemodulen.",
  "The first day of the week in the calendar widget.": "Fyrste dag i veka i kalendermodulen.",
  "The font of terminals and code editors.": "Skrifta til terminalar og kodeeditorar.",

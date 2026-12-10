@@ -2423,7 +2423,7 @@
  "The drive is not there any more.": "Sürücü artık yok.",
  "The drive is too small for this image.": "Sürücü bu imaj için çok küçük.",
  "The edge of the screen where the overview shows every workspace, live.": "Genel görünümün tüm çalışma alanlarını canlı gösterdiği ekran kenarı.",
- "The end4pC screen you see when the computer starts, instead of the text login. It asks for your password and takes over from the next boot. Turn it off to go back to the login you had.": "Bilgisayar açıldığında metin girişi yerine görünen end4pC ekranı. Parolanızı ister ve bir sonraki açılıştan itibaren girişin yerini alır. Eski girişinize dönmek için kapatın.",
+ "The end4pC screen you see when the computer starts, instead of the text login. It asks for your password, installs greetd if it is missing, and takes over from the next boot. Turn it off to go back to the login you had.": "Bilgisayar açıldığında metin girişi yerine görünen end4pC ekranı. Parolanızı ister, greetd eksikse kurar ve bir sonraki açılıştan itibaren devralır. Eski girişinize dönmek için kapatın.",
  "The face of the clock widget.": "Saat widget'ının yüzü.",
  "The first day of the week in the calendar widget.": "Takvim widget'ında haftanın ilk günü.",
  "The font of terminals and code editors.": "Terminallerin ve kod düzenleyicilerin yazı tipi.",

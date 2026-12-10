@@ -2423,7 +2423,7 @@
  "The drive is not there any more.": "لم يعد الجهاز موجودًا.",
  "The drive is too small for this image.": "الجهاز أصغر من أن يتسع لهذه الصورة.",
  "The edge of the screen where the overview shows every workspace, live.": "الحافة من الشاشة التي تعرض فيها نظرة عامة جميع مساحات العمل بشكل مباشر.",
- "The end4pC screen you see when the computer starts, instead of the text login. It asks for your password and takes over from the next boot. Turn it off to go back to the login you had.": "شاشة end4pC التي تظهر عند تشغيل الكمبيوتر بدلاً من تسجيل الدخول النصي. تطلب كلمة المرور وتحل محله بدءاً من التشغيل التالي. أوقفها للعودة إلى تسجيل الدخول الذي كان لديك.",
+ "The end4pC screen you see when the computer starts, instead of the text login. It asks for your password, installs greetd if it is missing, and takes over from the next boot. Turn it off to go back to the login you had.": "شاشة end4pC التي تراها عند بدء تشغيل الجهاز، بدلاً من تسجيل الدخول النصي. تطلب كلمة المرور، وتثبت greetd إذا كان مفقوداً، وتتولى الأمر من الإقلاع التالي. أوقفها للعودة إلى تسجيل الدخول الذي كان لديك.",
  "The face of the clock widget.": "وجه ودجت الساعة.",
  "The first day of the week in the calendar widget.": "أول يوم في الأسبوع في ودجت التقويم.",
  "The font of terminals and code editors.": "خط الطرفيات ومحررات الشيفرة.",

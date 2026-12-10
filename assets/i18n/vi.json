@@ -2423,7 +2423,7 @@
  "The drive is not there any more.": "Ổ không còn ở đó nữa.",
  "The drive is too small for this image.": "Ổ quá nhỏ cho ảnh này.",
  "The edge of the screen where the overview shows every workspace, live.": "Cạnh màn hình nơi tổng quan hiển thị tất cả không gian làm việc, theo thời gian thực.",
- "The end4pC screen you see when the computer starts, instead of the text login. It asks for your password and takes over from the next boot. Turn it off to go back to the login you had.": "Màn hình end4pC hiện khi bật máy, thay cho màn hình đăng nhập dạng văn bản. Màn hình này yêu cầu mật khẩu và thay thế đăng nhập từ lần khởi động tiếp theo. Tắt đi để quay lại kiểu đăng nhập trước đó.",
+ "The end4pC screen you see when the computer starts, instead of the text login. It asks for your password, installs greetd if it is missing, and takes over from the next boot. Turn it off to go back to the login you had.": "Màn hình end4pC hiện ra khi máy tính khởi động, thay cho màn hình đăng nhập dạng văn bản. Màn hình này yêu cầu mật khẩu, cài greetd nếu chưa có và thay thế từ lần khởi động tiếp theo. Tắt đi để quay lại màn hình đăng nhập trước đó.",
  "The face of the clock widget.": "Mặt của tiện ích đồng hồ.",
  "The first day of the week in the calendar widget.": "Ngày đầu tuần trong tiện ích lịch.",
  "The font of terminals and code editors.": "Phông chữ của terminal và trình soạn thảo mã.",

@@ -440,9 +440,8 @@ GREET_BIN = os.path.join(ROOT, "build/end4pC-greet")
 
 
 def greeter_get():
-    """Printed only when the login screen can be offered here: greetd is installed and the installer is in the project."""
-    import shutil
-    if not shutil.which("greetd") or not os.path.isfile(GREET_INSTALLER):
+    """Printed only when the project has the installer (the switch is shown even where greetd is not installed yet)."""
+    if not os.path.isfile(GREET_INSTALLER):
         return
     try:
         with open(GREETD_CONF, encoding="utf-8") as f:
@@ -452,9 +451,26 @@ def greeter_get():
     print("greeter=" + ("1" if ours else "0"))
 
 
+# the packages that bring greetd, by package manager (the text greeter, agreety, is the fallback of the login screen)
+GREETD_PACKAGES = [("pacman", ["pacman", "-S", "--needed", "--noconfirm", "greetd", "greetd-agreety"]),
+                   ("dnf", ["dnf", "install", "-y", "greetd"]),
+                   ("apt-get", ["apt-get", "install", "-y", "greetd"]),
+                   ("zypper", ["zypper", "--non-interactive", "install", "greetd"]),
+                   ("xbps-install", ["xbps-install", "-y", "greetd"]),
+                   ("apk", ["apk", "add", "greetd", "greetd-agreety"])]
+
+
 def greeter_set(on):
     import getpass
+    import shutil
     if on == "1":
+        if not shutil.which("greetd"):
+            for tool, cmd in GREETD_PACKAGES:
+                if shutil.which(tool):
+                    run_wait("pkexec", *cmd)
+                    break
+        if not shutil.which("greetd"):
+            return  # no package manager known, or the install was refused: nothing changes
         cmd = ["pkexec", GREET_INSTALLER, "--system", getpass.getuser()]
         if os.path.isfile(GREET_BIN):
             cmd += ["--bin", GREET_BIN]

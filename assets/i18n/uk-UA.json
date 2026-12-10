@@ -2423,7 +2423,7 @@
  "The drive is not there any more.": "Накопичувача більше немає.",
  "The drive is too small for this image.": "Накопичувач замалий для цього образу.",
  "The edge of the screen where the overview shows every workspace, live.": "Край екрана, де огляд у реальному часі показує всі робочі простори.",
- "The end4pC screen you see when the computer starts, instead of the text login. It asks for your password and takes over from the next boot. Turn it off to go back to the login you had.": "Екран end4pC, який з'являється під час запуску комп'ютера замість текстового входу. Він запитує пароль і замінює вхід починаючи з наступного завантаження. Вимкніть його, щоб повернутися до попереднього входу.",
+ "The end4pC screen you see when the computer starts, instead of the text login. It asks for your password, installs greetd if it is missing, and takes over from the next boot. Turn it off to go back to the login you had.": "Екран end4pC, який з'являється під час запуску комп'ютера замість текстового входу. Він запитує пароль, встановлює greetd, якщо його немає, і перебирає вхід з наступного завантаження. Вимкніть його, щоб повернутися до попереднього входу.",
  "The face of the clock widget.": "Циферблат віджета годинника.",
  "The first day of the week in the calendar widget.": "Перший день тижня у віджеті календаря.",
  "The font of terminals and code editors.": "Шрифт терміналів і редакторів коду.",

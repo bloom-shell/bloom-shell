@@ -2423,7 +2423,7 @@
  "The drive is not there any more.": "La unitat ja no hi és.",
  "The drive is too small for this image.": "La unitat és massa petita per a aquesta imatge.",
  "The edge of the screen where the overview shows every workspace, live.": "La vora de la pantalla on la visió general mostra en directe tots els espais de treball.",
- "The end4pC screen you see when the computer starts, instead of the text login. It asks for your password and takes over from the next boot. Turn it off to go back to the login you had.": "La pantalla end4pC que veus en encendre l'ordinador, en lloc de l'inici de sessió de text. Demana la contrasenya i substitueix l'inici de sessió a partir del següent arrencada. Desactiva-la per tornar a l'inici de sessió que tenies.",
+ "The end4pC screen you see when the computer starts, instead of the text login. It asks for your password, installs greetd if it is missing, and takes over from the next boot. Turn it off to go back to the login you had.": "La pantalla d'end4pC que veus en engegar l'ordinador, en lloc de l'inici de sessió de text. Demana la contrasenya, instal·la greetd si no hi és i el substitueix a partir de l'arrencada següent. Desactiva-la per tornar a l'inici de sessió que tenies.",
  "The face of the clock widget.": "L'esfera del widget del rellotge.",
  "The first day of the week in the calendar widget.": "El primer dia de la setmana al widget del calendari.",
  "The font of terminals and code editors.": "El tipus de lletra dels terminals i els editors de codi.",

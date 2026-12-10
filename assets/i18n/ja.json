@@ -2423,7 +2423,7 @@
  "The drive is not there any more.": "ドライブがもう接続されていません.",
  "The drive is too small for this image.": "このイメージにはドライブの容量が足りません.",
  "The edge of the screen where the overview shows every workspace, live.": "概要ですべてのワークスペースをライブ表示する画面の端です。",
- "The end4pC screen you see when the computer starts, instead of the text login. It asks for your password and takes over from the next boot. Turn it off to go back to the login you had.": "パソコンの起動時に、テキストのログインの代わりに表示される end4pC の画面です。パスワードを求め、次回の起動からログインに代わります。オフにすると、以前のログインに戻ります。",
+ "The end4pC screen you see when the computer starts, instead of the text login. It asks for your password, installs greetd if it is missing, and takes over from the next boot. Turn it off to go back to the login you had.": "パソコンの起動時に、文字ベースのログインの代わりに表示される end4pC の画面です。パスワードを求め、greetd がなければインストールし、次回の起動から切り替わります。オフにすると、以前のログインに戻ります。",
  "The face of the clock widget.": "時計ウィジェットの文字盤。",
  "The first day of the week in the calendar widget.": "カレンダーウィジェットの週の始まりの曜日。",
  "The font of terminals and code editors.": "ターミナルとコードエディターのフォント。",

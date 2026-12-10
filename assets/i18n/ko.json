@@ -2423,7 +2423,7 @@
  "The drive is not there any more.": "드라이브가 더 이상 연결되어 있지 않습니다.",
  "The drive is too small for this image.": "이 이미지를 담기에 드라이브가 너무 작습니다.",
  "The edge of the screen where the overview shows every workspace, live.": "개요에서 모든 작업 공간을 실시간으로 보여 주는 화면 가장자리입니다.",
- "The end4pC screen you see when the computer starts, instead of the text login. It asks for your password and takes over from the next boot. Turn it off to go back to the login you had.": "컴퓨터를 켤 때 텍스트 로그인 대신 나타나는 end4pC 화면입니다. 비밀번호를 묻고, 다음 부팅부터 로그인을 대신합니다. 끄면 이전 로그인으로 돌아갑니다.",
+ "The end4pC screen you see when the computer starts, instead of the text login. It asks for your password, installs greetd if it is missing, and takes over from the next boot. Turn it off to go back to the login you had.": "컴퓨터를 켤 때 텍스트 로그인 대신 나타나는 end4pC 화면입니다. 비밀번호를 묻고, greetd가 없으면 설치하며, 다음 부팅부터 이 화면이 대신합니다. 끄면 기존 로그인으로 돌아갑니다.",
  "The face of the clock widget.": "시계 위젯의 얼굴.",
  "The first day of the week in the calendar widget.": "캘린더 위젯에서 한 주가 시작되는 요일.",
  "The font of terminals and code editors.": "터미널과 코드 편집기의 글꼴.",
