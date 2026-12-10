@@ -19,6 +19,9 @@ xkb = dependency('xkbcommon')  # turns key codes into text for the launcher's se
 scanner = find_program('wayland-scanner')
 xdg_xml = '/usr/share/wayland-protocols/stable/xdg-shell/xdg-shell.xml'
 layer_xml = '/usr/share/wlr-protocols/unstable/wlr-layer-shell-unstable-v1.xml'
+if not fs.exists(layer_xml)  # not every distribution packages wlr-protocols (Void does not)
+  layer_xml = join_paths(meson.current_source_dir(), 'protocols/wlr-layer-shell-unstable-v1.xml')
+endif
 cursor_xml = '/usr/share/wayland-protocols/staging/cursor-shape/cursor-shape-v1.xml'
 tablet_xml = '/usr/share/wayland-protocols/stable/tablet/tablet-v2.xml'
 lock_xml = '/usr/share/wayland-protocols/staging/ext-session-lock/ext-session-lock-v1.xml'  # cursor-shape refers to its types

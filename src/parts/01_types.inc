@@ -426,7 +426,7 @@ struct Config {
     std::string barClock = "pill";
     int clockDate = 1;
     int templateGtk = 0, templateKde = 0;
-    int templateKitty = 0;
+    int templateKitty = 0, templateFoot = 0;
     int batteryPercent = 1;
     int workspaceApps = 0;
     int volumeMax = 100;

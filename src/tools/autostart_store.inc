@@ -186,12 +186,16 @@ std::string asProcCmdline(int pid) {
     return out;
 }
 
-// What is open on the screen now, one entry per app and workspace. Without Hyprland (or jq) there is nothing to read.
+// What is open on the screen now, one entry per app and workspace. Without Hyprland or MangoWC (or jq) there is nothing to read.
 std::vector<AsOpen> asCaptureOpen(const std::vector<AsApp>& existing) {
     std::vector<AsOpen> out;
-    if (!std::getenv("HYPRLAND_INSTANCE_SIGNATURE")) return out;
+    const bool mango = std::getenv("MANGO_INSTANCE_SIGNATURE") != nullptr;
+    if (!mango && !std::getenv("HYPRLAND_INSTANCE_SIGNATURE")) return out;
     std::string raw;
-    if (!trRunSync({"sh", "-c", "hyprctl -j clients 2>/dev/null | jq -r '.[] | select(.mapped) | [.class, .initialClass, (.pid | tostring), (.workspace.id | tostring), .workspace.name] | @tsv'"}, "", &raw, 4000)) return out;
+    const char* cmd = mango
+        ? "mmsg get all-clients 2>/dev/null | jq -r '.clients[] | select(.is_scratchpad | not) | [.appid, .appid, (.pid | tostring), ((.tags[0] // 0) | tostring), ((.tags[0] // 0) | tostring)] | @tsv'"
+        : "hyprctl -j clients 2>/dev/null | jq -r '.[] | select(.mapped) | [.class, .initialClass, (.pid | tostring), (.workspace.id | tostring), .workspace.name] | @tsv'";
+    if (!trRunSync({"sh", "-c", cmd}, "", &raw, 4000)) return out;
     const std::vector<AsDesk> installed = asInstalled();
     std::istringstream in(raw);
     std::string line;

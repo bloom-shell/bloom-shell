@@ -47,6 +47,7 @@ papirus-icon-theme
 breeze-icons
 
 # --- terminal and shell
+# (kitty, fish, starship and btop are in apps.txt: optional, picked in the installer)
 
 # --- screenshots, recording, clipboard
 grim

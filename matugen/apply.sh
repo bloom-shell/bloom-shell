@@ -33,7 +33,7 @@ if [[ "$action" == external ]]; then
     [ -n "$bin" ] || bin="$HOME/.config/end4pC/build/end4pC"
     "$bin" wallpaper "$wall" >/dev/null 2>&1 || true
 fi
-# The palette written for the other programs (kitty...): only the templates switched on in Settings -> Appearance -> Templates.
+# The palette written for the other programs (kitty, foot...): only the templates switched on in Settings -> Appearance -> Templates.
 python3 -I "$HOME/.config/end4pC/scripts/templates.py" >/dev/null 2>&1 || true
 # The user's own matugen templates (~/.config/matugen/config.toml, for the apps the shell has no template for): the same wallpaper,
 # mode and type. With an accent, or a named theme (which matugen cannot read), they get a palette built from that colour instead.

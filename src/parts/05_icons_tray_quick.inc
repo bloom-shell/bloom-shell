@@ -937,18 +937,20 @@ void videoWallpaper(const char* action, const std::string& video = "") {
     else runDetached({script.c_str(), action, video.c_str()});
 }
 
-// Window borders from the palette: written to Hyprland's overrides file (scripts/hyprconf.py) or niri's (scripts/niriconf.py) and
-// applied at once. Called when the setting changes and every time the palette does, since the colours are roles, not fixed values.
+// Window borders from the palette: written to Hyprland's overrides file (scripts/hyprconf.py), niri's (scripts/niriconf.py) or
+// MangoWC's config (scripts/mangoconf.py) and applied at once. Called when the setting changes and every time the palette does,
+// since the colours are roles, not fixed values.
 // Off: the lines go away (Hyprland reloads), so the borders come back from hyprland/colors.lua or niri/end4pC-colors.kdl.
 std::string g_borderApplied;
 void applyBorders(const App& app, bool force = false) {
     const bool niri = wmKind() == Wm::Niri;
-    if (wmKind() != Wm::Hyprland && !niri) return;
+    const bool mango = wmKind() == Wm::Mango;
+    if (wmKind() != Wm::Hyprland && !niri && !mango) return;
     const Config& c = app.cfg;
-    char a[16], i[16], key[160];
+    char a[20], i[20], key[160];
     auto rgba = [&](const std::string& role, int pct, char* out) {
         const Color col = app.color(role.c_str());
-        std::snprintf(out, 16, niri ? "#%02x%02x%02x%02x" : "rgba(%02x%02x%02x%02x)", int(col.r * 255 + 0.5), int(col.g * 255 + 0.5), int(col.b * 255 + 0.5), int(pct * 255 / 100.0 + 0.5));
+        std::snprintf(out, 20, mango ? "0x%02x%02x%02x%02x" : niri ? "#%02x%02x%02x%02x" : "rgba(%02x%02x%02x%02x)", int(col.r * 255 + 0.5), int(col.g * 255 + 0.5), int(col.b * 255 + 0.5), int(pct * 255 / 100.0 + 0.5));
     };
     rgba(c.borderActive, c.borderActiveOpacity, a);
     rgba(c.borderInactive, c.borderInactiveOpacity, i);
@@ -960,6 +962,12 @@ void applyBorders(const App& app, bool force = false) {
         const std::string nscript = assetsDir() + "/../scripts/niriconf.py";
         if (c.borderColor) runDetached({"python3", nscript.c_str(), "--set", "borderActive", a, "borderInactive", i});
         else runDetached({"python3", nscript.c_str(), "--reset", "borderActive", "borderInactive"});
+        return;
+    }
+    if (mango) {
+        const std::string mscript = assetsDir() + "/../scripts/mangoconf.py";
+        if (c.borderColor) runDetached({"python3", mscript.c_str(), "--set", "borderActive", a, "borderInactive", i});
+        else runDetached({"python3", mscript.c_str(), "--reset", "borderActive", "borderInactive"});
         return;
     }
     const std::string script = assetsDir() + "/../scripts/hyprconf.py";
