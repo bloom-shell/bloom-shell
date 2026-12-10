@@ -614,7 +614,7 @@ std::vector<Page> makePages() {
     }});
     p.push_back({"Desktop", "monitor", {
         {Choice, "wallpaperTransition", "Wallpaper transition", "How a new wallpaper replaces the old one.",
-         {{"none", "None"}, {"fade", "Fade"}, {"wipe", "Wipe"}, {"circle", "Circle"}, {"slide", "Slide"}, {"blinds", "Blinds"}, {"diamond", "Diamond"}, {"split", "Split"}, {"random", "Random"}}},
+         {{"none", "None"}, {"fade", "Fade"}, {"wipe", "Wipe"}, {"circle", "Circle"}, {"slide", "Slide"}, {"blinds", "Blinds"}, {"diamond", "Diamond"}, {"split", "Split"}, {"ripple", "Ripple"}, {"dissolve", "Dissolve"}, {"glitch", "Glitch"}, {"random", "Random"}}},
         {Slider, "wallpaperTransitionMs", "Transition length", "How long the transition lasts.", {}, 100, 1500, 50, "ms"},
         {Text, "wallpaperDir", "Wallpaper folder", "Where the wallpaper selector looks for images."},
         {Text, "videoDir", "Video wallpaper folder", "Where the wallpaper selector looks for video wallpapers. They play with mpvpaper."},

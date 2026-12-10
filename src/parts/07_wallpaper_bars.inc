@@ -156,10 +156,13 @@ void collectWallpaperJobs(App& app) {
         bar.animKind = job->kind;
         bar.animMs = job->ms;
 #ifdef END4PC_HAVE_WALLPAPER_EGL
-        if (app.cfg.renderOptimizations && !app.cwpA.active && std::cmp_equal(bar.wpW, job->w) &&
+        // (ripple, dissolve and glitch only exist on the GPU, so they use it even with the rendering optimizations off)
+        if ((app.cfg.renderOptimizations || wallpaper::EglRenderer::gpuOnly(bar.animKind)) && !app.cwpA.active && std::cmp_equal(bar.wpW, job->w) &&
             std::cmp_equal(bar.wpH, job->h) && bar.wpScale.factor() == job->scale) {
             if (!app.wallpaperEgl) app.wallpaperEgl = std::make_unique<wallpaper::EglRenderer>(app.display);
-            bar.wpTransition = app.wallpaperEgl->begin(bar.wpSurface, bar.animFrom, bar.animTo, bar.animKind, job->w, job->h);
+            const Color accent = app.color("primary");
+            const float accentRgb[3] = {static_cast<float>(accent.r), static_cast<float>(accent.g), static_cast<float>(accent.b)};
+            bar.wpTransition = app.wallpaperEgl->begin(bar.wpSurface, bar.animFrom, bar.animTo, bar.animKind, job->w, job->h, accentRgb);
             if (bar.wpTransition && bar.wpScale.viewport) wp_viewport_set_destination(bar.wpScale.viewport, job->w, job->h);
         }
 #endif

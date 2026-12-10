@@ -644,7 +644,8 @@ bool ccPresentGpu(App& app, double scale, double rev, double gox, double goy) {
     if (C.contentDirty) ccPaintContent(app, C.animatedContent);
     if (!C.gpu) {
         if (!app.wallpaperEgl) app.wallpaperEgl = std::make_unique<wallpaper::EglRenderer>(app.display);
-        C.gpu = app.wallpaperEgl->begin(C.surface, C.animatedContent, nullptr, "panel", W, H);
+        const float noAccent[3]{1, 1, 1};  // (the panel has no accent effect)
+        C.gpu = app.wallpaperEgl->begin(C.surface, C.animatedContent, nullptr, "panel", W, H, noAccent);
         if (!C.gpu) return false;
     } else if (C.contentDirty && !C.gpu->uploadPanel(C.animatedContent)) return false;
 

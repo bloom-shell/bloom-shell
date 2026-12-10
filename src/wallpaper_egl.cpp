@@ -30,13 +30,57 @@ uniform float progress;
 uniform int mode;
 uniform vec2 logicalSize;
 uniform vec4 panelTransform;
+uniform vec3 accent;
 out vec4 pixel;
+// The pictures are premultiplied BGRA; level 0 so that the branches below may sample anywhere.
+vec4 pic(sampler2D s, vec2 at) { return textureLod(s, clamp(at, 0.0, 1.0), 0.0).bgra; }
+float hash2(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float valueNoise(vec2 p) {
+    vec2 i = floor(p), f = fract(p), s = f * f * (3.0 - 2.0 * f);
+    return mix(mix(hash2(i), hash2(i + vec2(1.0, 0.0)), s.x), mix(hash2(i + vec2(0.0, 1.0)), hash2(i + vec2(1.0, 1.0)), s.x), s.y);
+}
 void main() {
     // Cairo ARGB32 is premultiplied BGRA in memory on little-endian hosts.
     if (mode == 7) {
         vec2 at = uv * panelTransform.xy + panelTransform.zw;
         pixel = any(lessThan(at, vec2(0.0))) || any(greaterThan(at, vec2(1.0)))
             ? vec4(0.0) : texture(oldPicture, at).bgra * progress;
+        return;
+    }
+    if (mode == 8) { // Ripple: waves that split the colours, travelling out from the middle
+        float aspect = logicalSize.x / max(logicalSize.y, 1.0);
+        vec2 pos = vec2(uv.x * aspect, uv.y), origin = vec2(0.5 * aspect, 0.5);
+        float d = distance(pos, origin);
+        float amp = 0.022 * (1.0 - progress) * smoothstep(0.0, 0.2, progress);
+        vec2 dir = normalize(pos - origin + vec2(0.0001, 0.0));
+        vec2 off = vec2(dir.x / aspect, dir.y) * sin(d * 44.0 - progress * 18.0) * amp;
+        vec4 a = vec4(pic(oldPicture, uv + off * 1.6).r, pic(oldPicture, uv + off).g, pic(oldPicture, uv + off * 0.4).b, pic(oldPicture, uv + off).a);
+        vec4 b = vec4(pic(newPicture, uv + off * 1.6).r, pic(newPicture, uv + off).g, pic(newPicture, uv + off * 0.4).b, pic(newPicture, uv + off).a);
+        float ring = exp(-abs(d - progress * 1.3) * 26.0) * (1.0 - progress) * 1.5;
+        vec4 c = mix(a, b, progress);
+        pixel = vec4(mix(c.rgb, accent * c.a, clamp(ring, 0.0, 1.0)), c.a);
+        return;
+    }
+    if (mode == 9) { // Dissolve: noise eats the old picture away and the edge burns in the accent colour
+        float n = valueNoise(uv * 14.0) * 0.7 + valueNoise(uv * 47.0) * 0.3;
+        const float edge = 0.06;
+        float cut = progress * (1.0 + edge * 2.0) - edge;
+        float keep = smoothstep(cut - edge, cut + edge, n);
+        float burn = smoothstep(cut - edge, cut, n) * smoothstep(cut + edge, cut, n);
+        vec4 c = mix(pic(newPicture, uv), pic(oldPicture, uv), keep);
+        pixel = vec4(mix(c.rgb, accent * c.a, clamp(burn * 1.4, 0.0, 1.0)), c.a);
+        return;
+    }
+    if (mode == 10) { // Glitch: bands of rows jump sideways and tear the colours apart
+        float row = floor(uv.y * 36.0);
+        float strength = sin(progress * 3.14159);
+        float shift = (hash2(vec2(row, floor(progress * 14.0))) - 0.5) * 2.0 * 0.08 * strength;
+        float split = 0.012 * strength;
+        vec2 at = vec2(uv.x + shift, uv.y);
+        float useNew = step(hash2(vec2(row, 7.0)), progress);
+        vec4 a = vec4(pic(oldPicture, at + vec2(split, 0.0)).r, pic(oldPicture, at).g, pic(oldPicture, at - vec2(split, 0.0)).b, pic(oldPicture, at).a);
+        vec4 b = vec4(pic(newPicture, at + vec2(split, 0.0)).r, pic(newPicture, at).g, pic(newPicture, at - vec2(split, 0.0)).b, pic(newPicture, at).a);
+        pixel = mix(a, b, useNew);
         return;
     }
     vec2 oldUV = uv;
@@ -164,14 +208,17 @@ bool EglRenderer::initializeProgram() {
     mode_ = glGetUniformLocation(program_, "mode");
     logicalSize_ = glGetUniformLocation(program_, "logicalSize");
     panelTransform_ = glGetUniformLocation(program_, "panelTransform");
+    accent_ = glGetUniformLocation(program_, "accent");
     std::fprintf(stderr, "end4pC: EGL renderer: %s\n", renderer);
     return true;
 }
 
-std::unique_ptr<EglTransition> EglRenderer::begin(wl_surface* surface, cairo_surface_t* from, cairo_surface_t* to, std::string_view kind, int logicalWidth, int logicalHeight) {
+bool EglRenderer::gpuOnly(std::string_view kind) { return kind == "ripple" || kind == "dissolve" || kind == "glitch"; }
+
+std::unique_ptr<EglTransition> EglRenderer::begin(wl_surface* surface, cairo_surface_t* from, cairo_surface_t* to, std::string_view kind, int logicalWidth, int logicalHeight, const float accent[3]) {
     if (context_ == EGL_NO_CONTEXT || (programTried_ && !program_) || std::endian::native != std::endian::little)
         return nullptr;
-    constexpr std::string_view modes[]{"fade", "wipe", "circle", "slide", "blinds", "diamond", "split", "panel"};
+    constexpr std::string_view modes[]{"fade", "wipe", "circle", "slide", "blinds", "diamond", "split", "panel", "ripple", "dissolve", "glitch"};
     const auto mode = std::find(std::begin(modes), std::end(modes), kind);
     if (mode == std::end(modes)) return nullptr;
     const bool panel = kind == "panel";
@@ -179,6 +226,7 @@ std::unique_ptr<EglTransition> EglRenderer::begin(wl_surface* surface, cairo_sur
     if (w <= 0 || h <= 0 || !compatibleImage(from, w, h) || (!panel && (!to || !compatibleImage(to, w, h)))) return nullptr;
     auto fade = std::unique_ptr<EglTransition>(new EglTransition(*this));
     fade->mode_ = static_cast<int>(mode - std::begin(modes));
+    std::copy(accent, accent + 3, fade->accent_);
     fade->logicalWidth_ = logicalWidth;
     fade->logicalHeight_ = logicalHeight;
     fade->width_ = w;
@@ -252,6 +300,7 @@ bool EglTransition::paint(float progress) {
     glUniform1f(renderer_.progress_, progress);
     glUniform1i(renderer_.mode_, mode_);
     glUniform2f(renderer_.logicalSize_, logicalWidth_, logicalHeight_);
+    glUniform3f(renderer_.accent_, accent_[0], accent_[1], accent_[2]);
     glDrawArrays(GL_TRIANGLES, 0, 3);
     return glGetError() == GL_NO_ERROR && eglSwapBuffers(renderer_.display_, surface_);
 }

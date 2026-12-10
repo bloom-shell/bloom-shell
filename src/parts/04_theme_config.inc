@@ -1404,7 +1404,7 @@ std::string setConfig(App& app, const std::string& key, const std::string& value
         if (value.empty()) return "empty name";
         next.selectorShape = value;
     } else if (key == "wallpaperTransition") {
-        if (!validWallpaperTransition(value)) return "value must be none, fade, wipe, circle, slide, blinds, diamond, split or random";
+        if (!validWallpaperTransition(value)) return "value must be none, fade, wipe, circle, slide, blinds, diamond, split, ripple, dissolve, glitch or random";
         next.wallpaperTransition = value;
     } else if (key == "wallpaperDir") {
         if (value.empty()) return "empty path";
