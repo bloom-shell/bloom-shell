@@ -80,13 +80,13 @@ executable('end4pC-tools', 'src/tools.cpp', generated, text_input,
   install: false)
 
 executable('end4pC-lock', 'src/lock.cpp', generated,
-  dependencies: [wayland_client, pangocairo, pangoft2, fontconfig, gdkpixbuf, rsvg, xkb, pam, threads],
+  dependencies: [wayland_client, pangocairo, pangoft2, fontconfig, gdkpixbuf, rsvg, xkb, pam, threads, gio],
   install: false)
 
 # Test build: unlocks itself after 16 seconds. Never installed or bound to a key.
 executable('end4pC-lock-debug', 'src/lock.cpp', generated,
   cpp_args: ['-DLOCK_DEBUG=16'],
-  dependencies: [wayland_client, pangocairo, pangoft2, fontconfig, gdkpixbuf, rsvg, xkb, pam, threads],
+  dependencies: [wayland_client, pangocairo, pangoft2, fontconfig, gdkpixbuf, rsvg, xkb, pam, threads, gio],
   install: false)
 
 # The greetd login screen (src/greet.cpp): the lock screen's face on layer-shell surfaces of the
