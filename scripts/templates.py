@@ -1,17 +1,17 @@
 #!/usr/bin/env python3
-"""Templates: the shell's palette written for other programs.
+"""Templates: the shell's palette written for other programs (kitty, ghostty, foot, gtk, kde).
 
 Every template writes its colours into $XDG_STATE_HOME/bloom/generated/ (that is always safe), then hooks that file into the program's own
 config: an include line, an @import... That second step goes through scripts/integration.py, so a config that is declared in Nix is never
 written behind the user's back; Settings > System > Integrations shows what to add to it instead.
 
   templates.py            writes every template that is switched on in Settings -> Appearance -> Templates
-  templates.py kitty      writes that one (kitty, gtk or kde), whatever the switch says
+  templates.py kitty      writes that one (kitty, ghostty, foot, gtk or kde), whatever the switch says
   templates.py --all      writes all of them (a dots installer can call this once the palette exists)
   templates.py --manifest prints, as JSON, every template: its config switch, the files it writes and what else it touches
 
-The folders follow XDG_* (and each file can be moved with BLOOM_KITTY_THEME, BLOOM_KITTY_CONF, BLOOM_GTK3_CSS, BLOOM_GTK4_CSS,
-BLOOM_KDE_SCHEME_DIR), so an installer can point every template where its own layout wants it.
+The folders follow XDG_* (and each file can be moved with BLOOM_KITTY_THEME, BLOOM_KITTY_CONF, BLOOM_GHOSTTY_CONF, BLOOM_FOOT_THEMES, BLOOM_FOOT_CONF,
+BLOOM_GTK3_CSS, BLOOM_GTK4_CSS, BLOOM_KDE_SCHEME_DIR), so an installer can point every template where its own layout wants it.
 
 Each template is one function in TEMPLATES, switched on by a `template<Name>` key of config.json. To add one: write the function, add it to
 TEMPLATES, and add its switch to the Templates chip of the Settings (src/settings.cpp). The palette comes from the colors.json the shell
@@ -20,6 +20,7 @@ generates (~/.local/state/bloom/generated/colors.json), so every template follow
 import json
 import math
 import os
+import re
 import signal
 import subprocess
 import sys
@@ -161,7 +162,12 @@ def write_sequences(term):
         "10;" + term[7], "11;[100]" + term[0], "12;" + term[7], "13;" + term[7], "17;" + term[7], "19;" + term[0],
         "4;232;" + term[7], "4;256;" + term[7], "708;[100]" + term[0], "11;" + term[0]))
     write_text(KITTY_SEQUENCES, seq)
-    try:  # the terminals that are open now (only ours, and never waiting for one that does not read)
+    write_open_terminals(seq)
+
+
+def write_open_terminals(seq):
+    """Writes escape sequences to the terminals that are open now (only ours, and never waiting for one that does not read)."""
+    try:
         pts = os.path.join("/dev", "pts")
         for name in os.listdir(pts):
             path = os.path.join(pts, name)
@@ -229,7 +235,7 @@ def palette_256(p):
             (238, "on_error"), (239, "on_error_container"), (240, "on_primary"), (243, "primary"), (244, "error"), (245, "outline_variant")]
 
 
-def apply_kitty(p, dark):
+def apply_kitty(p, dark, theme=""):
     term = terminal_colors(p, dark)
     lines = ["background            " + term[0], ""]
     lines += ["color%-2d               %s" % (i, term[i]) for i in range(16)]
@@ -277,7 +283,7 @@ def ghostty_reloads():
         return False
 
 
-def apply_ghostty(p, dark):
+def apply_ghostty(p, dark, theme=""):
     term = terminal_colors(p, dark)
     lines = ["# " + MARK + " (scripts/templates.py)", "background = " + term[0], "foreground = " + term[7], "cursor-color = " + term[7],
              "selection-background = " + p["on_secondary_container"], "selection-foreground = " + p["secondary_container"], ""]
@@ -323,6 +329,146 @@ def shutil_which(name):
     return False
 
 
+# ---------------------------------------------------------------- foot
+
+# foot reads its theme from an include= line in foot.ini ([main]), and it ships its own themes — so the template writes no theme
+# file of its own: it points foot.ini's include= line at the shipped theme that matches the shell's theme (the ids of schemes/
+# mapped to foot's file names, with the dark/light file where foot splits them). A theme foot has no file for (Everforest, your
+# own schemes in ~/.config/bloom-shell/themes) leaves foot.ini alone, as does a wallpaper palette with no named theme. The file
+# you had is kept once as foot.ini.bloom-backup. Open foot windows get the new theme's colours at once through OSC sequences read
+# from that theme file, and SIGUSR1/SIGUSR2 switches them to the section of the current mode.
+def foot_themes_dir():
+    """foot's shipped themes: next to the foot that is on PATH (a Nix store path), else in XDG_DATA_DIRS."""
+    dirs = []
+    for d in os.environ.get("PATH", "").split(os.pathsep):
+        if os.access(os.path.join(d, "foot"), os.X_OK):
+            dirs.append(os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(os.path.join(d, "foot")))), "share", "foot", "themes"))
+            break
+    dirs += [os.path.join(d, "foot", "themes") for d in (os.environ.get("XDG_DATA_DIRS") or "/usr/local/share:/usr/share").split(":") if d]
+    return next((d for d in dirs if os.path.isdir(d)), dirs[-1] if dirs else "")
+
+
+FOOT_THEMES = os.environ.get("BLOOM_FOOT_THEMES") or foot_themes_dir()
+FOOT_CONF = os.environ.get("BLOOM_FOOT_CONF") or CONFIG + "/foot/foot.ini"
+
+# shell theme id -> (dark, light) file names in FOOT_THEMES; "" for a mode foot ships no (light) section for — pointing foot at the
+# dark-only file in light mode would leave it dark, so those modes leave foot.ini alone like an unmapped theme
+FOOT_THEME_NAMES = {
+    "dracula": ("dracula", "dracula"),
+    "catppuccin": ("catppuccin-mocha", "catppuccin-latte"),
+    "gruvbox": ("gruvbox-dark", "gruvbox-light"),
+    "nord": ("nord", ""),
+    "onedark": ("onedark", ""),
+    "rosepine": ("rose-pine", "rose-pine-dawn"),
+    "tokyonight": ("tokyonight-night", "tokyonight-light"),
+}
+
+
+def foot_theme_file(theme, dark):
+    """The shipped foot theme file for a shell theme id ('' when foot has none for it)."""
+    names = FOOT_THEME_NAMES.get(theme or "")
+    name = names[0 if dark else 1] if names else theme  # an unknown id: foot may still ship a file under that very name
+    if not name or not re.fullmatch(r"[A-Za-z0-9_-]+", name):  # a theme id is a file name, never a path
+        return ""
+    path = os.path.join(FOOT_THEMES, name)
+    return path if os.path.isfile(path) else ""
+
+
+def foot_theme_colors(path, dark):
+    """The colours of one section of a foot theme file (for the OSC update of the open windows)."""
+    want = "colors-dark" if dark else "colors-light"
+    sections, cur = {}, None
+    try:
+        with open(path, encoding="utf-8") as f:
+            lines = f.read().splitlines()
+    except OSError:
+        return {}
+    for line in lines:
+        s = line.strip()
+        if s.startswith("[") and s.endswith("]"):
+            cur = s[1:-1].strip()
+        elif cur and "=" in s and not s.startswith("#"):
+            k, v = (x.strip() for x in s.split("=", 1))
+            sections.setdefault(cur, {})[k] = v.split(" #")[0].strip()
+    return sections.get(want) or sections.get("colors-light" if dark else "colors-dark") or {}
+
+
+FOOT_SNIPPET = "programs.foot.settings.main.include = \"<foot's themes>/<the theme>\";"
+
+
+def apply_foot(p, dark, theme=""):
+    path = foot_theme_file(theme, dark)
+    if not path:
+        return  # foot ships no theme for this one: foot.ini keeps whatever theme it has
+    include = "include=" + path
+
+    # foot has to read the file: point foot.ini at it (nothing else in it is touched; the old file is kept once, next to it)
+    if not integration.guard(FOOT_CONF, "foot: the theme that matches the shell's", FOOT_SNIPPET):
+        return
+    os.makedirs(os.path.dirname(FOOT_CONF), exist_ok=True)
+    text = ""
+    try:
+        with open(FOOT_CONF, encoding="utf-8") as f:
+            text = f.read()
+    except OSError:
+        text = None
+    if text is None:
+        with open(FOOT_CONF, "w", encoding="utf-8") as f:
+            f.write("[main]\n" + include + "\n")
+    else:
+        new, done, changed = [], False, False
+        for line in text.splitlines():
+            if not done and re.match(r"\s*include\s*=", line):
+                new.append(include)
+                done, changed = True, line.strip() != include
+            else:
+                new.append(line)
+        if not done:  # no include yet: it goes under [main] (or a [main] is made at the top)
+            main = next((i for i, line in enumerate(new) if line.strip() == "[main]"), None)
+            if main is None:
+                new = ["[main]", include] + new
+            else:
+                new.insert(main + 1, include)
+            changed = True
+        if changed:
+            if text and not os.path.exists(FOOT_CONF + ".bloom-backup"):
+                with open(FOOT_CONF + ".bloom-backup", "w", encoding="utf-8") as f:
+                    f.write(text)
+            with open(FOOT_CONF, "w", encoding="utf-8") as f:
+                f.write("\n".join(new) + ("\n" if text.endswith("\n") or not text else ""))
+
+    # running foot windows take the colours at once: the theme as OSC sequences (foot reads OSC 4/10/11/12 like kitty does),
+    # and the dark/light switch for the section of the current mode
+    sec = foot_theme_colors(path, dark)
+    term = [sec.get("regular%d" % i, "") for i in range(8)] + [sec.get("bright%d" % i, "") for i in range(8)]
+
+    def osc(c):
+        return "#" + c.lstrip("#")[:6].lower() if c else ""
+
+    if all(term):
+        e, st = "\x1b", "\x1b\\"
+        seq = "".join("%s]4;%d;%s%s" % (e, i, osc(term[i]), st) for i in range(16))
+        if sec.get("foreground"):
+            seq += "%s]10;%s%s" % (e, osc(sec["foreground"]), st)
+        if sec.get("background"):
+            seq += "%s]11;%s%s" % (e, osc(sec["background"]), st)
+        cur = sec.get("cursor", "").split()
+        if len(cur) > 1:  # cursor=<text> <background>: OSC 12 takes the background (cursor) colour
+            seq += "%s]12;%s%s" % (e, osc(cur[1]), st)
+        write_open_terminals(seq)
+    sig = signal.SIGUSR1 if dark else signal.SIGUSR2  # foot: SIGUSR1 = [colors-dark], SIGUSR2 = [colors-light]
+    for name in ("foot", "footclient"):
+        try:
+            pids = subprocess.run(["pgrep", "-x", name], capture_output=True, text=True).stdout.split()
+        except OSError:
+            pids = []
+        for pid in pids:
+            try:
+                os.kill(int(pid), sig)
+            except (OSError, ValueError):
+                pass
+
+
 # ---------------------------------------------------------------- shared by gtk and kde
 
 MARK = "Generated by bloom-shell"  # a file with this line is ours: anything else is backed up once before it is replaced
@@ -353,7 +499,7 @@ GTK3_CSS = os.environ.get("BLOOM_GTK3_CSS") or CONFIG + "/gtk-3.0/gtk.css"
 GTK4_CSS = os.environ.get("BLOOM_GTK4_CSS") or CONFIG + "/gtk-4.0/gtk.css"
 
 
-def apply_gtk(p, dark):
+def apply_gtk(p, dark, theme=""):
     good = status_colors(p, dark)[0]
     named = [
         ("accent_color", p["primary"]), ("accent_bg_color", p["primary"]), ("accent_fg_color", p["on_primary"]),
@@ -402,7 +548,7 @@ def kde_current():
     return ""
 
 
-def apply_kde(p, dark):
+def apply_kde(p, dark, theme=""):
     positive, neutral, link, visited = status_colors(p, dark)
 
     def section(name, bg, alt, fg=None, fg_inactive=None, link_c=None, visited_c=None, deco=None):
@@ -452,6 +598,7 @@ def integration_points():
         (KITTY_CONF, "kitty: the shell's colours", "programs.kitty.extraConfig = ''\n  include " + tilde(KITTY_THEME) + "\n'';"),
         (GHOSTTY_CONF, "Ghostty: the shell's colours",
          'programs.ghostty.settings.config-file = [ "?${config.xdg.stateHome}/bloom/generated/terminal/ghostty-theme.conf" ];'),
+        (FOOT_CONF, "foot: the theme that matches the shell's", FOOT_SNIPPET),
         (GTK3_CSS, "GTK: the shell's colours", "gtk.gtk3.extraCss = ''\n  @import url(\"file://${config.xdg.stateHome}/bloom/generated/gtk.css\");\n'';"),
         (GTK4_CSS, "GTK: the shell's colours", "gtk.gtk4.extraCss = ''\n  @import url(\"file://${config.xdg.stateHome}/bloom/generated/gtk.css\");\n'';"),
         (KDE_SCHEME_DIR + "/" + KDE_NAME + ".colors", "KDE: the shell's colour scheme", ""),
@@ -463,10 +610,11 @@ def integration_points():
 MANIFEST = {
     "kitty": {"switch": "templateKitty", "writes": [KITTY_THEME, KITTY_SEQUENCES], "touches": [KITTY_CONF + " (one include line, if missing)", "running kitty windows"]},
     "ghostty": {"switch": "templateGhostty", "writes": [GHOSTTY_THEME], "touches": [GHOSTTY_CONF + " (one config-file line, if missing)", "running Ghostty windows (SIGUSR2)"]},
+    "foot": {"switch": "templateFoot", "writes": [FOOT_CONF], "touches": ["its include= line pointed at foot's shipped theme for the shell's theme (in " + FOOT_THEMES + "; the old file kept once as .bloom-backup)", "running foot windows"]},
     "gtk": {"switch": "templateGtk", "writes": [GTK_GENERATED, GTK3_CSS, GTK4_CSS], "touches": ["the old file, copied once to <file>.bloom-backup"]},
     "kde": {"switch": "templateKde", "writes": [KDE_SCHEME_DIR + "/" + KDE_NAME + ".colors", KDE_SCHEME_DIR + "/" + KDE_NAME + "2.colors (they alternate)"], "touches": ["plasma-apply-colorscheme " + KDE_NAME + " / " + KDE_NAME + "2"]},
 }
-TEMPLATES = {"kitty": apply_kitty, "ghostty": apply_ghostty, "gtk": apply_gtk, "kde": apply_kde}
+TEMPLATES = {"kitty": apply_kitty, "ghostty": apply_ghostty, "foot": apply_foot, "gtk": apply_gtk, "kde": apply_kde}
 
 
 
@@ -485,7 +633,7 @@ def main():
     everything = "--all" in args
     for name, fn in TEMPLATES.items():
         if everything or only == name or (only is None and cfg.get(MANIFEST[name]["switch"], 0)):
-            fn(palette, dark)
+            fn(palette, dark, cfg.get("theme", ""))
     return 0
 
 

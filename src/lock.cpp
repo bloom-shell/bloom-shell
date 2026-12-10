@@ -1,11 +1,16 @@
 #include <cairo.h>
 #include "i18n.h"
 #include "identity.h"
+#include "icontheme.h"
 #include "matsym.h"
 #include "oled.h"
 #include "shapes.h"
 #include "shellfont.h"
+#include "fileutil.h"
+#include "cairoutil.h"
+#include "uitext.h"
 #include <gdk-pixbuf/gdk-pixbuf.h>
+#include <gio/gio.h>
 #include <librsvg/rsvg.h>
 #include <pango/pangocairo.h>
 #include <arpa/inet.h>
@@ -33,6 +38,7 @@
 #include <atomic>
 #include <chrono>
 #include <cmath>
+#include <condition_variable>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -45,6 +51,7 @@
 #include <string>
 #include <thread>
 #include <vector>
+#include <utility>
 
 #include "ext-session-lock-v1-client-protocol.h"
 #define namespace namespace_
@@ -54,7 +61,6 @@
 #include "monitor_wallpapers.h"
 
 namespace {
-struct Color { double r = 0, g = 0, b = 0; };
 
 // BLOOM_LOCK_TIMING=1: says on stderr how long after main() began each step of coming up was reached, to see where the time of a lock goes.
 std::chrono::steady_clock::time_point g_t0;
@@ -103,54 +109,6 @@ std::string configFile() {
     const std::string home = x && *x ? std::string(x) : homeDir() + "/.config";
     return home + "/bloom-shell/config.json";
 }
-std::string readFile(const std::string& path) {
-    std::ifstream f(path);
-    std::stringstream ss;
-    ss << f.rdbuf();
-    return ss.str();
-}
-bool jsonValue(const std::string& text, const std::string& key, std::string& out) {
-    const size_t k = text.find("\"" + key + "\":");
-    if (k == std::string::npos) return false;
-    const size_t colon = text.find(':', k);
-    if (colon == std::string::npos) return false;
-    const size_t i = text.find_first_not_of(" \t\r\n", colon + 1);
-    if (i == std::string::npos) return false;
-    if (text[i] == '"') {
-        const size_t e = text.find('"', i + 1);
-        if (e == std::string::npos) return false;
-        out = text.substr(i + 1, e - i - 1);
-        return true;
-    }
-    size_t e = i;
-    while (e < text.size() && text[e] != ',' && text[e] != '}' && text[e] != '\n') e++;
-    out = text.substr(i, e - i);
-    return !out.empty();
-}
-
-cairo_t* mkcr(cairo_surface_t* s) {
-    static cairo_font_options_t* fo = nullptr;
-    if (!fo) {
-        fo = cairo_font_options_create();
-        cairo_font_options_set_antialias(fo, CAIRO_ANTIALIAS_GRAY);
-        cairo_font_options_set_hint_style(fo, CAIRO_HINT_STYLE_SLIGHT);
-        cairo_font_options_set_hint_metrics(fo, CAIRO_HINT_METRICS_OFF);
-    }
-    cairo_t* c = cairo_create(s);
-    cairo_set_font_options(c, fo);
-    return c;
-}
-void src(cairo_t* cr, const Color& c, double a = 1) { cairo_set_source_rgba(cr, c.r, c.g, c.b, a); }
-void rrect(cairo_t* cr, double x, double y, double w, double h, double r) {
-    r = std::min(r, std::min(w, h) / 2);
-    cairo_new_sub_path(cr);
-    cairo_arc(cr, x + w - r, y + r, r, -M_PI / 2, 0);
-    cairo_arc(cr, x + w - r, y + h - r, r, 0, M_PI / 2);
-    cairo_arc(cr, x + r, y + h - r, r, M_PI / 2, M_PI);
-    cairo_arc(cr, x + r, y + r, r, M_PI, 3 * M_PI / 2);
-    cairo_close_path(cr);
-}
-
 std::map<std::string, Color> g_colors;
 void loadColors() {
     std::ifstream f(stateDir() + "/generated/colors.json");
@@ -186,26 +144,6 @@ Color color(const std::string& n) {
     return n.rfind("on_", 0) == 0 ? Color{0.9, 0.9, 0.9} : Color{0.12, 0.12, 0.12};
 }
 
-struct TextSize { int w = 0, h = 0; double baseline = 0; };
-TextSize text(cairo_t* cr, const std::string& s, double x, double y, double px, bool bold, const Color& c, double alpha = 1, bool draw = true) {
-    PangoLayout* l = pango_cairo_create_layout(cr);
-    PangoFontDescription* d = pango_font_description_from_string(bold ? "Sans Bold" : "Sans");
-    pango_font_description_set_absolute_size(d, px * PANGO_SCALE);
-    pango_layout_set_font_description(l, d);
-    pango_font_description_free(d);
-    pango_layout_set_text(l, s.c_str(), -1);
-    TextSize ts;
-    pango_layout_get_pixel_size(l, &ts.w, &ts.h);
-    ts.baseline = pango_layout_get_baseline(l) / double(PANGO_SCALE);
-    if (draw) {
-        src(cr, c, alpha);
-        cairo_move_to(cr, x, y);
-        pango_cairo_show_layout(cr, l);
-    }
-    g_object_unref(l);
-    return ts;
-}
-
 cairo_surface_t* iconMask(const std::string& name, int size, bool solid = false) {
     static std::map<std::string, cairo_surface_t*> cache;
     const std::string key = name + "/" + std::to_string(size) + (solid ? "s" : "");
@@ -237,36 +175,6 @@ struct Profile {
     cairo_surface_t* avatar = nullptr;
 } g_profile;
 constexpr int kAvatar = 96;
-
-cairo_surface_t* loadCover(const std::string& path, int w, int h) {
-    int iw = 0, ih = 0;
-    if (!gdk_pixbuf_get_file_info(path.c_str(), &iw, &ih) || iw <= 0 || ih <= 0) return nullptr;
-    const double scale = std::max(double(w) / iw, double(h) / ih);
-    GdkPixbuf* pb = gdk_pixbuf_new_from_file_at_scale(path.c_str(), std::max(w, int(iw * scale + 0.5)), std::max(h, int(ih * scale + 0.5)), FALSE, nullptr);
-    if (!pb) return nullptr;
-    const int pw = gdk_pixbuf_get_width(pb), ph = gdk_pixbuf_get_height(pb), nch = gdk_pixbuf_get_n_channels(pb), rs = gdk_pixbuf_get_rowstride(pb);
-    cairo_surface_t* img = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, pw, ph);
-    unsigned char* dst = cairo_image_surface_get_data(img);
-    const int drs = cairo_image_surface_get_stride(img);
-    const guchar* px = gdk_pixbuf_get_pixels(pb);
-    for (int y = 0; y < ph; y++) {
-        const guchar* sp = px + y * rs;
-        uint32_t* dp = reinterpret_cast<uint32_t*>(dst + y * drs);
-        for (int x = 0; x < pw; x++, sp += nch) {
-            const uint32_t a = nch == 4 ? sp[3] : 255;
-            dp[x] = (a << 24) | ((sp[0] * a / 255) << 16) | ((sp[1] * a / 255) << 8) | (sp[2] * a / 255);
-        }
-    }
-    cairo_surface_mark_dirty(img);
-    g_object_unref(pb);
-    cairo_surface_t* out = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, w, h);
-    cairo_t* cr = mkcr(out);
-    cairo_set_source_surface(cr, img, (w - pw) / 2.0, (h - ph) / 2.0);
-    cairo_paint(cr);
-    cairo_destroy(cr);
-    cairo_surface_destroy(img);
-    return out;
-}
 
 // ---- the pictures, kept decoded -----------------------------------------------------------------------------------------------------------
 // Reading the wallpaper (and the avatar) from its PNG or JPEG is most of what a lock waits for before its first frame. So what loadCover() gives is
@@ -1227,17 +1135,245 @@ void paintDimmedWallpaper(cairo_t* cr, int W, int H, const std::string& connecto
     cairo_paint(cr);
 }
 
+struct ImeTrayItem {
+    std::string service, path;
+    std::shared_ptr<cairo_surface_t> icon;
+    bool symbolic = false;
+};
+
+std::mutex g_imeMutex;
+std::condition_variable_any g_imeWake;
+ImeTrayItem g_imeItem;
+bool g_imeActivate = false;
+bool g_imeToggle = false;
+struct ImeShortcut {
+    xkb_keysym_t key;
+    unsigned modifiers;
+};
+std::vector<ImeShortcut> g_imeShortcuts;
+constexpr const char* kImeModifiers[] = {
+    XKB_MOD_NAME_CTRL, XKB_MOD_NAME_SHIFT, XKB_MOD_NAME_ALT, XKB_MOD_NAME_LOGO
+};
+constexpr std::string_view kFcitxModifiers[] = {"Control", "Shift", "Alt", "Super"};
+constexpr double kLockMargin = 72, kPasswordWidth = 320, kPasswordHeight = 52;
+constexpr double kImeGap = 10, kImeWidth = 52;
+constexpr const char* kSni = "org.kde.StatusNotifierItem";
+constexpr const char* kWatcher = "org.kde.StatusNotifierWatcher";
+
+GVariant* trayCall(GDBusConnection* bus, const char* service, const char* path,
+                   const char* interface, const char* method, GVariant* arguments) {
+    return g_dbus_connection_call_sync(bus, service, path, interface, method, arguments, nullptr,
+        G_DBUS_CALL_FLAGS_NO_AUTO_START, 500, nullptr, nullptr);
+}
+
+GVariant* fcitxCall(GDBusConnection* bus, const char* method, GVariant* arguments = nullptr) {
+    return trayCall(bus, "org.fcitx.Fcitx5", "/controller", "org.fcitx.Fcitx.Controller1", method, arguments);
+}
+
+std::vector<ImeShortcut> readFcitxShortcuts(GDBusConnection* bus) {
+    std::vector<ImeShortcut> shortcuts;
+    GVariant* reply = fcitxCall(bus, "GetConfig", g_variant_new("(s)", "fcitx://config/global"));
+    if (!reply) return shortcuts;
+    GVariant* config = nullptr;
+    g_variant_get_child(reply, 0, "v", &config);
+    GVariant* hotkeys = g_variant_lookup_value(config, "Hotkey", G_VARIANT_TYPE_VARDICT);
+    GVariant* entries = hotkeys ? g_variant_lookup_value(hotkeys, "TriggerKeys", G_VARIANT_TYPE_VARDICT) : nullptr;
+    if (entries) {
+        GVariantIter iter;
+        g_variant_iter_init(&iter, entries);
+        const char* index;
+        GVariant* value;
+        while (g_variant_iter_next(&iter, "{&sv}", &index, &value)) {
+            if (g_variant_is_of_type(value, G_VARIANT_TYPE_STRING)) {
+                std::string key = g_variant_get_string(value, nullptr);
+                unsigned modifiers = 0;
+                size_t plus;
+                while ((plus = key.find('+')) != std::string::npos) {
+                    const auto end = std::end(kFcitxModifiers);
+                    const auto modifier = std::find(std::begin(kFcitxModifiers), end, key.substr(0, plus));
+                    if (modifier == end) break;
+                    modifiers |= 1u << (modifier - std::begin(kFcitxModifiers));
+                    key.erase(0, plus + 1);
+                }
+                const auto sym = xkb_keysym_from_name(key.c_str(), XKB_KEYSYM_CASE_INSENSITIVE);
+                if (sym != XKB_KEY_NoSymbol) shortcuts.push_back({xkb_keysym_to_lower(sym), modifiers});
+            }
+            g_variant_unref(value);
+        }
+        g_variant_unref(entries);
+    }
+    if (hotkeys) g_variant_unref(hotkeys);
+    g_variant_unref(config);
+    g_variant_unref(reply);
+    return shortcuts;
+}
+
+bool toggleFcitxShortcut(xkb_state* state, xkb_keysym_t key) {
+    unsigned modifiers = 0;
+    for (size_t i = 0; i < std::size(kImeModifiers); ++i) {
+        if (xkb_state_mod_name_is_active(state, kImeModifiers[i], XKB_STATE_MODS_EFFECTIVE) > 0)
+            modifiers |= 1u << i;
+    }
+    std::lock_guard<std::mutex> lock(g_imeMutex);
+    const auto lower = xkb_keysym_to_lower(key);
+    if (!std::ranges::any_of(g_imeShortcuts, [lower, modifiers](const ImeShortcut& shortcut) {
+        return shortcut.key == lower && shortcut.modifiers == modifiers;
+    })) return false;
+    g_imeToggle = true;
+    g_imeWake.notify_one();
+    return true;
+}
+
+GVariant* readFcitxTray(GDBusConnection* bus, ImeTrayItem& item) {
+    GVariant* reply = trayCall(bus, kWatcher, "/StatusNotifierWatcher", "org.freedesktop.DBus.Properties",
+        "Get", g_variant_new("(ss)", kWatcher, "RegisteredStatusNotifierItems"));
+    if (!reply) return nullptr;
+    GVariant* wrapped = g_variant_get_child_value(reply, 0);
+    GVariant* registered = g_variant_get_variant(wrapped);
+    GVariant* found = nullptr;
+    if (g_variant_is_of_type(registered, G_VARIANT_TYPE_STRING_ARRAY)) {
+        GVariantIter iter;
+        g_variant_iter_init(&iter, registered);
+        const char* name;
+        while (g_variant_iter_next(&iter, "&s", &name)) {
+            const std::string entry = name;
+            const size_t slash = entry.find('/');
+            if (slash == 0) continue;
+            const auto service = entry.substr(0, slash);
+            const auto path = slash == std::string::npos ? std::string("/StatusNotifierItem") : entry.substr(slash);
+            GVariant* props = trayCall(bus, service.c_str(), path.c_str(), "org.freedesktop.DBus.Properties",
+                "GetAll", g_variant_new("(s)", kSni));
+            if (!props) continue;
+            GVariant* values = g_variant_get_child_value(props, 0);
+            g_variant_unref(props);
+            const char* id = nullptr;
+            if (g_variant_lookup(values, "Id", "&s", &id) && std::strcmp(id, "Fcitx") == 0) {
+                item.service = service;
+                item.path = path;
+                found = values;
+                break;
+            }
+            g_variant_unref(values);
+        }
+    }
+    g_variant_unref(registered);
+    g_variant_unref(wrapped);
+    g_variant_unref(reply);
+    return found;
+}
+
+cairo_surface_t* readTrayPixmap(GVariant* props) {
+    GVariant* pixmaps = g_variant_lookup_value(props, "IconPixmap", G_VARIANT_TYPE("a(iiay)"));
+    if (!pixmaps) return nullptr;
+    cairo_surface_t* icon = nullptr;
+    int distance = 257;
+    GVariantIter iter;
+    g_variant_iter_init(&iter, pixmaps);
+    int w, h;
+    GVariant* data;
+    while (g_variant_iter_next(&iter, "(ii@ay)", &w, &h, &data)) {
+        if (w <= 0 || h <= 0 || w > 256 || h > 256) {
+            g_variant_unref(data);
+            continue;
+        }
+        gsize bytes;
+        const auto* pixels = static_cast<const uint8_t*>(g_variant_get_fixed_array(data, &bytes, 1));
+        const int delta = std::abs(std::max(w, h) - 32);
+        if (bytes == static_cast<size_t>(w * h * 4) && delta < distance) {
+            cairo_surface_t* image = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, w, h);
+            if (cairo_surface_status(image) == CAIRO_STATUS_SUCCESS) {
+                for (int y = 0; y < h; ++y) {
+                    auto* dest = reinterpret_cast<uint32_t*>(cairo_image_surface_get_data(image) + y * cairo_image_surface_get_stride(image));
+                    for (int x = 0; x < w; ++x) {
+                        const auto* pixel = pixels + (y * w + x) * 4;
+                        const uint32_t a = pixel[0];
+                        dest[x] = (a << 24) | ((pixel[1] * a / 255) << 16) |
+                                  ((pixel[2] * a / 255) << 8) | (pixel[3] * a / 255);
+                    }
+                }
+                cairo_surface_mark_dirty(image);
+                if (icon) cairo_surface_destroy(icon);
+                icon = image;
+                distance = delta;
+            } else cairo_surface_destroy(image);
+        }
+        g_variant_unref(data);
+    }
+    g_variant_unref(pixmaps);
+    return icon;
+}
+
+void watchFcitxTray(std::stop_token stop) {
+    GDBusConnection* bus = g_bus_get_sync(G_BUS_TYPE_SESSION, nullptr, nullptr);
+    if (!bus) return;
+    const auto unref = [](GVariant* value) { if (value) g_variant_unref(value); };
+    std::unique_ptr<GVariant, decltype(unref)> previous(nullptr, unref);
+    std::unique_lock<std::mutex> lock(g_imeMutex);
+    std::string shortcutService;
+    while (!stop.stop_requested()) {
+        const bool toggle = std::exchange(g_imeToggle, false);
+        const bool activate = std::exchange(g_imeActivate, false);
+        ImeTrayItem old = g_imeItem;
+        lock.unlock();
+        if (toggle) {
+            if (GVariant* ack = fcitxCall(bus, "Toggle")) g_variant_unref(ack);
+        }
+        if (activate && !old.service.empty()) {
+            if (GVariant* ack = trayCall(bus, old.service.c_str(), old.path.c_str(), kSni,
+                                         "Activate", g_variant_new("(ii)", 0, 0)))
+                g_variant_unref(ack);
+        }
+        ImeTrayItem item;
+        std::unique_ptr<GVariant, decltype(unref)> props(readFcitxTray(bus, item), unref);
+        const bool changed = item.service != old.service || item.path != old.path ||
+            (props && (!previous || !g_variant_equal(props.get(), previous.get())));
+        if (changed && props) {
+            const char* iconName = nullptr;
+            if (g_variant_lookup(props.get(), "IconName", "&s", &iconName) && *iconName) {
+                const std::string image = icon_theme::lookup(iconName, 32, homeDir());
+                item.symbolic = std::string_view(iconName).ends_with("-symbolic");
+                if (!image.empty()) item.icon = {loadCover(image, 32, 32), cairo_surface_destroy};
+            }
+            if (!item.icon) {
+                item.icon = {readTrayPixmap(props.get()), cairo_surface_destroy};
+                item.symbolic = false;
+            }
+        }
+        const bool refreshShortcuts = item.service != shortcutService;
+        auto shortcuts = refreshShortcuts && !item.service.empty() ? readFcitxShortcuts(bus) : std::vector<ImeShortcut>{};
+        shortcutService = item.service;
+        previous.reset(props.release());
+        lock.lock();
+        if (refreshShortcuts) g_imeShortcuts = std::move(shortcuts);
+        if (changed) {
+            g_imeItem = std::move(item);
+            const char byte = 'w';
+            (void)!write(g_wake[1], &byte, 1);
+        }
+        g_imeWake.wait_for(lock, stop, std::chrono::seconds(1), [] { return g_imeActivate || g_imeToggle; });
+    }
+    g_object_unref(bus);
+}
+
+bool activateFcitxTray() {
+    std::lock_guard<std::mutex> lock(g_imeMutex);
+    if (g_imeItem.service.empty()) return false;
+    g_imeActivate = true;
+    g_imeWake.notify_one();
+    return true;
+}
+
 // The full lock screen adds the clock, weather, avatar, player and password box.
 void paintFrame(cairo_t* cr, int W, int H, const std::string& connector = {}) {
     paintDimmedWallpaper(cr, W, H, connector);
     paintPlayer(cr, W, H);
 
     const Color white{0.97, 0.97, 0.97};
-    const double M = 72;
+    const double M = kLockMargin;
     double y = H - M;
 
     {
-        const double pw = 320, ph = 52;
+        const double pw = kPasswordWidth, ph = kPasswordHeight;
         y -= ph;
         rrect(cr, M, y, pw, ph, ph / 2);
         cairo_set_source_rgba(cr, 1, 1, 1, 0.14);
@@ -1263,6 +1399,32 @@ void paintFrame(cairo_t* cr, int W, int H, const std::string& connector = {}) {
             }
         }
     }
+
+    ImeTrayItem ime;
+    {
+        std::lock_guard<std::mutex> lock(g_imeMutex);
+        ime = g_imeItem;
+    }
+    if (!ime.service.empty()) {
+        const double bx = M + kPasswordWidth + kImeGap;
+        rrect(cr, bx, y, kImeWidth, kPasswordHeight, kPasswordHeight / 2);
+        cairo_set_source_rgba(cr, 1, 1, 1, 0.14);
+        cairo_fill(cr);
+        constexpr int size = 24;
+        const double ix = bx + (kImeWidth - size) / 2, iy = y + (kPasswordHeight - size) / 2;
+        if (ime.icon) {
+            cairo_save(cr);
+            cairo_translate(cr, ix, iy);
+            cairo_scale(cr, double(size) / cairo_image_surface_get_width(ime.icon.get()),
+                        double(size) / cairo_image_surface_get_height(ime.icon.get()));
+            if (ime.symbolic) { src(cr, white); cairo_mask_surface(cr, ime.icon.get(), 0, 0); }
+            else { cairo_set_source_surface(cr, ime.icon.get(), 0, 0); cairo_paint(cr); }
+            cairo_restore(cr);
+        } else icon(cr, "keyboard", ix, iy, size, white);
+    }
+
+    if (g.xkbState && xkb_state_mod_name_is_active(g.xkbState, XKB_MOD_NAME_CAPS, XKB_STATE_MODS_EFFECTIVE) > 0)
+        text(cr, i18n::tr("Caps Lock"), M + 4, y + 63, 14, false, white, 0.82);
 
     Weather w;
     {
@@ -1647,11 +1809,18 @@ void onKeymap(void*, wl_keyboard*, uint32_t format, int32_t fd, uint32_t size) {
     if (g.keymap) xkb_keymap_unref(g.keymap);
     g.keymap = km;
     g.xkbState = xkb_state_new(km);
+    drawAll();
 }
 void onKbEnter(void*, wl_keyboard*, uint32_t, wl_surface*, wl_array*) {}
 void onKbLeave(void*, wl_keyboard*, uint32_t, wl_surface*) {}
 void onKbModifiers(void*, wl_keyboard*, uint32_t, uint32_t depressed, uint32_t latched, uint32_t locked, uint32_t group) {
-    if (g.xkbState) xkb_state_update_mask(g.xkbState, depressed, latched, locked, 0, 0, group);
+    if (!g.xkbState) return;
+    const auto caps = [] {
+        return xkb_state_mod_name_is_active(g.xkbState, XKB_MOD_NAME_CAPS, XKB_STATE_MODS_EFFECTIVE);
+    };
+    const int beforeCaps = caps();
+    xkb_state_update_mask(g.xkbState, depressed, latched, locked, 0, 0, group);
+    if (beforeCaps != caps()) drawAll();
 }
 void onKbRepeatInfo(void*, wl_keyboard*, int32_t, int32_t) {}
 
@@ -1707,6 +1876,7 @@ void onKey(void*, wl_keyboard*, uint32_t, uint32_t, uint32_t key, uint32_t state
     if (state != WL_KEYBOARD_KEY_STATE_PRESSED || !g.xkbState || g.status == App::Checking || g.unlocking) return;
     const uint32_t code = key + 8;
     const xkb_keysym_t sym = xkb_state_key_get_one_sym(g.xkbState, code);
+    if (toggleFcitxShortcut(g.xkbState, sym)) return;
     const bool ctrl = xkb_state_mod_name_is_active(g.xkbState, XKB_MOD_NAME_CTRL, XKB_STATE_MODS_EFFECTIVE) > 0;
     if (g.status == App::Wrong) g.status = App::Idle;
     if (sym == XKB_KEY_Return || sym == XKB_KEY_KP_Enter) { submit(); return; }
@@ -1719,7 +1889,7 @@ void onKey(void*, wl_keyboard*, uint32_t, uint32_t, uint32_t key, uint32_t state
     } else if (!ctrl) {
         char buf[16];
         const int n = xkb_state_key_get_utf8(g.xkbState, code, buf, sizeof buf);
-        if (n <= 0 || static_cast<unsigned char>(buf[0]) < 0x20 || buf[0] == 0x7f) return;
+        if (n <= 0 || static_cast<size_t>(n) >= sizeof buf || static_cast<unsigned char>(buf[0]) < 0x20 || buf[0] == 0x7f) return;
         g.password.append(buf, n);
     } else {
         return;
@@ -1759,6 +1929,14 @@ void onPtrMotion(void*, wl_pointer*, uint32_t, wl_fixed_t x, wl_fixed_t y) {
 }
 void onPtrButton(void*, wl_pointer*, uint32_t, uint32_t, uint32_t button, uint32_t state) {
     if (state != WL_POINTER_BUTTON_STATE_PRESSED || button != 0x110 || g.unlocking) return;
+    const double imeLeft = kLockMargin + kPasswordWidth + kImeGap;
+    if (g.status != App::Checking && g_ptrX >= imeLeft && g_ptrX < imeLeft + kImeWidth) {
+        for (const auto& output : g.outputs) {
+            if (!output->fullLockScreen || output->surface != g_ptrSurface) continue;
+            const double bottom = output->h - kLockMargin;
+            if (g_ptrY >= bottom - kPasswordHeight && g_ptrY < bottom && activateFcitxTray()) return;
+        }
+    }
     const int id = playerHitAt(g_ptrX, g_ptrY);
     if (id < 0) return;
     playerPress(id, g_seekBar.w > 0 ? (g_ptrX - g_seekBar.x) / g_seekBar.w : 0);
@@ -2208,6 +2386,7 @@ int main(int argc, char** argv) {
     mark("lock asked for, first events handled");
 
     std::thread(weatherLoop).detach();
+    std::jthread imeWatcher(watchFcitxTray);
     // The startup lock needs the login password to unlock the keyring after autologin.
     if (argc < 2 || std::strcmp(argv[1], "--startup") != 0) startFingerprint();
     startPlayer();

@@ -4,8 +4,12 @@
 
 // ---- running programs (a file dialog, the clipboard): always with an argument list, never through a shell ----------------------------------
 // Runs a program and returns what it printed. `timeoutMs` > 0 gives up (and kills it) after that long. `ok` says it exited with 0.
-std::string runCapture(const std::vector<std::string>& argv, int timeoutMs, bool& ok) {
+std::string runCapture(const std::vector<std::string>& argv, int timeoutMs, bool& ok, int* exitCode = nullptr) {
     ok = false;
+    if (exitCode) *exitCode = 127;
+    std::vector<char*> args;
+    for (const std::string& a : argv) args.push_back(const_cast<char*>(a.c_str()));
+    args.push_back(nullptr);
     int out[2];
     if (pipe(out) != 0) return "";
     const pid_t pid = fork();
@@ -16,9 +20,6 @@ std::string runCapture(const std::vector<std::string>& argv, int timeoutMs, bool
         if (null >= 0) { dup2(null, 0); dup2(null, 2); }
         close(out[0]);
         close(out[1]);
-        std::vector<char*> args;
-        for (const std::string& a : argv) args.push_back(const_cast<char*>(a.c_str()));
-        args.push_back(nullptr);
         execvp(args[0], args.data());
         _exit(127);
     }
@@ -44,8 +45,12 @@ std::string runCapture(const std::vector<std::string>& argv, int timeoutMs, bool
     }
     close(out[0]);
     int status = 0;
-    waitpid(pid, &status, 0);
-    ok = WIFEXITED(status) && WEXITSTATUS(status) == 0;
+    pid_t waited;
+    do { waited = waitpid(pid, &status, 0); } while (waited < 0 && errno == EINTR);
+    if (waited == pid && WIFEXITED(status)) {
+        if (exitCode) *exitCode = WEXITSTATUS(status);
+        ok = WEXITSTATUS(status) == 0;
+    }
     return result;
 }
 // Hands text to a program on its input (wl-copy), and does not wait for what it leaves running (it keeps the clipboard).

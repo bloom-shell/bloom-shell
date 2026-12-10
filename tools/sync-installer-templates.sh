@@ -30,6 +30,11 @@ for f in config.kdl hyprland-parity.kdl bloom-colors.kdl; do
     [ -f "$CONFIG/niri/$f" ] && cp -a "$CONFIG/niri/$f" "$T/niri/$f"
 done
 chmod 644 "$T"/niri/* 2>/dev/null || true
+
+echo "==> mango  ($CONFIG/mango -> installer/templates/mango)"
+[ -f "$CONFIG/mango/config.toml" ] || { echo "no $CONFIG/mango/config.toml"; exit 1; }
+mkdir -p "$T/mango"
+cp -a "$CONFIG/mango/config.toml" "$T/mango/config.toml"
 cat > "$T/niri/bloom-user.kdl" <<'KDL'
 // bloom-shell: made by Settings -> Niri (scripts/niriconf.py). This file is rewritten on every change: edit it from there.
 // state: {"rules":{},"values":{}}
@@ -56,8 +61,8 @@ done
 [ "$bad" = 0 ] || { echo "!! the templates still have personal data"; exit 1; }
 
 echo "==> difference from the live configs (besides the substitution and what is left out)"
-for pair in "sway:sway" "niri:niri"; do
+for pair in "sway:sway" "niri:niri" "mango:mango"; do
     n="${pair%%:*}"
-    diff -rq "$CONFIG/$n" "$T/$n" 2>/dev/null | grep -v "__pycache__\|bloom-backup\|config.kdl.bloom" | sed 's/^/    /' || true
+    diff -rq "$CONFIG/$n" "$T/$n" 2>/dev/null | grep -v "__pycache__\|bloom-backup\|config.kdl.bloom\|config.toml.bak" | sed 's/^/    /' || true
 done
 echo "done: $(find "$T" -type f | wc -l) files in installer/templates"

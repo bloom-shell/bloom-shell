@@ -657,7 +657,7 @@ int startAudioWatcher() {
 
 // ------------------------------------------------------------- compositor: which one runs, and Hyprland's command socket
 
-enum class Wm { None, Hyprland, Niri, Sway };
+enum class Wm { None, Hyprland, Niri, Sway, Mango };
 
 Wm wmKind() {
     static const Wm kind = [] {
@@ -667,6 +667,8 @@ Wm wmKind() {
         if (sock && *sock) return Wm::Niri;
         const char* swaySock = std::getenv("SWAYSOCK");  // sway / SwayFX (only when neither of the others runs)
         if (swaySock && *swaySock) return Wm::Sway;
+        const char* mangoSock = std::getenv("MANGO_INSTANCE_SIGNATURE");  // MangoWC's IPC socket
+        if (mangoSock && *mangoSock) return Wm::Mango;
         return Wm::None;
     }();
     return kind;
@@ -677,7 +679,8 @@ std::string hyprSocketPath(const char* name) {
     return sig ? runtimeDir() + "/hypr/" + sig + "/" + name : "";
 }
 
-std::string hyprRequest(const std::string& cmd) {
+std::string hyprRequest(const std::string& cmd, bool* submitted = nullptr) {
+    if (submitted) *submitted = false;
     const std::string path = hyprSocketPath(".socket.sock");
     sockaddr_un a;
     if (path.empty() || unixAddr(a, path) < 0) return "";
@@ -689,6 +692,7 @@ std::string hyprRequest(const std::string& cmd) {
     std::string out;
     if (connect(fd, reinterpret_cast<sockaddr*>(&a), sizeof a) == 0 &&
         write(fd, cmd.data(), cmd.size()) == static_cast<ssize_t>(cmd.size())) {
+        if (submitted) *submitted = true;
         char buf[4096];
         ssize_t n;
         while ((n = read(fd, buf, sizeof buf)) > 0) out.append(buf, n);

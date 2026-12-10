@@ -1,0 +1,2 @@
+# MangoWC is not in Fedora's repositories: this COPR builds mangowm (and its scenefx dependency).
+kaleedtc/mangowm

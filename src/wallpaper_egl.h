@@ -22,7 +22,10 @@ public:
     EglRenderer(const EglRenderer&) = delete;
     EglRenderer& operator=(const EglRenderer&) = delete;
 
-    std::unique_ptr<EglTransition> begin(wl_surface* surface, _cairo_surface* from, _cairo_surface* to, std::string_view kind, int logicalWidth, int logicalHeight);
+    // accent: the colour (red, green, blue, 0..1) that the ripple ring and the burning edge of the dissolve are tinted with.
+    std::unique_ptr<EglTransition> begin(wl_surface* surface, _cairo_surface* from, _cairo_surface* to, std::string_view kind, int logicalWidth, int logicalHeight, const float accent[3]);
+    // The transitions that only exist on the GPU: without it they fall back to a fade.
+    static bool gpuOnly(std::string_view kind);
 
 private:
     friend class EglTransition;
@@ -32,7 +35,7 @@ private:
     EGLConfig config_ = nullptr;
     EGLContext context_ = EGL_NO_CONTEXT;
     GLuint program_ = 0;
-    GLint progress_ = -1, mode_ = -1, logicalSize_ = -1, panelTransform_ = -1;
+    GLint progress_ = -1, mode_ = -1, logicalSize_ = -1, panelTransform_ = -1, accent_ = -1;
     bool initialized_ = false;
     bool programTried_ = false;
 };
@@ -57,6 +60,7 @@ private:
     GLuint textures_[2]{};
     int width_ = 0, height_ = 0;
     int mode_ = 0, logicalWidth_ = 0, logicalHeight_ = 0;
+    float accent_[3]{1, 1, 1};
 };
 
 }  // namespace wallpaper

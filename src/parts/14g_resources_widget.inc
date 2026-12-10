@@ -286,11 +286,6 @@ void resWPaint(App& app, DeskWidget& d, cairo_t* cr, int W, int H) {
 void resWTick(App& app, std::chrono::steady_clock::time_point now, int& timeoutMs) {
     ResW& X = app.resW;
     if (!X.open() || !X.configured) return;
-    if (!X.primed || now > app.resLast + 2 * std::chrono::milliseconds(app.cfg.resInterval)) {
-        updateResources(app);
-        app.resLast = now - std::chrono::milliseconds(app.cfg.resInterval) + std::chrono::milliseconds(600);
-        resWSync(app);
-    }
     resWTurns(app);
     const bool rotating = !app.batPresent && X.turnNames.size() > 1;
     if (rotating) {

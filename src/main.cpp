@@ -3,6 +3,7 @@
 #include <cairo/cairo.h>
 #include "i18n.h"
 #include <future>
+#include <iomanip>
 #include "identity.h"
 #include "gpuinfo.h"
 #include "hotcorners.h"
@@ -104,6 +105,7 @@
 #include "hyprland-focus-grab-v1-client-protocol.h"
 #endif
 #include "hidpi.h"
+#include "cairoutil.h"
 #include "monitor_wallpapers.h"
 #include "notify_dbus.h"
 #include "polkit_dbus.h"
@@ -112,18 +114,6 @@
 #include "wallpaper_egl.h"
 #endif
 
-static cairo_t* mkcr(cairo_surface_t* s) {
-    static cairo_font_options_t* fo = nullptr;
-    if (!fo) {
-        fo = cairo_font_options_create();
-        cairo_font_options_set_antialias(fo, CAIRO_ANTIALIAS_GRAY);
-        cairo_font_options_set_hint_style(fo, CAIRO_HINT_STYLE_SLIGHT);
-        cairo_font_options_set_hint_metrics(fo, CAIRO_HINT_METRICS_OFF);
-    }
-    cairo_t* c = cairo_create(s);
-    cairo_set_font_options(c, fo);
-    return c;
-}
 
 extern char** environ;
 
@@ -350,7 +340,9 @@ int main(int argc, char** argv) {
             std::fputs("usage: bloom selector [toggle|open|close|--all|--monitor CONNECTOR]\n", stderr);
             return 1;
         }
-        return clientMain(first);
+        std::string cmd = first;  // the whole command line: `set theme dracula` must arrive as one IPC message, not just "set"
+        for (int i = 2; i < argc; i++) cmd += " " + std::string(argv[i]);
+        return clientMain(cmd);
     }
     {
         sockaddr_un a;
@@ -562,6 +554,18 @@ int main(int argc, char** argv) {
             const int ms = std::max<int>(1, std::chrono::duration_cast<std::chrono::milliseconds>(when - before).count());
             timeoutMs = timeoutMs < 0 ? ms : std::min(timeoutMs, ms);
         };
+#ifdef BLOOM_HAVE_WALLPAPER_EGL
+        static std::chrono::steady_clock::time_point eglIdleSince{};
+        if (app.wallpaperEgl && !app.cc.open() &&
+            std::none_of(app.bars.begin(), app.bars.end(), [](const auto& bar) { return bar->wpTransition != nullptr; })) {
+            if (eglIdleSince == std::chrono::steady_clock::time_point{}) eglIdleSince = before;
+            const auto releaseAt = eglIdleSince + std::chrono::seconds(15);
+            if (before >= releaseAt) {
+                app.wallpaperEgl.reset();
+                malloc_trim(0);
+            } else wakeIn(releaseAt);
+        } else eglIdleSince = {};
+#endif
         awinTitleTick(app, before);
         if (app.awin.titleDue != std::chrono::steady_clock::time_point{}) wakeIn(app.awin.titleDue);
         if (app.conflictCheckAt != std::chrono::steady_clock::time_point{}) {
@@ -605,14 +609,22 @@ int main(int argc, char** argv) {
             if (before >= app.updatesCheckEnd) { app.updatesChecking = false; drawAll(app); }
             else wakeIn(before + std::chrono::seconds(2));
         }
-        if ((resourcesInLayout(app) && !resItems(app).empty()) || app.resW.open()) {
-            const auto interval = std::chrono::milliseconds(app.cfg.resInterval);
-            if (app.resLast == std::chrono::steady_clock::time_point{} || before >= app.resLast + interval) {
+        const bool barResources = inBarLayout(app, "resources") && !resItems(app).empty();
+        if (barResources || app.resW.open()) {
+            const bool onBattery = app.batPresent && !app.batPlugged;
+            const auto interval = std::chrono::milliseconds(onBattery ? std::max(app.cfg.resInterval, 10000) : app.cfg.resInterval);
+            if (app.resLast == std::chrono::steady_clock::time_point{} || before >= app.resLast + interval ||
+                (app.resW.open() && !app.resW.primed)) {
                 app.resLast = before;
-                if (updateResources(app)) { drawAll(app); if (app.resW.open()) resWSync(app); }
+                const bool changed = updateResources(app);
+                if (changed && barResources) {
+                    for (auto& bar : app.bars)
+                        if (sideBar(app) || hasSlot(*bar, "resources")) draw(*bar);
+                }
+                if (app.resW.open()) resWSync(app);
             }
             wakeIn(app.resLast + interval);
-        }
+        } else app.resLast = {};
         if (netSpeedShown(app) && networkInLayout(app)) {
             const auto interval = std::chrono::milliseconds(1000);
             if (app.netPrevAt == std::chrono::steady_clock::time_point{} || before >= app.netPrevAt + interval) {

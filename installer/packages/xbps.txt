@@ -1,0 +1,123 @@
+# Packages of the Void Linux repositories (xbps). One per line; '#' starts a comment.
+# install.sh installs them with `xbps-install -S`: names your repositories do not know are skipped with a warning.
+
+# --- to build the shell (Void splits headers into -devel packages)
+meson
+ninja
+gcc
+pkg-config
+wayland-devel
+wayland-protocols
+cairo-devel
+pango-devel
+gdk-pixbuf-devel
+librsvg-devel
+libxkbcommon-devel
+pam-devel
+elogind-devel
+fontconfig-devel
+libglvnd-devel
+# Play3r (the music player): ffmpeg decodes, TagLib reads the tags, PipeWire plays (and has the headers)
+ffmpeg-devel
+taglib-devel
+pipewire-devel
+# View3r (the PDF viewer): poppler reads and draws the pages
+poppler-glib-devel
+# the video on the lock screen and the software store
+mpv-devel
+libjxl-devel
+
+# --- the session (the compositors themselves are in packages/compositors/: you pick them in the installer)
+hyprpicker
+xdg-desktop-portal-gtk
+xdg-utils
+xdg-user-dirs
+gnome-keyring
+libsecret
+geoclue2
+dbus
+
+# --- colours and themes
+matugen
+python3
+python3-Pillow
+plasma-integration
+kde-cli-tools
+kvantum
+qt5ct
+qt6ct
+papirus-icon-theme
+breeze-icons
+
+# --- terminal and shell
+# (kitty, fish-shell, starship and btop are in apps.xbps.txt: optional, picked in the installer)
+
+# --- screenshots, recording, clipboard
+cliphist
+grim
+slurp
+wf-recorder
+wl-clipboard
+swappy
+jq
+zenity
+ImageMagick
+libnotify
+
+# --- the Downloader tab of Play3r (audio from a link)
+yt-dlp
+
+# --- audio, media
+pipewire
+alsa-pipewire
+wireplumber
+playerctl
+
+# --- network, bluetooth, power
+NetworkManager
+bluez
+upower
+power-profiles-daemon
+brightnessctl
+ddcutil
+
+# --- launchers and small tools the key binds call
+curl
+wlsunset
+
+# --- file manager (the default one; Super+E and 'Show in folder' open it)
+dolphin
+
+# --- video: wallpaper stills and thumbnails, the video on the lock screen (ffmpeg), the trim preview of Tools (mpv)
+ffmpeg
+mpv
+
+# --- settings the shell reads: the icon theme in use (gsettings)
+glib
+dconf
+gsettings-desktop-schemas
+
+# --- archives (Fil3s uses zip, 7z, tar, bsdtar and unrar for its Compress and Extract entries); Ark adds Extract / Compress to the menu of Dolphin
+ark
+zip
+unzip
+p7zip
+libarchive
+unrar
+
+# --- fonts (some may need manual install; missing ones are skipped with a warning)
+font-awesome6
+noto-fonts-ttf
+noto-fonts-emoji
+font-inter
+nerd-fonts-ttf
+
+# --- accessibility and search: the on-screen keyboard (wtype), text recognition (tesseract), file search in the launcher (fd), alarm sounds
+wtype
+tesseract
+tesseract-ocr-eng
+qrencode
+zxing-cpp
+udisks2
+fd
+libcanberra

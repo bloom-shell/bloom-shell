@@ -64,6 +64,16 @@ enum Id { None, BtnSidebar, BtnNew, BtnOpen, BtnSave, BtnFind, BtnClose, TabItem
           FindPrev, FindNext, FindCase, ReplaceOne, ReplaceAllBtn, FindClose, DlgSave, DlgDiscard, DlgCancel, Scrim };
 struct Hit { Rect r; int id, arg; };
 enum class Dlg { None, CloseTab, Quit };
+enum class After { Nothing, CloseDoc, Quit };
+
+struct FileDialog {
+    std::mutex mutex;
+    std::string paths;
+    int status = -1;
+    bool saving = false;
+    std::weak_ptr<t3::Doc> document;
+    After after = After::Nothing;
+};
 
 struct Buffer {
     hidpi::Frame frame;
@@ -118,7 +128,7 @@ struct App {
     std::vector<Hit> hits;
 
     // The documents.
-    std::vector<std::unique_ptr<t3::Doc>> docs;
+    std::vector<std::shared_ptr<t3::Doc>> docs;
     int active = 0;
     bool sidebar = true, restoreSession = true;  // restoreSession: the files of the last time open again (t3xt.txt: restore=0 turns it off)
     int fontPx = 14;
@@ -164,14 +174,12 @@ struct App {
 
     // The dialog that asks about unsaved changes.
     Dlg dialog = Dlg::None;
-    int dialogDoc = -1;
+    std::weak_ptr<t3::Doc> dialogDoc;
     std::string toast;
     Clock::time_point toastAt{};
     std::string clipboard;  // what was copied here (also what is pasted when wl-clipboard is missing)
 
-    std::mutex chosenMutex;
-    std::vector<std::string> chosenOpen;
-    std::string chosenSave;
+    std::shared_ptr<FileDialog> fileDialog;
     Clock::time_point start = Clock::now();
 } g;
 

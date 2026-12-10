@@ -288,7 +288,7 @@ inline bool validGroupColor(const std::string& r) {
     return hexColorText(r);
 }
 inline bool validModuleList(const std::string& s) { return s.find_first_not_of("abcdefghijklmnopqrstuvwxyz,") == std::string::npos; }
-inline const char* const kWallpaperTransitions[] = {"none", "fade", "wipe", "circle", "slide", "blinds", "diamond", "split"};
+inline const char* const kWallpaperTransitions[] = {"none", "fade", "wipe", "circle", "slide", "blinds", "diamond", "split", "ripple", "dissolve", "glitch"};
 inline const char* const kLyricsProviders[] = {"auto", "lrclib", "betterlyrics", "netease", "kugou"};
 inline bool validLyricsProvider(const std::string& v) {
     for (const char* k : kLyricsProviders) if (v == k) return true;
@@ -425,7 +425,7 @@ struct Config {
     std::string barClock = "pill";
     int clockDate = 1;
     int templateGtk = 0, templateKde = 0, templateGhostty = 0;
-    int templateKitty = 0;
+    int templateKitty = 0, templateFoot = 0;
     int batteryPercent = 1;
     int workspaceApps = 0;
     int volumeMax = 100;

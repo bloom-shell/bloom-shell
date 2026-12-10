@@ -12,6 +12,7 @@ Usage:
   system_session.py --power-get | --power-list | --power-set PROFILE
   system_session.py --hostname-set NAME        the host name of the computer (hostnamectl asks polkit; the shell's own agent shows the password box)
   system_session.py --time-get | --time-list | --time-zone NAME | --time-ntp 0|1   (time zone and automatic time, through timedatectl)
+  system_session.py --greeter-get | --greeter-set 0|1   the bloom-shell login screen (greetd): read it, or install / undo it (pkexec asks for the password)
   system_session.py --bundle                   everything the System page lists and reads, in one process:
                                                "@@name" lines, each followed by that command's lines
 KIND is one of: browser mail files video music image pdf text
@@ -451,6 +452,55 @@ def time_ntp(on):
     run_wait("timedatectl", "set-ntp", "true" if on == "1" else "false")
 
 
+# ---- the login screen (installer/greetd/install-system.sh does the root part; polkit asks for the password)
+GREETD_CONF = "/etc/greetd/config.toml"
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+GREET_INSTALLER = os.path.join(ROOT, "installer/greetd/install-system.sh")
+GREET_BIN = os.path.join(ROOT, "build/bloom-greet")
+
+
+def greeter_get():
+    """Printed only when the project has the installer (the switch is shown even where greetd is not installed yet)."""
+    if not os.path.isfile(GREET_INSTALLER):
+        return
+    try:
+        with open(GREETD_CONF, encoding="utf-8") as f:
+            ours = f.readline().startswith("# bloom-shell:")
+    except OSError:
+        ours = False
+    print("greeter=" + ("1" if ours else "0"))
+
+
+# the packages that bring greetd, by package manager (the text greeter, agreety, is the fallback of the login screen)
+GREETD_PACKAGES = [("pacman", ["pacman", "-S", "--needed", "--noconfirm", "greetd", "greetd-agreety"]),
+                   ("dnf", ["dnf", "install", "-y", "greetd"]),
+                   ("apt-get", ["apt-get", "install", "-y", "greetd"]),
+                   ("zypper", ["zypper", "--non-interactive", "install", "greetd"]),
+                   ("xbps-install", ["xbps-install", "-y", "greetd"]),
+                   ("apk", ["apk", "add", "greetd", "greetd-agreety"])]
+
+
+def greeter_set(on):
+    import getpass
+    import shutil
+    if on == "1":
+        if not shutil.which("greetd"):
+            for tool, cmd in GREETD_PACKAGES:
+                if shutil.which(tool):
+                    run_wait("pkexec", *cmd)
+                    break
+        if not shutil.which("greetd"):
+            return  # no package manager known, or the install was refused: nothing changes
+        cmd = ["pkexec", GREET_INSTALLER, "--system", getpass.getuser()]
+        if os.path.isfile(GREET_BIN):
+            cmd += ["--bin", GREET_BIN]
+        run_wait(*cmd)
+        if os.path.isfile(GREET_BIN):
+            run(GREET_BIN, "--sync")  # the look the login screen shows
+    else:
+        run_wait("pkexec", GREET_INSTALLER, "--uninit")
+
+
 def hostname_set(name):
     run_wait("hostnamectl", "set-hostname", name)
 
@@ -477,6 +527,7 @@ def bundle():
     section("get-audio", audio_get)
     section("get-power", power_get)
     section("get-time", time_get)
+    section("get-greeter", greeter_get)
     section("sys:cursor", lambda: print("\n".join(ap.themes("cursors"))))
     section("sys:icons", lambda: print("\n".join(ap.themes("icons"))))
     section("sys:font", lambda: print("\n".join(ap.fonts(False))))
@@ -522,6 +573,10 @@ def main(a):
         time_zone(a[1])
     elif a[:1] == ["--time-ntp"] and len(a) > 1 and a[1] in ("0", "1"):
         time_ntp(a[1])
+    elif a[:1] == ["--greeter-get"]:
+        greeter_get()
+    elif a[:1] == ["--greeter-set"] and len(a) > 1 and a[1] in ("0", "1"):
+        greeter_set(a[1])
     elif a[:1] == ["--hostname-set"] and len(a) > 1 and len(a[1]) <= 64 and re.fullmatch(r"[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?", a[1]) and ".." not in a[1] and ".-" not in a[1] and "-." not in a[1]:
         hostname_set(a[1])
     else:

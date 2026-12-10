@@ -95,6 +95,23 @@ static void specialWorkspaces() {
     CHECK(monitorWorkspaces(R"([{"name":"B","activeWorkspace":{"name":"special:False","id":2}}])").special.empty());
 }
 
+static void specialLaunchTarget() {
+    const auto renamed = monitorWorkspaces(R"([
+        {"name":"DP-1","specialWorkspace":{"name":"special:other","address":"special:other"}},
+        {"name":"DP-2","focused":true,"specialWorkspace":{"name":"Development","address":"special:dev"}}
+    ])");
+    CHECK(renamed.focusedSpecialTarget == "special:dev");
+    CHECK(renamed.special.at("DP-2") == "Development");
+    CHECK(monitorWorkspaces(R"([{"name":"DP-2","focused":true,"specialWorkspace":{"name":"special"}}])")
+        .focusedSpecialTarget == "special:special");
+    CHECK(monitorWorkspaces(R"([{"name":"DP-2","focused":true,"specialWorkspace":{"name":"special:notes","address":"0x123"}}])")
+        .focusedSpecialTarget == "special:notes");
+    CHECK(monitorWorkspaces(R"([
+        {"name":"DP-1","specialWorkspace":{"name":"special:other","address":"special:other"}},
+        {"name":"DP-2","focused":true,"specialWorkspace":{"name":"","address":""}}
+    ])").focusedSpecialTarget.empty());
+}
+
 static void occupiedSpecialWorkspaces() {
     const auto occupied = occupiedWorkspaces(R"([
         {"id":1,"name":"1","windows":3},
@@ -119,6 +136,7 @@ int main() {
     groups();
     parsing();
     specialWorkspaces();
+    specialLaunchTarget();
     occupiedSpecialWorkspaces();
     std::printf("%d checks, %d failed\n", g_run, g_fail);
     return g_fail ? 1 : 0;
