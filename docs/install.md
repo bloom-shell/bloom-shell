@@ -19,11 +19,12 @@ ffmpeg taglib pipewire        # Play3r only
 
 The separate programs (Play3r, Fil3s, T3xt, Imag3s, Calculat3, View3r, Vid3os, Softwar3, Disk Manag3r) are optional: the installer asks which ones you want (or `--apps play3r,fil3s`, `--apps none`). By hand it is the meson option `apps`: `meson setup build -Dapps=play3r,fil3s` (all of them when it is not given), and later `meson configure build -Dapps=...` and `ninja -C build`.
 
-The build looks for the protocol XML files in `/usr/share/wayland-protocols` and `/usr/share/wlr-protocols`. It needs `wayland-protocols` 1.37 or newer: the overview and the window switcher use `ext-image-copy-capture`.
+The build looks for the protocol XML files in `/usr/share/wayland-protocols` and `/usr/share/wlr-protocols`. If `wlr-protocols` is missing (Void does not package it), the copy in [`protocols/`](../protocols/) is used. It needs `wayland-protocols` 1.37 or newer: the overview and the window switcher use `ext-image-copy-capture`.
 
 ### To run
 
-- `hyprland` **0.55 or newer** (the rules and binds in this repo are Lua), or niri, or sway/SwayFX.
+- `hyprland` **0.55 or newer** (the rules and binds in this repo are Lua), or niri, or sway/SwayFX, or MangoWC (`mangowm` on Arch, `mangowc` on Void).
+- On MangoWC the shell reads the tags, the window lists, the focused window and the keyboard layout through `mmsg` (`watch all-monitors` and the `get` queries). The bar's workspaces are the focused monitor's tags, so a tag change in MangoWC is a workspace change in the shell. Features that need Hyprland itself (its overview, cursor zoom, key-bind list and palette border colours) stay off.
 - Helper tools. Most are optional: a missing one only disables the feature that uses it.
 
 | Feature | Packages |
@@ -53,11 +54,11 @@ The build looks for the protocol XML files in `/usr/share/wayland-protocols` and
 
 ## Install
 
-The shell has to live in **`~/.config/end4pC`**: the Hyprland, niri and sway files of this repository point there.
+The shell has to live in **`~/.config/end4pC`**: the Hyprland, niri, sway and MangoWC files of this repository point there.
 
-### Arch Linux and Fedora: the installer
+### Arch Linux, Fedora and Void Linux: the installer
 
-The installer picks `pacman` or `dnf` by what it finds. On Fedora, Hyprland is not in the repositories: it comes from the `lionheartp/Hyprland` COPR (a repository kept by one person, so the installer asks first), and the Nerd fonts are downloaded from their project. Fedora has plain sway, not SwayFX.
+The installer picks `pacman`, `dnf` or `xbps-install` by what it finds. On Fedora, Hyprland is not in the repositories: it comes from the `lionheartp/Hyprland` COPR (a repository kept by one person, so the installer asks first), and the Nerd fonts are downloaded from their project. Fedora has plain sway, not SwayFX. Void may ship plain sway too; its MangoWC package is called `mangowc`. Void does not package Hyprland itself (only `hyprpicker`/`hyprutils`), so on Void pick niri, sway or MangoWC, or build Hyprland yourself. On Fedora, MangoWC (`mangowm`) likewise comes from a COPR (`kaleedtc/mangowm`, asked about first).
 
 ```bash
 git clone https://github.com/pctrade/end4pC.git ~/.config/end4pC
@@ -65,7 +66,7 @@ git clone https://github.com/pctrade/end4pC.git ~/.config/end4pC
 ~/.config/end4pC/installer/install.sh              # asks before it does anything
 ```
 
-It installs the packages, sets up the compositors you pick (Hyprland, niri, sway) with their configs and dotfiles, and builds the shell. A config folder you already have is moved to `~/.local/share/end4pC-installer/backup-<date>/`, never deleted. Details and options: [installer/README.md](../installer/README.md).
+It installs the packages, sets up the compositors you pick (Hyprland, niri, sway, MangoWC) with their configs and dotfiles, and builds the shell. A config folder you already have is moved to `~/.local/share/end4pC-installer/backup-<date>/`, never deleted. Details and options: [installer/README.md](../installer/README.md).
 
 ### Any other distribution: build it yourself
 
@@ -118,7 +119,20 @@ Machine-specific rules go in `hyprland/local.lua`: it is loaded when it exists a
 <details>
 <summary><b>Connect niri or sway</b></summary>
 
-See [niri/README.md](../niri/README.md) and [sway/README.md](../sway/README.md).
+See [niri/README.md](../niri/README.md), [sway/README.md](../sway/README.md) and [mango/README.md](../mango/README.md).
+
+</details>
+
+<details>
+<summary><b>Connect MangoWC</b></summary>
+
+The installer does this for you (see above; pick MangoWC in the compositors step, or `--compositors mango`; a new install gets the TOML template `~/.config/mango/config.toml`, which sources `end4pC.conf` for the shell's start). Settings → Mango edits that config (gaps, master, borders, shadows, blur, animations, input, cursor) with a checked, reloadable save — see [mango/README.md](../mango/README.md). By hand, start the shell with the session in `~/.config/mango/config.conf`:
+
+```conf
+exec_once=/home/you/.config/end4pC/build/end4pC run
+```
+
+(write your full home path; `~` is not expanded in a config file). In a TOML config put the same path in the `exec_once` list under `[global]`, or source a file that has the line. The shell then reads tags, windows and the keyboard layout with `mmsg`; nothing else is needed. MangoWC's own workspace overview is separate from the shell's Hyprland overview, which stays off.
 
 </details>
 

@@ -314,7 +314,9 @@ int main(int argc, char** argv) {
             std::fputs("usage: end4pC selector [toggle|open|close|--all|--monitor CONNECTOR]\n", stderr);
             return 1;
         }
-        return clientMain(first);
+        std::string cmd = first;  // the whole command line: `set theme dracula` must arrive as one IPC message, not just "set"
+        for (int i = 2; i < argc; i++) cmd += " " + std::string(argv[i]);
+        return clientMain(cmd);
     }
     {
         sockaddr_un a;

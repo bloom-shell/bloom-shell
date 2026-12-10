@@ -1,0 +1,5 @@
+# MangoWC: the compositor and what it needs for X11 apps and screen sharing.
+# Arch Linux repositories. Installed by installer/install.sh.
+mangowm
+xdg-desktop-portal-wlr
+xorg-xwayland

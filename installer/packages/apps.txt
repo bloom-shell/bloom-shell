@@ -1,6 +1,7 @@
 # Optional programs of the official repositories. install.sh shows this list and you pick which ones to install (Enter = all).
 # Format: package | what it is
 kitty          | terminal (the one the config is made for)
+foot           | terminal, with the config of this package (the MangoWC template uses it)
 fish           | shell, with the config of this package
 starship       | prompt for fish
 eza            | ls with colours and icons

@@ -5,7 +5,7 @@
 #   tools/make-installer.sh --repo            instead of a zip, refresh installer/dots and installer/fonts: what install.sh uses when it runs from a clone
 #
 # The zip holds installer/install.sh, the package lists (and the per-compositor ones), the niri and sway templates (refreshed first from this
-# machine's ~/.config/niri and ~/.config/sway by tools/sync-installer-templates.sh), the dotfiles (kitty btop fish geany gtk-3.0 gtk-4.0
+# machine's ~/.config/niri and ~/.config/sway by tools/sync-installer-templates.sh), the dotfiles (kitty foot btop fish geany gtk-3.0 gtk-4.0
 # hypr matugen kde-material-you-colors Kvantum) and the shell's source. Everything that belongs to this machine or to the person is taken out first: monitors, wallpaper paths, recent
 # files, history, the built binaries, the local config. At the end the package is searched for the user name and the home path, and
 # the build stops if either is found.
@@ -54,7 +54,7 @@ tar -C "$PROJECT" \
     -cf - . | tar -C "$STAGE/end4pC" -xf -
 
 echo "==> dotfiles"
-for d in kitty btop fish geany gtk-3.0 gtk-4.0 hypr matugen kde-material-you-colors Kvantum; do
+for d in kitty foot btop fish geany gtk-3.0 gtk-4.0 hypr matugen kde-material-you-colors Kvantum; do
     [ -d "$CONFIG/$d" ] && cp -a "$CONFIG/$d" "$STAGE/dots/$d"
 done
 D="$STAGE/dots"

@@ -19,7 +19,7 @@ xkb = dependency('xkbcommon')  # turns key codes into text for the launcher's se
 scanner = find_program('wayland-scanner')
 xdg_xml = '/usr/share/wayland-protocols/stable/xdg-shell/xdg-shell.xml'
 layer_xml = '/usr/share/wlr-protocols/unstable/wlr-layer-shell-unstable-v1.xml'
-if not fs.exists(layer_xml)  # Void ships no wlr-protocols package: the vendored copy (v4; the shell binds v1)
+if not fs.exists(layer_xml)  # Void ships no wlr-protocols package: the vendored copy (the shell binds v1)
   layer_xml = meson.project_source_root() / 'protocols/wlr-layer-shell-unstable-v1.xml'
 endif
 cursor_xml = '/usr/share/wayland-protocols/staging/cursor-shape/cursor-shape-v1.xml'

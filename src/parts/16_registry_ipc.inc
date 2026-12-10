@@ -698,6 +698,11 @@ void videoPauseSync(App& app, bool askCovered) {
     if (!videoWallpaperOn()) { app.videoPaused = false; return; }
     if (askCovered && app.cfg.videoPauseFullscreen && wmKind() == Wm::Hyprland)
         app.videoCovered = captureArgv({assetsDir() + "/../scripts/video_wallpaper.sh", "covered"}).rfind("1", 0) == 0;
+    else if (askCovered && app.cfg.videoPauseFullscreen && wmKind() == Wm::Mango)  // covered: every screen has a fullscreen window
+        app.videoCovered = captureArgv({"bash", "-c",
+            "m=$(mmsg get all-monitors 2>/dev/null); c=$(mmsg get all-clients 2>/dev/null); "
+            "jq -n --argjson m \"${m:-null}\" --argjson c \"${c:-null}\" '($m.monitors // [] | map(.name)) as $ms"
+            " | if ($ms | length) > 0 and all($ms[]; . as $n | any(($c.clients // [])[]; .monitor == $n and .is_fullscreen and .is_visible)) then 1 else 0 end' 2>/dev/null"}).rfind("1", 0) == 0;
     const bool onBattery = app.cfg.videoPauseBattery && app.batPresent && !app.batCharging;
     const bool covered = app.cfg.videoPauseFullscreen && app.videoCovered;
     const bool want = onBattery || covered || lockScreenUp();
@@ -754,9 +759,27 @@ int swayEventFd() {
     return p[0];
 }
 
-// The event socket of the running compositor, or -1: Hyprland's socket2, or niri's event stream (sway: a pipe from swaymsg).
+// MangoWC: a pipe from `mmsg watch all-monitors`. One JSON line per change holds the tags, the active client and the keyboard layout.
+int mangoEventFd() {
+    int p[2];
+    if (pipe2(p, O_CLOEXEC | O_NONBLOCK) < 0) return -1;
+    if (fork() == 0) {
+        childSignalReset();
+        prctl(PR_SET_PDEATHSIG, SIGTERM);
+        dup2(p[1], STDOUT_FILENO);
+        const int nul = open("/dev/null", O_WRONLY);
+        dup2(nul, STDERR_FILENO);
+        execlp("mmsg", "mmsg", "watch", "all-monitors", nullptr);
+        _exit(127);
+    }
+    close(p[1]);
+    return p[0];
+}
+
+// The event socket of the running compositor, or -1: Hyprland's socket2, niri's event stream, or a pipe from swaymsg/mmsg.
 int wmEventSocket() {
     if (wmKind() == Wm::Sway) return swayEventFd();
+    if (wmKind() == Wm::Mango) return mangoEventFd();
     return wmKind() == Wm::Niri ? niriEventSocket() : hyprEventSocket();
 }
 

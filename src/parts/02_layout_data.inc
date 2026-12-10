@@ -652,7 +652,7 @@ int startAudioWatcher() {
 
 // ------------------------------------------------------------- compositor: which one runs, and Hyprland's command socket
 
-enum class Wm { None, Hyprland, Niri, Sway };
+enum class Wm { None, Hyprland, Niri, Sway, Mango };
 
 Wm wmKind() {
     static const Wm kind = [] {
@@ -662,6 +662,8 @@ Wm wmKind() {
         if (sock && *sock) return Wm::Niri;
         const char* swaySock = std::getenv("SWAYSOCK");  // sway / SwayFX (only when neither of the others runs)
         if (swaySock && *swaySock) return Wm::Sway;
+        const char* mangoSock = std::getenv("MANGO_INSTANCE_SIGNATURE");  // MangoWC's IPC socket
+        if (mangoSock && *mangoSock) return Wm::Mango;
         return Wm::None;
     }();
     return kind;

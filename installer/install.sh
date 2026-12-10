@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# end4pC installer (test version). Arch Linux and Fedora.
+# end4pC installer (test version). Arch Linux, Fedora and Void Linux.
 #
 #   ./install.sh                 asks before doing anything
 #   ./install.sh -y              no questions (what the defaults say)
-#   ./install.sh --compositors hyprland,niri,sway   which compositors to set up: any of hyprland, niri, sway, or `all` (default: hyprland)
+#   ./install.sh --compositors hyprland,niri,sway,mango   which compositors to set up: any of hyprland, niri, sway, mango, or `all` (default: hyprland)
 #   ./install.sh --no-packages   do not install packages (only the files and the build)
 #   ./install.sh --no-dots       do not copy the dotfiles
 #   ./install.sh --no-build      copy the shell's source but do not build it
@@ -12,17 +12,17 @@
 #   ./install.sh --dry-run       show what it would do, change nothing
 #
 # What it does, in order:
-#   0. asks which compositors to set up: Hyprland, niri, sway (SwayFX) or several (or --compositors);
+#   0. asks which compositors to set up: Hyprland, niri, sway (SwayFX), MangoWC or several (or --compositors);
 #   1. installs the packages of packages/pacman.txt, those of the compositors you picked (packages/compositors/), the optional programs
-#      of packages/apps.txt that you pick and the ones you add (all with `pacman -S --needed`), the Bibata cursor with makepkg
-#      (packages/local), and the ones of packages/aur.txt (and SwayFX, for sway) with yay or paru, also with --needed;
-#   2. moves the config folders it is going to replace (kitty, btop, fish, geany, gtk-3.0, gtk-4.0, hypr, matugen, kde-material-you-colors, Kvantum) to a backup
+#      of packages/apps.txt that you pick and the ones you add (all with `pacman -S --needed`; Fedora: dnf, Void Linux: xbps-install), the Bibata cursor with makepkg
+#      (packages/local, Arch only), and the ones of packages/aur.txt (and SwayFX, for sway) with yay or paru, also with --needed;
+#   2. moves the config folders it is going to replace (kitty, foot, btop, fish, geany, gtk-3.0, gtk-4.0, hypr, matugen, kde-material-you-colors, Kvantum) to a backup
 #      folder, and copies the ones of this package to ~/.config;
 #   3. puts the shell in ~/.config/end4pC (an existing git checkout is left as it is), asks which of its own programs you want (packages/shell-apps.txt:
 #      Play3r, Fil3s, T3xt... numbers, 0 for none of them, Enter = all) and builds it;
-#   4. sets up each compositor you picked: Hyprland with the hypr folder of step 2; niri and sway with the configs of templates/ in
-#      ~/.config/niri and ~/.config/sway (an existing config can be kept: then only the lines that start the shell are added);
-#   5. makes a first colour palette and writes the kitty colours (and the sway title-bar colours).
+#   4. sets up each compositor you picked: Hyprland with the hypr folder of step 2; niri, sway and MangoWC with the configs of templates/ in
+#      ~/.config/niri, ~/.config/sway and ~/.config/mango (an existing config can be kept: then only the lines that start the shell are added);
+#   5. makes a first colour palette and writes the kitty and foot colours (and the sway title-bar colours).
 # Nothing is deleted: the old folders are in ~/.local/share/end4pC-installer/backup-<date>/.
 
 set -euo pipefail
@@ -33,7 +33,7 @@ STATE_ROOT="${XDG_DATA_HOME:-$HOME/.local/share}/end4pC-installer"
 STAMP="$(date +%Y%m%d-%H%M%S)"
 BACKUP="$STATE_ROOT/backup-$STAMP"
 PROJECT="$CONFIG/end4pC"
-DOTS=(kitty btop fish geany gtk-3.0 gtk-4.0 hypr matugen kde-material-you-colors Kvantum)
+DOTS=(kitty foot btop fish geany gtk-3.0 gtk-4.0 hypr matugen kde-material-you-colors Kvantum)
 FILES=(starship.toml kdeglobals)  # single files of ~/.config
 
 ASSUME_YES=0 DO_PACKAGES=1 DO_DOTS=1 DO_BUILD=1 DO_AUR=1 DRY=0
@@ -42,7 +42,7 @@ args=("$@"); i=0
 while [ "$i" -lt "${#args[@]}" ]; do
     arg="${args[$i]}"; i=$((i + 1))
     case "$arg" in
-        --compositors) [ "$i" -lt "${#args[@]}" ] || { echo "--compositors needs a list: hyprland,niri,sway or all"; exit 2; }
+        --compositors) [ "$i" -lt "${#args[@]}" ] || { echo "--compositors needs a list: hyprland,niri,sway,mango or all"; exit 2; }
                        COMPS_ARG="${args[$i]}"; COMPS_GIVEN=1; i=$((i + 1)) ;;
         --compositors=*) COMPS_ARG="${arg#--compositors=}"; COMPS_GIVEN=1 ;;
         --apps) [ "$i" -lt "${#args[@]}" ] || { echo "--apps needs a list: play3r,fil3s,... or all or none"; exit 2; }
@@ -98,46 +98,48 @@ banner() {
     for i in "${!rows[@]}"; do
         if [ "$COLOR" = 1 ]; then printf '\e[38;5;%sm%s\e[0m\n' "${grad[$i]}" "${rows[$i]}"; else printf '%s\n' "${rows[$i]}"; fi
     done
-    printf '\n  %sa light Wayland shell for Hyprland, niri and sway · installer (test)%s\n' "$D" "$N"
+    printf '\n  %sa light Wayland shell for Hyprland, niri, sway and MangoWC · installer (test)%s\n' "$D" "$N"
 }
 
 # ---------------------------------------------------------------------------------------------------------------- compositors
-# COMPOSITORS: the ones to set up, in a fixed order (hyprland niri sway). parse_compositors "list": names separated by commas or spaces,
-# or numbers (1 Hyprland, 2 niri, 3 sway, 4 all three), or `all`; returns 1 on a name it does not know.
+# COMPOSITORS: the ones to set up, in a fixed order (hyprland niri sway mango). parse_compositors "list": names separated by commas or spaces,
+# or numbers (1 Hyprland, 2 niri, 3 sway, 5 MangoWC, 4 all of them), or `all`; returns 1 on a name it does not know.
 COMPOSITORS=()
 parse_compositors() {
     local want=() tok c lower
     lower="$(tr '[:upper:]' '[:lower:]' <<<"$1" | tr ',' ' ')"
     for tok in $lower; do
         case "$tok" in
-            all|4) want=(hyprland niri sway) ;;
+            all|4) want=(hyprland niri sway mango) ;;
             hyprland|hypr|1) want+=(hyprland) ;;
             niri|2) want+=(niri) ;;
             sway|swayfx|3) want+=(sway) ;;
+            mango|mangowc|mangowm|5) want+=(mango) ;;
             *) return 1 ;;
         esac
     done
     COMPOSITORS=()
-    for c in hyprland niri sway; do
+    for c in hyprland niri sway mango; do
         [[ " ${want[*]:-} " == *" $c "* ]] && COMPOSITORS+=("$c")
     done
     [ "${#COMPOSITORS[@]}" -gt 0 ]
 }
 has_comp() { [[ " ${COMPOSITORS[*]} " == *" $1 "* ]]; }
-comp_title() { case "$1" in hyprland) echo "Hyprland" ;; niri) echo "niri" ;; sway) echo "sway (SwayFX)" ;; esac; }
+comp_title() { case "$1" in hyprland) echo "Hyprland" ;; niri) echo "niri" ;; sway) echo "sway (SwayFX)" ;; mango) echo "MangoWC" ;; esac; }
 
 # ---------------------------------------------------------------------------------------------------------------- checks
 [ "$(id -u)" -ne 0 ] || die "do not run this as root: it asks for sudo only where it needs it"
-if command -v pacman >/dev/null 2>&1; then DISTRO=arch   # the package manager decides: pacman is Arch, dnf is Fedora
+if command -v pacman >/dev/null 2>&1; then DISTRO=arch   # the package manager decides: pacman is Arch, dnf is Fedora, xbps-install is Void
 elif command -v dnf >/dev/null 2>&1; then DISTRO=fedora
-else die "this installer is for Arch Linux and Fedora (neither pacman nor dnf was found)"; fi
+elif command -v xbps-install >/dev/null 2>&1; then DISTRO=void
+else die "this installer is for Arch Linux, Fedora and Void Linux (neither pacman, dnf nor xbps-install was found)"; fi
 [ -d "$HERE/dots" ] || DO_DOTS=0
 if [ -f "$HERE/../meson.build" ]; then  # run from a clone of the repository: the clone has to be ~/.config/end4pC (the Hyprland, niri and sway configs point there)
     [ "$(cd "$HERE/.." && pwd -P)" = "$(readlink -f "$PROJECT" 2>/dev/null || echo "$PROJECT")" ] || die "clone the repository into ~/.config/end4pC:  git clone <repository> ~/.config/end4pC  and run ~/.config/end4pC/installer/install.sh"
 elif [ ! -d "$HERE/end4pC" ] && [ ! -d "$PROJECT" ]; then die "the shell's source is not here ($HERE/end4pC) and ~/.config/end4pC does not exist"; fi
 
 if [ "$COMPS_GIVEN" = 1 ]; then
-    parse_compositors "$COMPS_ARG" || die "--compositors: use hyprland, niri, sway (separated by commas) or all (got: $COMPS_ARG)"
+    parse_compositors "$COMPS_ARG" || die "--compositors: use hyprland, niri, sway, mango (separated by commas) or all (got: $COMPS_ARG)"
 else
     COMPOSITORS=(hyprland)
 fi
@@ -151,19 +153,20 @@ echo
 ask "Go on?" y || exit 0
 
 # ---------------------------------------------------------------------------------------------------------------- which compositors
-# The shell runs on Hyprland, niri and sway: pick the ones you want set up (their packages and their configs). The default is Hyprland.
+# The shell runs on Hyprland, niri, sway and MangoWC: pick the ones you want set up (their packages and their configs). The default is Hyprland.
 if [ "$COMPS_GIVEN" != 1 ] && [ "$ASSUME_YES" != 1 ]; then
     section "Compositors"
     echo "    The shell runs on all of them. Which ones do you want set up (packages and config)?"
     printf '      %s1%s  Hyprland          %s(the default)%s\n' "$B" "$N" "$D" "$N"
     printf '      %s2%s  niri\n' "$B" "$N"
     printf '      %s3%s  sway (SwayFX)      %s(SwayFX comes from the AUR)%s\n' "$B" "$N" "$D" "$N"
-    printf '      %s4%s  all three\n' "$B" "$N"
+    printf '      %s5%s  MangoWC\n' "$B" "$N"
+    printf '      %s4%s  all four\n' "$B" "$N"
     while :; do
         read -r -p "  ${C}?${N} Numbers separated by spaces (e.g. 1 3), ${B}Enter${N} = Hyprland: " reply || reply=""
         [ -n "$reply" ] || reply=1
         parse_compositors "$reply" && break
-        echo "    not understood: type numbers (1 2 3 4) or names (hyprland niri sway all)"
+        echo "    not understood: type numbers (1 2 3 5, or 4 for all) or names (hyprland niri sway mango all)"
     done
 fi
 names=(); for c in "${COMPOSITORS[@]}"; do names+=("$(comp_title "$c")"); done
@@ -191,13 +194,15 @@ if [ "$DO_DOTS" = 1 ] && [ -d "$HERE/fonts" ]; then
 fi
 
 # ---------------------------------------------------------------------------------------------------------------- packages
-# The package manager is behind a few functions (pacman on Arch, dnf on Fedora). The lists are packages/pacman.txt, apps.txt and
-# compositors/<name>.txt for Arch, and packages/dnf.txt, apps.dnf.txt and compositors/<name>.dnf.txt for Fedora.
+# The package manager is behind a few functions (pacman on Arch, dnf on Fedora, xbps-install on Void). The lists are
+# packages/pacman.txt, apps.txt and compositors/<name>.txt for Arch, packages/dnf.txt, apps.dnf.txt and compositors/<name>.dnf.txt
+# for Fedora, and packages/xbps.txt, apps.xbps.txt and compositors/<name>.xbps.txt for Void.
 read_list() { grep -vE '^\s*(#|$)' "$1" | sed 's/[[:space:]]*#.*$//'; }
 
 case "$DISTRO" in
     arch)   PKG_LIST=pacman.txt; APPS_LIST=apps.txt; COMP_EXT=txt; PM_NAME="pacman, --needed" ;;
     fedora) PKG_LIST=dnf.txt; APPS_LIST=apps.dnf.txt; COMP_EXT=dnf.txt; PM_NAME="dnf" ;;
+    void)   PKG_LIST=xbps.txt; APPS_LIST=apps.xbps.txt; COMP_EXT=xbps.txt; PM_NAME="xbps-install" ;;
 esac
 declare -A KNOWN=()   # Fedora: the names the repositories have (asked once for the whole list)
 
@@ -205,9 +210,10 @@ pm_have() {  # already installed, or provided by something that is
     case "$DISTRO" in
         arch) pacman -T "$1" >/dev/null 2>&1 ;;
         fedora) rpm -q --whatprovides "$1" >/dev/null 2>&1 ;;
+        void) xbps-query "$1" >/dev/null 2>&1 ;;
     esac
 }
-pm_known_load() {  # pm_known_load NAME...: asks the repositories about all the names at once (Arch asks one by one in pm_known)
+pm_known_load() {  # pm_known_load NAME...: asks the repositories about all the names at once (Arch and Void ask one by one in pm_known)
     [ "$DISTRO" = fedora ] || return 0
     local n
     KNOWN=()
@@ -218,12 +224,14 @@ pm_known() {  # the repositories have this package
     case "$DISTRO" in
         arch) pacman -Si "$1" >/dev/null 2>&1 ;;
         fedora) [ -n "${KNOWN[$1]:-}" ] ;;
+        void) xbps-query -R "$1" >/dev/null 2>&1 ;;
     esac
 }
 pm_install() {  # pm_install PACKAGE...
     case "$DISTRO" in
         arch) if [ "$ASSUME_YES" = 1 ]; then run sudo pacman -S --needed --noconfirm "$@"; else run sudo pacman -S --needed "$@"; fi ;;
         fedora) if [ "$ASSUME_YES" = 1 ]; then run sudo dnf install -y "$@"; else run sudo dnf install "$@"; fi ;;
+        void) if [ "$ASSUME_YES" = 1 ]; then run sudo xbps-install -Sy "$@"; else run sudo xbps-install -S "$@"; fi ;;
     esac
 }
 copr_enabled() { compgen -G "/etc/yum.repos.d/_copr:copr.fedorainfracloud.org:${1/\//:}.repo" >/dev/null 2>&1; }
@@ -356,9 +364,10 @@ if [ "$DO_PACKAGES" = 1 ]; then
     done
     [ "${#provided[@]}" -eq 0 ] || ok "already installed or provided by another package: ${#provided[@]} (skipped)"
     [ "${#missing[@]}" -eq 0 ] || warn "not in your repositories (skipped): ${missing[*]}"
+    pm_cmd="dnf install"; [ "$DISTRO" = arch ] && pm_cmd="pacman -S --needed"; [ "$DISTRO" = void ] && pm_cmd="xbps-install -S"
     if [ "${#available[@]}" -eq 0 ]; then
         info "nothing to install from the repositories"  # (pacman would stop with "no targets specified")
-    elif ask "Install ${#available[@]} packages with sudo $([ "$DISTRO" = arch ] && echo 'pacman -S --needed' || echo 'dnf install')?" y; then
+    elif ask "Install ${#available[@]} packages with sudo $pm_cmd?" y; then
         # dnf reports a failed %post script of any package as a failed transaction even when everything was installed: say so and go on
         if [ "$DISTRO" = fedora ]; then pm_install "${available[@]}" || warn "dnf reported an error (see above). Packages already installed stay; run the installer again to retry the rest."
         else pm_install "${available[@]}"; fi
@@ -367,6 +376,9 @@ if [ "$DO_PACKAGES" = 1 ]; then
         [ "$DO_AUR" = 1 ] && install_copr_extras
         install_downloaded_fonts
         has_comp sway && warn "Fedora has plain sway, not SwayFX: the sway config reports its shadow, blur and rounded-corner lines as errors."
+    elif [ "$DISTRO" = void ]; then
+        has_comp sway && warn "Void may ship plain sway, not SwayFX: the sway config reports its shadow, blur and rounded-corner lines as errors."
+        has_comp hyprland && warn "Void does not package Hyprland (hyprpicker and hyprutils are packaged): the hypr dotfiles are installed, but build Hyprland yourself or pick niri, sway or MangoWC."
     else
     # packages that are not in the AUR: the ones the Quickshell setup (dots-hyprland) builds from its own folder (packages/local/<name>/PKGBUILD)
     # `name|path:...` in packages/local/list.txt: skipped when that is already on the machine, whichever package put it there
@@ -425,7 +437,7 @@ if [ "$DO_DOTS" = 1 ]; then
     [ -d "$CONFIG/hypr" ] && run find "$CONFIG/hypr" -name '*.sh' -exec chmod +x {} +
 fi
 
-# ---------------------------------------------------------------------------------------------------------------- niri and sway configs
+# ---------------------------------------------------------------------------------------------------------------- niri, sway and MangoWC configs
 # Shared helper scripts: the niri and sway configs start apps through ~/.config/hypr/hyprland/scripts (launch_first_available.sh picks the
 # first of several programs that is installed; the others start the location agent and the screen-snip search). When Hyprland itself was not
 # picked its folder is not installed, so these few are put there (never over a file that exists).
@@ -559,6 +571,72 @@ install_sway() {
     fi
 }
 
+# MangoWC: a new install gets the template of templates/mango/ (the TOML config when the package has one, else the .conf one).
+# The TOML template starts the shell from the end4pC.conf it sources, so a fresh install writes that file too. A config you
+# already have (config.conf, or config.toml when there is no .conf) is kept: only a source line for ~/.config/mango/end4pC.conf,
+# which starts the shell, is added (and the config is backed up first). A .toml that already has a `source` key is left alone:
+# the line to add by hand is printed.
+install_mango() {
+    local dir="$CONFIG/mango" tpl="$HERE/templates/mango/config.toml" tpl_name="config.toml" snippet="$CONFIG/mango/end4pC.conf" conf=""
+    if [ ! -f "$tpl" ]; then tpl="$HERE/templates/mango/config.conf"; tpl_name="config.conf"; fi
+    if [ ! -f "$tpl" ]; then warn "mango: this package has no templates/mango/config.toml or config.conf: skipped"; return 0; fi
+    if [ -e "$dir/config.conf" ]; then conf="$dir/config.conf"
+    elif [ -e "$dir/config.toml" ]; then conf="$dir/config.toml"; fi
+    run mkdir -p "$dir"
+    if [ -z "$conf" ]; then
+        echo "    mango : no config: the template of this package goes to ~/.config/mango/$tpl_name"
+        run cp -a "$tpl" "$dir/$tpl_name"
+        [ "$DRY" = 1 ] || subst_home "$dir/$tpl_name"
+        if [ "$tpl_name" = config.toml ] && [ "$DRY" != 1 ]; then printf 'exec_once=%s run\n' "$PROJECT/build/end4pC" > "$snippet"; fi
+    elif grep -qE 'end4pC\.conf|/end4pC run|/build/end4pC' "$conf" 2>/dev/null; then
+        ok "mango : $conf already starts the shell"
+    else
+        choose_mode "$conf"
+        if [ "$MODE" = replace ]; then
+            echo "    backup: ~/.config/mango -> $BACKUP/mango"
+            run mkdir -p "$BACKUP"
+            run mv "$dir" "$BACKUP/mango"
+            run mkdir -p "$dir"
+            run cp -a "$tpl" "$dir/$tpl_name"
+            [ "$DRY" = 1 ] || subst_home "$dir/$tpl_name"
+            if [ "$tpl_name" = config.toml ] && [ "$DRY" != 1 ]; then printf 'exec_once=%s run\n' "$PROJECT/build/end4pC" > "$snippet"; fi
+        else
+            echo "    mango : your config is kept; only the start of the shell is added"
+            if [ "$DRY" = 1 ]; then
+                info "[dry-run] write $snippet and source it from $conf"
+            else
+                printf 'exec_once=%s run\n' "$PROJECT/build/end4pC" > "$snippet"
+                run mkdir -p "$BACKUP/mango"
+                run cp -a "$conf" "$BACKUP/mango/${conf##*/}"
+                case "$conf" in
+                    *.conf) append_missing "$conf" "# end4pC shell (added by its installer)" "source_optional=$snippet" ;;
+                    *.toml)
+                        if grep -qE '^[[:space:]]*source[[:space:]]*=' "$conf"; then
+                            warn "your $conf already has a source key; add this line to [global] yourself:"
+                            printf '      source = ["%s"]\n' "$snippet"
+                        else
+                            local line="source = [\"$snippet\"]" tmp="$conf.end4pC-new"
+                            if grep -qE '^[[:space:]]*\[global\][[:space:]]*(#.*)?$' "$conf"; then
+                                awk -v line="$line" '/^[[:space:]]*\[global\][[:space:]]*(#.*)?$/ && !done { print; print line; done = 1; next } { print }' "$conf" > "$tmp"
+                            else
+                                { printf '[global]\n%s\n\n' "$line"; cat "$conf"; } > "$tmp"
+                            fi
+                            mv "$tmp" "$conf"
+                            ok "mango : added the shell's start to $conf"
+                        fi ;;
+                esac
+            fi
+        fi
+    fi
+    # mango checks a config itself (-p): say so when it refuses this one (its exit code is 0 even for some [ERROR]s, e.g. a missing source file, so read the output)
+    if [ "$DRY" != 1 ] && command -v mango >/dev/null 2>&1; then
+        local cfg="$dir/config.conf" mout; [ -e "$cfg" ] || cfg="$dir/config.toml"
+        mout="$(mango -c "$cfg" -p 2>&1 || true)"
+        if [ -e "$cfg" ] && ! grep -q '\[ERROR\]' <<<"$mout"; then ok "mango accepts $cfg"
+        else warn "mango does not accept $cfg yet (run: mango -c $cfg -p)"; fi
+    fi
+}
+
 install_compositor_configs() {
     local c
     for c in "${COMPOSITORS[@]}"; do
@@ -566,6 +644,7 @@ install_compositor_configs() {
             hyprland) say "Hyprland: the hypr folder of the Dotfiles step (it loads ~/.config/end4pC/hyprland/end4pC.lua, which starts the shell)" ;;
             niri) say "niri: ~/.config/niri"; install_niri ;;
             sway) say "sway (SwayFX): ~/.config/sway"; install_sway ;;
+            mango) say "MangoWC: ~/.config/mango"; install_mango ;;
         esac
     done
     if { has_comp niri || has_comp sway; } && ! has_comp hyprland; then install_helper_scripts; fi
@@ -676,7 +755,7 @@ if [ -x "$PROJECT/build/end4pC" ] || [ "$DRY" = 1 ]; then
 fi
 
 # ---------------------------------------------------------------------------------------------------------------- compositor configs
-if [ "$DO_DOTS" = 1 ] && { has_comp niri || has_comp sway; }; then
+if [ "$DO_DOTS" = 1 ] && { has_comp niri || has_comp sway || has_comp mango; }; then
     section "Compositor setup"
     run mkdir -p "$BACKUP"
     install_compositor_configs
@@ -707,8 +786,9 @@ elif [ "$DRY" != 1 ] && command -v matugen >/dev/null 2>&1; then
         matugen color hex "#5f8f7f" --mode dark --type scheme-tonal-spot -c "$PROJECT/matugen/config.toml" >/dev/null 2>&1 \
             || warn "matugen failed: the shell will start with its built-in colours"
     fi
-    # kitty reads its colours from a file the shell writes: make it now, so the first terminal is already right
+    # kitty and foot read their colours from files the shell writes: make them now, so the first terminal is already right
     python3 -I "$PROJECT/scripts/templates.py" kitty >/dev/null 2>&1 || true
+    if [ -f "$CONFIG/foot/foot.ini" ]; then python3 -I "$PROJECT/scripts/templates.py" foot >/dev/null 2>&1 || true; fi
     # sway: the title bars take the shell's colours from this palette (scripts/sway-palette writes ~/.config/sway/end4pC-colors)
     if has_comp sway && [ -x "$CONFIG/sway/scripts/sway-palette" ]; then
         "$CONFIG/sway/scripts/sway-palette" >/dev/null 2>&1 && ok "sway title-bar colours made from the palette" || true
@@ -736,16 +816,21 @@ if has_comp sway; then
     printf '       (the script sets the environment the shell expects and runs sway; SwayFX is a separate package, see above if it was skipped).\n'
     n=$((n + 1))
 fi
+if has_comp mango; then
+    printf '    %s%s%s  MangoWC: log out and pick the MangoWC session, or from a TTY: mango\n' "$C" "$n" "$N"
+    printf '       ~/.config/mango/config.toml (or your own config, with the shell'\''s start sourced from end4pC.conf) starts the shell. Tags 1-9 are its workspaces.\n'
+    n=$((n + 1))
+fi
 printf '    %s%s%s  Keys: %sSUPER%s launcher · %sSUPER+W%s wallpapers · %sSUPER+M%s media · %sSUPER+Escape%s Settings · %sSUPER+/%s Tools\n' "$C" "$n" "$N" "$B" "$N" "$B" "$N" "$B" "$N" "$B" "$N" "$B" "$N"
 printf '       From a terminal: end4pC run   |   end4pC help   |   end4pC "settings"\n'
 n=$((n + 1))
-printf '    %s%s%s  Colours for other programs (KDE, GTK, kitty): Settings -> Appearance -> Templates.\n' "$C" "$n" "$N"
+printf '    %s%s%s  Colours for other programs (KDE, GTK, kitty, foot): Settings -> Appearance -> Templates.\n' "$C" "$n" "$N"
 printf '\n  %sYour old config folders and files are in: %s\n' "$D" "$BACKUP"
 if has_comp hyprland; then
     printf '  Some key binds of the hypr config may call scripts of other setups; they do nothing here.\n'
     printf '  The ones that matter for the shell live in ~/.config/end4pC/hyprland/end4pC.lua.\n'
 fi
-if has_comp niri || has_comp sway; then
-    printf '  To go back to a config you had: copy it from the backup folder over ~/.config/niri or ~/.config/sway (or delete the lines the installer added: they start with "end4pC shell").\n'
+if has_comp niri || has_comp sway || has_comp mango; then
+    printf '  To go back to a config you had: copy it from the backup folder over ~/.config/niri, ~/.config/sway or ~/.config/mango (or delete the lines the installer added: they start with "end4pC shell").\n'
 fi
 printf '  Stop other bars, notification daemons and wallpaper tools before the first run (waybar, mako, swaync, swww...).%s\n\n' "$N"

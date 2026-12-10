@@ -9,6 +9,7 @@ No Qt, no QML, no GTK widgets: just `cairo` + `pango` in one small process.
 ![Hyprland](https://img.shields.io/badge/Hyprland-0.55%2B-58E1FF?style=flat-square)
 ![niri](https://img.shields.io/badge/niri-supported-9ece6a?style=flat-square)
 ![sway](https://img.shields.io/badge/SwayFX-supported-7aa2f7?style=flat-square)
+![MangoWC](https://img.shields.io/badge/MangoWC-supported-cba6f7?style=flat-square)
 ![C++](https://img.shields.io/badge/C%2B%2B-meson%20%2B%20ninja-f7768e?style=flat-square)
 ![License](https://img.shields.io/badge/license-GPL--3.0-bb9af7?style=flat-square)
 ![Status](https://img.shields.io/badge/status-pre--alpha3-e0af68?style=flat-square)
@@ -38,7 +39,7 @@ A showcase of the shell by [Geminiafk](https://github.com/Geminiafk) (click the 
 It started as a C++ port of my Quickshell config and keeps its Material 3 look.
 
 > [!WARNING]
-> **Pre-alpha.** The project changes quickly and things may break. Tested on Arch Linux with Hyprland 0.57.1 (Lua config); niri and sway (SwayFX) are supported too. Fedora 45 is supported by the installer (packages and build checked in a container; the graphical session is not tested yet).
+> **Pre-alpha.** The project changes quickly and things may break. Tested on Arch Linux with Hyprland 0.57.1 (Lua config); niri, sway (SwayFX) and MangoWC are supported too (on MangoWC through its `mmsg` IPC). Fedora 45 is supported by the installer (packages and build checked in a container; the graphical session is not tested yet), and Void Linux too (`xbps-install`).
 
 ---
 
@@ -56,7 +57,7 @@ The full list is in [Features](docs/features.md).
 
 ## Install
 
-On Arch Linux and Fedora the installer does everything (it asks before it changes anything, and moves your old configs to a backup, never deletes them):
+On Arch Linux, Fedora and Void Linux the installer does everything (it asks before it changes anything, and moves your old configs to a backup, never deletes them). It asks which compositors you want set up — Hyprland, niri, sway or MangoWC (`--compositors hyprland,niri,sway,mango`):
 
 ```bash
 git clone https://github.com/pctrade/end4pC.git ~/.config/end4pC

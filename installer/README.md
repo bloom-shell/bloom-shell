@@ -1,29 +1,31 @@
 # end4pC installer
 
-A light Wayland shell written in C++ (bar, launcher, notifications, wallpaper, widgets, Settings) for **Hyprland, niri and sway
-(SwayFX)**, with the dotfiles it was made to work with. **Arch Linux and Fedora.** On Fedora (dnf) the lists are `packages/dnf.txt`, `apps.dnf.txt` and `compositors/<name>.dnf.txt`; Hyprland, `hyprpicker`, Bibata and a few more come from a COPR (it asks before enabling each one; `packages/copr.txt`), and the Nerd fonts are downloaded (`packages/fonts-download.txt`). Fedora has plain sway, not SwayFX.
+A light Wayland shell written in C++ (bar, launcher, notifications, wallpaper, widgets, Settings) for **Hyprland, niri, sway
+(SwayFX) and MangoWC**, with the dotfiles it was made to work with. **Arch Linux, Fedora and Void Linux.** On Fedora (dnf) the lists are `packages/dnf.txt`, `apps.dnf.txt` and `compositors/<name>.dnf.txt`; Hyprland, `hyprpicker`, Bibata and a few more come from a COPR (it asks before enabling each one; `packages/copr.txt`), and the Nerd fonts are downloaded (`packages/fonts-download.txt`). Fedora has plain sway, not SwayFX. On Void (xbps-install) the lists are `packages/xbps.txt`, `apps.xbps.txt` and `compositors/<name>.xbps.txt`, and the MangoWC package is called `mangowc` (on Arch it is `mangowm`); Hyprland itself is not packaged on Void, so there is no `hyprland.xbps.txt` (the hypr dotfiles are installed when it is picked, with a warning to build Hyprland yourself). On Fedora, `mangowm` comes from the `kaleedtc/mangowm` COPR (`compositors/mango.copr.txt`, asked about first).
 
 ```bash
 git clone https://github.com/pctrade/end4pC.git ~/.config/end4pC
 ~/.config/end4pC/installer/install.sh --dry-run    # shows what it would do
 ~/.config/end4pC/installer/install.sh              # asks before it does anything (including which compositors)
-~/.config/end4pC/installer/install.sh --compositors niri,sway     # no question about it: hyprland, niri, sway or all
+~/.config/end4pC/installer/install.sh --compositors niri,sway     # no question about it: hyprland, niri, sway, mango or all
 ```
 
 (Or, from a zip made with `tools/make-installer.sh`: `unzip end4pC-installer-*.zip && cd end4pC-installer && ./install.sh`.)
 
 ## What it does
 
-0. **Compositors.** You pick Hyprland, niri, sway (SwayFX) or several of them (`1 3`, `all`; or `--compositors hyprland,niri,sway`).
+0. **Compositors.** You pick Hyprland, niri, sway (SwayFX), MangoWC (`5`) or several of them (`1 3`, `all` or `4` for all of them;
+   or `--compositors hyprland,niri,sway,mango`).
    The default is Hyprland, and with only Hyprland picked the installer does what it always did. The shell runs the same on all of them.
 1. **Packages.** The base ones in `packages/pacman.txt`, plus the ones of each compositor you picked
-   (`packages/compositors/hyprland.txt`, `niri.txt`, `sway.txt`, and `sway.aur.txt` for SwayFX, which is only in the AUR), with
+   (`packages/compositors/hyprland.txt`, `niri.txt`, `sway.txt`, `mango.txt`, and `sway.aur.txt` for SwayFX, which is only in the AUR), with
    `sudo pacman -S --needed` (what you already have is skipped; a name
-   your repositories do not know is skipped with a warning). Then it shows the optional programs of `packages/apps.txt` (kitty, fish,
+   your repositories do not know is skipped with a warning). Fedora and Void Linux use the same lists with a `.dnf`/`.xbps` ending and
+   `dnf install` / `xbps-install -S` (the makepkg and AUR steps are Arch only). Then it shows the optional programs of `packages/apps.txt` (kitty, fish,
    btop, geany...) and you pick which ones you want, and you can type any other package you want to add. The Bibata cursor is built
    with `makepkg` from `packages/local/`, the same recipe the Quickshell setup (dots-hyprland) uses, because that package is not in
    the AUR. The optional ones in `packages/aur.txt` go with `yay` or `paru`, also with `--needed` (if there is no helper they are skipped).
-2. **Dotfiles.** `kitty btop fish geany gtk-3.0 gtk-4.0 hypr matugen kde-material-you-colors Kvantum`, and the files `starship.toml` and `kdeglobals`, go to `~/.config`
+2. **Dotfiles.** `kitty foot btop fish geany gtk-3.0 gtk-4.0 hypr matugen kde-material-you-colors Kvantum`, and the files `starship.toml` and `kdeglobals`, go to `~/.config`
    (`hypr` only when Hyprland was picked). A folder you already have is **moved** to
    `~/.local/share/end4pC-installer/backup-<date>/`, never deleted.
 3. **The shell.** It goes to `~/.config/end4pC` and is built there with meson and ninja. If `~/.config/end4pC` is already a git
@@ -33,7 +35,7 @@ git clone https://github.com/pctrade/end4pC.git ~/.config/end4pC
    The shell itself, Settings, Tools and the lock screen are always installed. The choice is the meson option `apps`, kept in the build, so
    `end4pC update` builds the same ones; to change it later: `meson configure build -Dapps=play3r,fil3s` and `ninja -C build`, then
    `scripts/install-desktop-entries.sh` for the application-menu entries. `--dry-run` shows the choice and the `meson setup` line without doing anything.
-4. **Compositor setup** (niri and sway; Hyprland is the `hypr` folder of step 2). The configs are in `templates/`:
+4. **Compositor setup** (niri, sway and MangoWC; Hyprland is the `hypr` folder of step 2). The configs are in `templates/`:
    - **niri**: `config.kdl` (inputs, layout, key binds), `hyprland-parity.kdl`, `end4pC-colors.kdl` and an empty `end4pC-user.kdl` (what
      Settings -> Niri writes) go to `~/.config/niri`. The shell's own files stay in `~/.config/end4pC/niri` and the config *includes* them:
      `end4pC-session.kdl` (the Qt/KDE theme, Electron on Wayland, the keyring, the clipboard history...), `end4pC-look.kdl`, `end4pC.kdl`
@@ -41,17 +43,24 @@ git clone https://github.com/pctrade/end4pC.git ~/.config/end4pC
    - **sway**: the whole `~/.config/sway` tree (config, globals, keys, modes, rules, appearance, input, output, idle, autostart, bugfix, colours,
      the glyph list of the title bars and `scripts/`, with `start-sway`, `title-glyphs`, `sway-palette`...), included as is. It starts the shell
      and includes `~/.config/end4pC/sway/end4pC.sway` (the blur behind the panels).
+   - **MangoWC**: the full TOML template `config.toml` (tags 1-9, the shell's keys, screenshots, volume and brightness, `foot` as the
+     terminal) goes to `~/.config/mango` when you have none, with `~/.config/mango/end4pC.conf` written next to it (it sources that file
+     to start the shell); the minimal `config.conf` template is the fallback when the package has no TOML one, and your own settings can
+     go in `~/.config/mango/local.conf`, which it sources when it exists. With a config of yours
+     only a `source` line for `~/.config/mango/end4pC.conf` (which starts the shell, `exec_once=.../build/end4pC run`) is added, in a
+     `.conf` as `source_optional=` and in a `.toml` under `[global]` (a `.toml` that already has a `source` key is left alone and the line
+     to add is printed). The config is checked with `mango -c ... -p` when mango is there.
    - **A config you already have** is never overwritten: the installer asks. *Keep* (the default; also what `-y` does) leaves your file as
      it is and only adds, at its end, the include lines above (niri) or the include of `end4pC.sway` and the line that starts the shell
      (sway); a copy of your file goes to the backup folder. *Replace* moves your folder to the backup folder and installs the template.
-   - Both configs are checked at the end (`niri validate`, `sway -C`) and a warning says if the compositor refuses them.
+   - The configs are checked at the end (`niri validate`, `sway -C`, `mango -c ... -p`) and a warning says if the compositor refuses them.
    - niri and sway start apps through a few helper scripts of the Hyprland setup (`launch_first_available.sh`...): when Hyprland was not
      picked, those three are put in `~/.config/hypr/hyprland/scripts` (never over a file that exists).
-5. **First colours.** A palette from the first picture in `~/Pictures/Wallpapers` (or a green accent), the kitty colours and, with sway,
+5. **First colours.** A palette from the first picture in `~/Pictures/Wallpapers` (or a green accent), the kitty and foot colours and, with sway,
    the colours of its title bars (`~/.config/sway/end4pC-colors`, kept up to date by `title-glyphs`).
 
-Options: `-y` (no questions), `--compositors LIST` (`hyprland`, `niri`, `sway`, comma separated, or `all`), `--no-packages`, `--no-dots`
-(it skips the niri and sway configs too), `--no-build`, `--skip-aur`, `--dry-run` (prints, for each compositor, what it would copy or add).
+Options: `-y` (no questions), `--compositors LIST` (`hyprland`, `niri`, `sway`, `mango`, comma separated, or `all`), `--no-packages`, `--no-dots`
+(it skips the niri, sway and MangoWC configs too), `--no-build`, `--skip-aur`, `--dry-run` (prints, for each compositor, what it would copy or add).
 
 **SwayFX** (the sway of this package, for shadows, rounded corners and blur) is only in the AUR (`packages/compositors/sway.aur.txt`, `yay -S swayfx`).
 Without an AUR helper the installer says so; the sway config needs it (plain sway reports those lines as errors). It replaces the `sway` package.
@@ -67,8 +76,9 @@ Log out and pick the session you set up (the packages bring their own entries), 
 | Hyprland | `start-hyprland` (inside a session: `hyprctl reload`) | `~/.config/hypr/hyprland.lua` loads `~/.config/end4pC/hyprland/end4pC.lua` |
 | niri | `niri-session` | `spawn-at-startup` in `~/.config/end4pC/niri/end4pC.kdl` |
 | sway | `~/.config/sway/scripts/start-sway` | `exec ... end4pC run` in `~/.config/sway/autostart` |
+| MangoWC | `mango` | `exec_once=.../build/end4pC run` in `~/.config/mango/config.conf` (or sourced from `end4pC.conf`) |
 
-The binds are the same on the three (Super is the main key).
+The binds are the same on all four (Super is the main key).
 
 | Key | |
 |---|---|
@@ -86,7 +96,10 @@ in the top right and spill into a column to the left on a small screen, the play
 stays where you put it; if you change the resolution or the screen the widgets live on (Settings -> Desktop), the others are placed
 again, and each screen remembers its own layout. The state is `~/.local/state/end4pC/<widget>.txt` (`pos`, `screen`, `pinned`).
 
-Settings -> Appearance -> **Templates** writes the shell's colours for kitty, GTK and KDE.
+Settings -> Appearance -> **Templates** writes the shell's colours for kitty, foot, GTK and KDE. For foot nothing is generated: the shell
+points `foot.ini`'s `include=` line at the theme foot itself ships in `/usr/share/foot/themes` for the shell's theme (Dracula, Catppuccin,
+Gruvbox, Nord, One Dark, Rosé Pine, Tokyo Night, dark/light variants included), so changing the theme in the shell changes foot's too;
+themes foot has no file for (Everforest, your own) leave `foot.ini` alone. The old `foot.ini` is kept once as `foot.ini.end4pC-backup`.
 
 Settings -> Appearance -> **Material Symbols** switches every icon of the shell (bar, panels, popups, Settings, Tools) to Google's Material
 Symbols instead of the built-in Solar set. Nothing has to be installed: the package carries a 80 KB subset of the font
@@ -97,10 +110,10 @@ the names that have none.
 
 ## Go back, and make a new package
 
-- **Go back**: copy what you want from `~/.local/share/end4pC-installer/backup-<date>/` over `~/.config/<folder>`. For a niri or sway config you kept,
-  delete the lines the installer added at its end (a comment starts them: `end4pC shell (added by its installer)`).
-- **Templates**: `tools/sync-installer-templates.sh` refreshes `installer/templates/{sway,niri}` from the live `~/.config/sway` and
-  `~/.config/niri` of the machine that makes the package (verbatim; only the home folder becomes `@HOME@`, which `install.sh` puts back),
+- **Go back**: copy what you want from `~/.local/share/end4pC-installer/backup-<date>/` over `~/.config/<folder>`. For a niri, sway or MangoWC config you kept,
+  delete the lines the installer added at its end (a comment starts them: `end4pC shell (added by its installer)`; on MangoWC also the `source` line and `~/.config/mango/end4pC.conf`).
+- **Templates**: `tools/sync-installer-templates.sh` refreshes `installer/templates/{sway,niri,mango}` from the live `~/.config/sway`,
+  `~/.config/niri` and `~/.config/mango/config.toml` of the machine that makes the package (verbatim; only the home folder becomes `@HOME@`, which `install.sh` puts back),
   and `tools/make-installer.sh` runs it first, then builds the zip and checks that nothing of the machine or its owner is inside.
 
 ## Know before you use it
@@ -109,5 +122,8 @@ the names that have none.
   workspaces, volume, apps...) are one table, `~/.config/end4pC/hyprland/binds.default.tsv`, that you edit from Tools > Keybinds
   (your copy is `~/.config/hypr/keybinds.tsv`). Your own Lua binds still go in `hypr/custom/keybinds.lua`.
 - `hypr/monitors.lua` is generic (any monitor, preferred mode): put your own layout there.
+- On MangoWC the shell reads its tags (the bar's workspaces), window lists, focused window and keyboard layout through `mmsg`
+  (`watch all-monitors` and the `get` queries). Features that need Hyprland itself (its overview, cursor zoom, key-bind list and palette
+  border colours) stay off; MangoWC's own workspace overview is separate.
 - Stop any other bar, notification daemon or wallpaper tool before the first run (waybar, mako, swaync, swww, Quickshell...).
 - The package has no wallpapers and no personal files: the first palette uses yours, or a default accent.

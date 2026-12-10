@@ -33,7 +33,7 @@ if [[ "$action" == external ]]; then
     [ -n "$bin" ] || bin="$HOME/.config/end4pC/build/end4pC"
     "$bin" wallpaper "$wall" >/dev/null 2>&1 || true
 fi
-# The palette written for the other programs (kitty...): only the templates switched on in Settings -> Appearance -> Templates.
+# The palette written for the other programs (kitty, foot...): only the templates switched on in Settings -> Appearance -> Templates.
 python3 -I "$HOME/.config/end4pC/scripts/templates.py" >/dev/null 2>&1 || true
 # The login screen's published look (/var/lib/end4pC-greet/look): a no-op when the greeter is not installed.
 if [ -x "$HOME/.config/end4pC/build/end4pC-greet" ]; then "$HOME/.config/end4pC/build/end4pC-greet" --sync >/dev/null 2>&1 || true; elif command -v end4pC-greet >/dev/null 2>&1; then end4pC-greet --sync >/dev/null 2>&1 || true; fi
