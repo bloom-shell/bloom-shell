@@ -441,7 +441,7 @@ void paintWallpaper(cairo_t* cr, int W, int H) {
 
 // The desktop clock's "Pixel" face, vertical: hours over minutes in the chunky display digits, each cut out of the one before.
 // x, y: top-left of the 276 x 264 design box; scale: its size on screen.
-constexpr double kPixelNatW = 276, kPixelNatH = 264, kPixelClockScale = 1.2;
+constexpr double kPixelNatW = 276, kPixelNatH = 264, kPixelClockScale = 0.85;
 void paintPixelClock(cairo_t* cr, const tm& lt, double x, double y, double scale) {
     const double nw = kPixelNatW, nh = kPixelNatH;
     const double tile = nw * 0.66, tileH = nh * 0.66, glyph = nh * 0.66, fringe = nw * 0.026;
