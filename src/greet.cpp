@@ -527,12 +527,13 @@ void paintFrame(cairo_t* cr, int W, int H, Output* o) {
     const double leftH = clockBlockH + 24 * S + 44 * S;
     const double rightH = 14 * S + 24 * S + 168 * S + 24 * S + 180 * S;
     const double topY = (H - std::max(leftH, rightH)) / 2;
+    const double leftY = (H - leftH) / 2;  // the clock column centred on the screen, as the right column is
     const double leftX = std::max(8.0, (W - (leftW + 96 * S + 376 * S)) / 2);
     const double rightX = leftX + leftW + 96 * S;
 
-    paintPixelClock(cr, lt, leftX + (leftW - clockBlockW) / 2, topY, clockScale);
+    paintPixelClock(cr, lt, leftX + (leftW - clockBlockW) / 2, leftY, clockScale);
     {
-        const double pillY = topY + clockBlockH + 24 * S;
+        const double pillY = leftY + clockBlockH + 24 * S;
         const double pillX = leftX + (leftW - pillW) / 2;
         rrect(cr, pillX, pillY, pillW, 44 * S, 22 * S);
         srcRole(cr, "surface_container_high", 0.95);
