@@ -4,6 +4,9 @@
 #include "oled.h"
 #include "shapes.h"
 #include "shellfont.h"
+#include "fileutil.h"
+#include "cairoutil.h"
+#include "uitext.h"
 #include <gdk-pixbuf/gdk-pixbuf.h>
 #include <librsvg/rsvg.h>
 #include <pango/pangocairo.h>
@@ -53,7 +56,6 @@
 #include "monitor_wallpapers.h"
 
 namespace {
-struct Color { double r = 0, g = 0, b = 0; };
 
 // END4PC_LOCK_TIMING=1: says on stderr how long after main() began each step of coming up was reached, to see where the time of a lock goes.
 std::chrono::steady_clock::time_point g_t0;
@@ -108,54 +110,6 @@ std::string configFile() {
         if (access(old.c_str(), F_OK) == 0) return old;
     return now;
 }
-std::string readFile(const std::string& path) {
-    std::ifstream f(path);
-    std::stringstream ss;
-    ss << f.rdbuf();
-    return ss.str();
-}
-bool jsonValue(const std::string& text, const std::string& key, std::string& out) {
-    const size_t k = text.find("\"" + key + "\"");
-    if (k == std::string::npos) return false;
-    const size_t colon = text.find(':', k);
-    if (colon == std::string::npos) return false;
-    const size_t i = text.find_first_not_of(" \t\r\n", colon + 1);
-    if (i == std::string::npos) return false;
-    if (text[i] == '"') {
-        const size_t e = text.find('"', i + 1);
-        if (e == std::string::npos) return false;
-        out = text.substr(i + 1, e - i - 1);
-        return true;
-    }
-    size_t e = i;
-    while (e < text.size() && text[e] != ',' && text[e] != '}' && text[e] != '\n') e++;
-    out = text.substr(i, e - i);
-    return !out.empty();
-}
-
-cairo_t* mkcr(cairo_surface_t* s) {
-    static cairo_font_options_t* fo = nullptr;
-    if (!fo) {
-        fo = cairo_font_options_create();
-        cairo_font_options_set_antialias(fo, CAIRO_ANTIALIAS_GRAY);
-        cairo_font_options_set_hint_style(fo, CAIRO_HINT_STYLE_SLIGHT);
-        cairo_font_options_set_hint_metrics(fo, CAIRO_HINT_METRICS_OFF);
-    }
-    cairo_t* c = cairo_create(s);
-    cairo_set_font_options(c, fo);
-    return c;
-}
-void src(cairo_t* cr, const Color& c, double a = 1) { cairo_set_source_rgba(cr, c.r, c.g, c.b, a); }
-void rrect(cairo_t* cr, double x, double y, double w, double h, double r) {
-    r = std::min(r, std::min(w, h) / 2);
-    cairo_new_sub_path(cr);
-    cairo_arc(cr, x + w - r, y + r, r, -M_PI / 2, 0);
-    cairo_arc(cr, x + w - r, y + h - r, r, 0, M_PI / 2);
-    cairo_arc(cr, x + r, y + h - r, r, M_PI / 2, M_PI);
-    cairo_arc(cr, x + r, y + r, r, M_PI, 3 * M_PI / 2);
-    cairo_close_path(cr);
-}
-
 std::map<std::string, Color> g_colors;
 void loadColors() {
     std::ifstream f(stateDir() + "/generated/colors.json");
@@ -189,26 +143,6 @@ Color color(const std::string& n) {
     auto it = g_colors.find(n);
     if (it != g_colors.end()) return it->second;
     return n.rfind("on_", 0) == 0 ? Color{0.9, 0.9, 0.9} : Color{0.12, 0.12, 0.12};
-}
-
-struct TextSize { int w = 0, h = 0; double baseline = 0; };
-TextSize text(cairo_t* cr, const std::string& s, double x, double y, double px, bool bold, const Color& c, double alpha = 1, bool draw = true) {
-    PangoLayout* l = pango_cairo_create_layout(cr);
-    PangoFontDescription* d = pango_font_description_from_string(bold ? "Sans Bold" : "Sans");
-    pango_font_description_set_absolute_size(d, px * PANGO_SCALE);
-    pango_layout_set_font_description(l, d);
-    pango_font_description_free(d);
-    pango_layout_set_text(l, s.c_str(), -1);
-    TextSize ts;
-    pango_layout_get_pixel_size(l, &ts.w, &ts.h);
-    ts.baseline = pango_layout_get_baseline(l) / double(PANGO_SCALE);
-    if (draw) {
-        src(cr, c, alpha);
-        cairo_move_to(cr, x, y);
-        pango_cairo_show_layout(cr, l);
-    }
-    g_object_unref(l);
-    return ts;
 }
 
 cairo_surface_t* iconMask(const std::string& name, int size, bool solid = false) {
@@ -257,36 +191,6 @@ struct Profile {
     cairo_surface_t* avatar = nullptr;
 } g_profile;
 constexpr int kAvatar = 96;
-
-cairo_surface_t* loadCover(const std::string& path, int w, int h) {
-    int iw = 0, ih = 0;
-    if (!gdk_pixbuf_get_file_info(path.c_str(), &iw, &ih) || iw <= 0 || ih <= 0) return nullptr;
-    const double scale = std::max(double(w) / iw, double(h) / ih);
-    GdkPixbuf* pb = gdk_pixbuf_new_from_file_at_scale(path.c_str(), std::max(w, int(iw * scale + 0.5)), std::max(h, int(ih * scale + 0.5)), FALSE, nullptr);
-    if (!pb) return nullptr;
-    const int pw = gdk_pixbuf_get_width(pb), ph = gdk_pixbuf_get_height(pb), nch = gdk_pixbuf_get_n_channels(pb), rs = gdk_pixbuf_get_rowstride(pb);
-    cairo_surface_t* img = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, pw, ph);
-    unsigned char* dst = cairo_image_surface_get_data(img);
-    const int drs = cairo_image_surface_get_stride(img);
-    const guchar* px = gdk_pixbuf_get_pixels(pb);
-    for (int y = 0; y < ph; y++) {
-        const guchar* sp = px + y * rs;
-        uint32_t* dp = reinterpret_cast<uint32_t*>(dst + y * drs);
-        for (int x = 0; x < pw; x++, sp += nch) {
-            const uint32_t a = nch == 4 ? sp[3] : 255;
-            dp[x] = (a << 24) | ((sp[0] * a / 255) << 16) | ((sp[1] * a / 255) << 8) | (sp[2] * a / 255);
-        }
-    }
-    cairo_surface_mark_dirty(img);
-    g_object_unref(pb);
-    cairo_surface_t* out = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, w, h);
-    cairo_t* cr = mkcr(out);
-    cairo_set_source_surface(cr, img, (w - pw) / 2.0, (h - ph) / 2.0);
-    cairo_paint(cr);
-    cairo_destroy(cr);
-    cairo_surface_destroy(img);
-    return out;
-}
 
 // ---- the pictures, kept decoded -----------------------------------------------------------------------------------------------------------
 // Reading the wallpaper (and the avatar) from its PNG or JPEG is most of what a lock waits for before its first frame. So what loadCover() gives is

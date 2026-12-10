@@ -96,6 +96,7 @@
 #include "ext-image-capture-source-v1-client-protocol.h"
 #include "ext-image-copy-capture-v1-client-protocol.h"
 #include "hidpi.h"
+#include "cairoutil.h"
 #include "monitor_wallpapers.h"
 #include "notify_dbus.h"
 #include "polkit_dbus.h"
@@ -104,18 +105,6 @@
 #include "wallpaper_egl.h"
 #endif
 
-static cairo_t* mkcr(cairo_surface_t* s) {
-    static cairo_font_options_t* fo = nullptr;
-    if (!fo) {
-        fo = cairo_font_options_create();
-        cairo_font_options_set_antialias(fo, CAIRO_ANTIALIAS_GRAY);
-        cairo_font_options_set_hint_style(fo, CAIRO_HINT_STYLE_SLIGHT);
-        cairo_font_options_set_hint_metrics(fo, CAIRO_HINT_METRICS_OFF);
-    }
-    cairo_t* c = cairo_create(s);
-    cairo_set_font_options(c, fo);
-    return c;
-}
 
 extern char** environ;
 

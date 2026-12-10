@@ -335,30 +335,6 @@ void destroyBar(Bar& bar) {
 // (niri does not draw a backdrop surface whose buffer scale differs from 1).
 constexpr int kBackdropScale = 8, kBackdropBlurRadius = 4, kBackdropBlurPasses = 3;
 
-void boxBlurArgb32(cairo_surface_t* s, int radius, int passes) {
-    cairo_surface_flush(s);
-    const int w = cairo_image_surface_get_width(s), h = cairo_image_surface_get_height(s), stride = cairo_image_surface_get_stride(s);
-    auto* px = cairo_image_surface_get_data(s);
-    std::vector<uint8_t> line(static_cast<size_t>(std::max(w, h)) * 4);
-    const int win = radius * 2 + 1;
-    const auto run = [&](int n, auto at) {
-        for (int i = 0; i < n; i++) std::memcpy(&line[i * 4], at(i), 4);
-        for (int c = 0; c < 4; c++) {
-            int sum = 0;
-            for (int k = -radius; k <= radius; k++) sum += line[std::clamp(k, 0, n - 1) * 4 + c];
-            for (int i = 0; i < n; i++) {
-                at(i)[c] = static_cast<uint8_t>(sum / win);
-                sum += line[std::min(n - 1, i + radius + 1) * 4 + c] - line[std::max(0, i - radius) * 4 + c];
-            }
-        }
-    };
-    for (int pass = 0; pass < passes; pass++) {
-        for (int y = 0; y < h; y++) run(w, [&](int i) { return px + y * stride + i * 4; });
-        for (int x = 0; x < w; x++) run(h, [&](int i) { return px + i * stride + x * 4; });
-    }
-    cairo_surface_mark_dirty(s);
-}
-
 void drawBackdrop(Bar& bar, App& app) {
     if (!bar.bdSurface || !bar.bdPic || bar.bdW == 0 || bar.bdH == 0) return;
     const int w = static_cast<int>(bar.bdW), h = static_cast<int>(bar.bdH), stride = w * 4, size = stride * h;
