@@ -26,6 +26,14 @@ void bloomBarPaint(cairo_t* cr, App& app, Bar& bar);
 Hit bloomHitTest(const Bar& bar, double x);
 
 // Input and the main loop.
+void bloomOsdRegion(App& app);
+bool bloomOsdHeld(const App& app);
+void bloomOsdCancel(App& app);
+bool bloomOsdEnter(App& app, wl_surface* surface, double x, double y);
+void bloomOsdLeave(App& app, wl_surface* surface);
+bool bloomOsdMotion(App& app, double x, double y);
+bool bloomOsdButton(App& app, uint32_t button, bool pressed);
+bool bloomOsdAxis(App& app, bool down);
 void bloomPointerEnter(App& app, wl_surface* surface);
 void bloomPointerLeave(App& app, wl_surface* surface);
 bool bloomPointerMotion(App& app, double x, double y);

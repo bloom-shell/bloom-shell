@@ -115,6 +115,7 @@ void drawOsd(App& app) {
 void closeOsd(App& app) {
     Osd& o = app.osd;
     if (!o.open()) return;
+    inputSurfaceDestroyed(app, o.surface);
     if (o.layer) zwlr_layer_surface_v1_destroy(o.layer);
     hidpi::detach(o.scale);
     wl_surface_destroy(o.surface);
@@ -172,6 +173,7 @@ void showOsd(App& app, int kind) {
     if (kind == OsdVolume && o.target == 0) o.shown = 0;
     o.hideAt = std::chrono::steady_clock::now() + std::chrono::milliseconds(app.cfg.osdTimeout);
     if (o.open()) {
+        bloomOsdRegion(app);
         if (popIsOut(o.anim)) popReverse(o.anim, std::chrono::steady_clock::now());
         drawOsd(app);
         return;
@@ -184,9 +186,7 @@ void showOsd(App& app, int kind) {
     osdPlace(app, o);
     zwlr_layer_surface_v1_set_exclusive_zone(o.layer, -1);
     zwlr_layer_surface_v1_add_listener(o.layer, &kOsdListener, &app);
-    wl_region* none = wl_compositor_create_region(app.compositor);
-    wl_surface_set_input_region(o.surface, none);
-    wl_region_destroy(none);
+    bloomOsdRegion(app);
     wl_surface_commit(o.surface);
 }
 
