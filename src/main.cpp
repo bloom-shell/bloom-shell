@@ -201,6 +201,7 @@ namespace {
 #include "parts/bloom_qr_card.inc"
 #include "parts/bloom_dmenu_motion.inc"
 #include "parts/bloom_layer_fade.inc"
+#include "parts/bloom_osd_input.inc"
 }
 
 int runShellDetached() {
@@ -550,7 +551,7 @@ int main(int argc, char** argv) {
         const auto before = std::chrono::steady_clock::now();
         privacyTick(app, before);
         driveEvents.sync(app, fds[28], fds[29]);
-        if (app.osd.open() && before >= app.osd.hideAt) retractOsd(app);
+        if (app.osd.open() && !bloomOsdHeld(app) && before >= app.osd.hideAt) retractOsd(app);
         int timeoutMs = -1;
         auto wakeIn = [&](std::chrono::steady_clock::time_point when) {
             const int ms = std::max<int>(1, std::chrono::duration_cast<std::chrono::milliseconds>(when - before).count());
@@ -776,7 +777,7 @@ int main(int argc, char** argv) {
         if (app.launcher.sliding) timeoutMs = 16;
         if ((app.sel.open() && (app.sel.modeT != app.sel.modeTarget || app.sel.navAnim.moving())) || (app.osd.open() && std::abs(app.osd.shown - app.osd.target) > 0.003)) timeoutMs = 16;
         if (app.osd.open()) {
-            if (!popIsOut(app.osd.anim)) wakeIn(app.osd.hideAt);
+            if (!popIsOut(app.osd.anim) && !bloomOsdHeld(app)) wakeIn(app.osd.hideAt);
             if (const auto ow = popWake(app.osd.anim.phase, app.osd.anim.settleAt, std::chrono::steady_clock::now()); ow != std::chrono::steady_clock::time_point::max()) wakeIn(ow);
         }
         if (app.brightDirty && app.brightFd < 0) wakeIn(app.brightSetAt);
