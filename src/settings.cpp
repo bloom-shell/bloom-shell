@@ -535,6 +535,7 @@ std::vector<Page> makePages() {
         {Split, "cornerBL", "Bottom left", "What a click in this corner opens.", {{"none", "Nothing"}, {"controlcenter", "Control center"}, {"media", "Player"}, {"wallpapers", "Wallpapers"}, {"launcher", "Launcher"}, {"overview", "Overview"}, {"notifications", "Notifications"}, {"power", "Power menu"}, {"lock", "Lock screen"}, {"settings", "Settings"}, {"tasks", "Task manager"}}},
         {Split, "cornerBR", "Bottom right", "What a click in this corner opens.", {{"none", "Nothing"}, {"controlcenter", "Control center"}, {"media", "Player"}, {"wallpapers", "Wallpapers"}, {"launcher", "Launcher"}, {"overview", "Overview"}, {"notifications", "Notifications"}, {"power", "Power menu"}, {"lock", "Lock screen"}, {"settings", "Settings"}, {"tasks", "Task manager"}}},
         {Toggle, "sidebar", "Sidebar", "A panel along the right edge of the screen in place of Control Center. The avatar, the network, volume, bluetooth and notification icons of the bar, the hot corners and the shortcut open it.", {}},
+        {Toggle, "sidebarRightClickMenus", "Menus on right click", "With the sidebar on, a right click on the network, volume, bluetooth and notification icons and the avatar opens their own menus instead of the sidebar.", {}},
         {Choice, "controlCenterShortcutPosition", "Shortcut panel position", "Where Control Center opens from a keyboard shortcut or hot corner. Start and End mean left and right on horizontal bars, or top and bottom on vertical bars.", {{"widget", "Next to widget"}, {"start", "Start"}, {"center", "Center"}, {"end", "End"}}},
         {Toggle, "lockOnStart", "Lock on startup", "Show the lock screen when the shell starts with the session, so the desktop is not left open after an automatic login. The startup lock uses your password so it can unlock the keyring. Restarting the shell does not lock again.", {}},
         {Choice, "lockAnimation", "Lock animation", "How the lock screen comes in and goes out. Split: two halves slide in from the top and bottom (or from the sides) and meet in the middle. Shape: the shape of the centered wallpaper grows from the center until it fills the screen, and shrinks back when you unlock. Zoom: the lock screen settles from a bigger picture with a small rebound, fading in over the desktop.", {{"none", "None"}, {"split_h", "Split top and bottom"}, {"split_v", "Split sides"}, {"shape", "Shape"}, {"zoom", "Zoom"}}},
@@ -1161,6 +1162,7 @@ void loadConfig() {
     g.val.insert({"wallVolume", "100"});
     g.val.insert({"wallMature", "0"});
     g.val.insert({"steamUser", ""});
+    g.val.insert({"sidebarRightClickMenus", "0"});
     g.val.insert({"barShadow", "0"});
     g.val.insert({"dynamicIsland", "0"});
     g.val.insert({"islandClick", "0"});

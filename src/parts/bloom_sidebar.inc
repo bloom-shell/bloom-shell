@@ -965,13 +965,14 @@ void bloomSidebarToggle(App& app, const std::string& connector = {}) {
 // Hooks
 
 // The control center's entry points ask these first (10_power_control.inc): true when the panel took the call.
+bool g_sbPassCc = false;  // a right click asked for the control center itself (sbOwnMenu)
 bool bloomSidebarInsteadOpen(App& app, const std::string& connector) {
-    if (!bloomSidebarOn()) return false;
+    if (!bloomSidebarOn() || g_sbPassCc) return false;
     bloomSidebarOpen(app, connector);
     return true;
 }
 bool bloomSidebarInsteadToggle(App& app, const std::string& connector) {
-    if (!bloomSidebarOn()) return false;
+    if (!bloomSidebarOn() || g_sbPassCc) return false;
     bloomSidebarToggle(app, connector);
     return true;
 }
@@ -1032,6 +1033,22 @@ void sbActivate(App& app, const std::string& id) {
 // The bar's icons that open the panel instead of their own menus.
 bool sbBarIcon(Hit h) { return h == HitNetwork || h == HitVolume || h == HitBluetooth || h == HitNotif || h == HitAvatar; }
 
+// With `sidebarRightClickMenus` a right click on those icons opens what a left click opens without the panel: the volume, bluetooth and
+// notification menus, and the control center (on its Wi-Fi page for the network icon, which has no menu of its own).
+void sbOwnMenu(App& app, Hit h) {
+    bloomSidebarClose(app);
+    Bar* bar = app.hoverBar;
+    if (h == HitVolume) toggleAudioMenu(app, bar);
+    else if (h == HitBluetooth) toggleBtMenu(app, bar);
+    else if (h == HitNotif) toggleNotifPanel(app, bar);
+    else {
+        g_sbPassCc = true;
+        if (h == HitNetwork) ccOpenPage(app, CcPageWifi);
+        else toggleControlCenter(app, true);
+        g_sbPassCc = false;
+    }
+}
+
 bool sbPointerButton(App& app, uint32_t button, bool pressed) {
     constexpr uint32_t kLeft = 0x110;
     Sidebar& S = g_sb;
@@ -1051,10 +1068,13 @@ bool sbPointerButton(App& app, uint32_t button, bool pressed) {
         drawSidebar(app);
         return true;
     }
-    if (!bloomSidebarOn() || button != kLeft || !app.hoverBar || app.onCatcher) return false;
+    constexpr uint32_t kRight = 0x111;
+    const bool right = button == kRight && bloomGet("sidebarRightClickMenus") == "1";
+    if (!bloomSidebarOn() || (button != kLeft && !right) || !app.hoverBar || app.onCatcher) return false;
     const Hit h = hitTest(*app.hoverBar, app.pointerX, app.pointerY);
     if (!sbBarIcon(h)) return false;
-    if (!pressed) bloomSidebarToggle(app, app.hoverBar->connector);
+    if (right) { if (pressed) sbOwnMenu(app, h); }  // (upstream opens its menus on the press)
+    else if (!pressed) bloomSidebarToggle(app, app.hoverBar->connector);
     return true;
 }
 
