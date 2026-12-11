@@ -170,6 +170,12 @@ test('osk', executable('osk-test', 'tests/osk/test_osk.cpp',
   dependencies: [wayland_client, pangocairo, pangoft2, fontconfig, gdkpixbuf, rsvg, xkb, sdbus, threads],
   install: false))
 
+test('game-overlay', executable('game-overlay-test', 'tests/game_overlay/test_game_overlay.cpp',
+  'src/notify_dbus.c', 'src/tray_dbus.c', 'src/polkit_dbus.c', generated,
+  cpp_args: ['-O0', '-g0'],
+  dependencies: [wayland_client, pangocairo, pangoft2, fontconfig, gdkpixbuf, rsvg, xkb, sdbus, threads],
+  install: false))
+
 test('tablet', executable('tablet-test', 'tests/tablet/test_tablet.cpp',
   'src/notify_dbus.c', 'src/tray_dbus.c', 'src/polkit_dbus.c', generated,
   cpp_args: ['-O0', '-g0'],

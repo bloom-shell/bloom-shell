@@ -645,6 +645,14 @@ void onGameConfigure(void* d, zwlr_layer_surface_v1* layer, uint32_t serial, uin
 void onGameClosed(void* d, zwlr_layer_surface_v1*) { closeGameNow(*static_cast<App*>(d)); }
 const zwlr_layer_surface_v1_listener kGameListener = {onGameConfigure, onGameClosed};
 
+const Bar* gameOverlayBar(App& app, const std::string& focusedInfo) {
+    const std::string connector = focusedInfo.substr(0, focusedInfo.find_first_of(" \n"));
+    if (!connector.empty())
+        for (const auto& bar : app.bars)
+            if (bar->output && bar->connector == connector) return bar.get();
+    return mainBar(app);
+}
+
 void openGame(App& app) {
     GameOverlay& G = app.game;
     if (!app.compositor || !app.layerShell || !app.shm) return;
@@ -656,7 +664,7 @@ void openGame(App& app) {
     syncCatcher(app);
     closeNotesGhost(app);
     closeFpsGhost(app);
-    const Bar* bar = mainBar(app);
+    const Bar* bar = gameOverlayBar(app, wmFocusedOutputInfo());
     G.hover = 0;
     G.closing = false;
     G.surface = wl_compositor_create_surface(app.compositor);
