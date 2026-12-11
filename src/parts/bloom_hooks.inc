@@ -139,6 +139,18 @@ void bloomSidebarClose(App& app);
 bool bloomSidebarShown();  // it is open: new notifications go into it, not up as popups
 bool bloomPointerAxis(App& app, bool down);  // one notch of the wheel over a surface of ours (true: taken)
 
+// Animated wallpapers through bloom-wall (bloom_wall.inc) and the Wallpaper Engine panel (bloom_workshop.inc): a Wallpaper Engine project
+// is a live wallpaper like a video, the selector's tile picture and name of one, the selector's Wallpaper Engine category (added after
+// Videos; opening it grows the panel out of the selector: true when the category was ours), and the keys while the panel is open (true: taken).
+bool bloomLiveProject(const std::string& path);
+std::string bloomThumbSource(const std::string& path);
+std::string bloomTileName(const std::string& path, bool ext);
+void bloomHeroNames(const std::string& wallpaper, std::string& title, std::string& place);  // a live wallpaper's still: its own name and place
+void bloomSelectorCats(App& app);
+bool bloomSelectCategory(App& app, const std::string& key);
+void bloomSelectorFrame(App& app, cairo_surface_t* frame);  // each finished frame of the selector (the Wallpaper Engine panel grows out of it)
+bool bloomKeyboard(App& app, uint32_t key);
+
 // Desktop layers Hyprland left invisible (bloom_layer_fade.inc): a line of its event socket, and the check it may ask for (main loop).
 void bloomWmEvent(App& app, const std::string& line);
 void bloomLayerFadeTick(App& app);

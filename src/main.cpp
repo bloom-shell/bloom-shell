@@ -187,6 +187,8 @@ namespace {
 #include "parts/bloom_config.inc"
 #include "parts/bloom_m3e_bar.inc"
 #include "parts/bloom_sidebar.inc"
+#include "parts/bloom_wall.inc"
+#include "parts/bloom_workshop.inc"
 #include "parts/bloom_agents.inc"
 #include "parts/bloom_watchers.inc"
 #include "parts/bloom_focus.inc"
@@ -1035,6 +1037,7 @@ int main(int argc, char** argv) {
                 DeskWidget* typer = nullptr;
                 for (DeskWidget* w : deskList(app)) if (w->open() && w->kbFocus && w->typing && w->typing(*w)) typer = w;
                 if (app.pk.open()) polkitKey(app, app.repeatKey);
+                else if (bloomKeyboard(app, app.repeatKey)) {}
                 else if (app.clockP.open() && app.clockP.adding) clockPanelKey(app, app.repeatKey);
                 else if (gameNotesFocused(app)) gameNotesKey(app, app.repeatKey);
                 else if (typer && typer->key) typer->key(app, *typer, app.repeatKey);

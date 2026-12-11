@@ -857,6 +857,7 @@ void onKbKey(void* d, wl_keyboard*, uint32_t, uint32_t, uint32_t key, uint32_t s
     }
     if (app->sw.open()) { switcherKey(*app, key); return; }
     if (app->cap.open()) { captureKey(*app, key); return; }
+    if (bloomKeyboard(*app, key)) { if (repeatable(key) && app->kbRate > 0) { app->repeatKey = key; app->repeatAt = std::chrono::steady_clock::now() + std::chrono::milliseconds(app->kbDelay); } return; }
     if (app->dock.gridOpen && !app->dock.gridClosing) {
         if (dockGridKey(*app, key) && launcherRepeatable(key) && app->kbRate > 0) {
             app->repeatKey = key;

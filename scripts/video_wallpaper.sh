@@ -8,6 +8,7 @@
 #   video_wallpaper.sh covered        print 1 when every screen has a fullscreen window, else 0
 # The shell keeps drawing its own wallpaper (the still) underneath; mpvpaper covers it.
 set -u
+python3 "${0%/*}/bloom_wall.py" "$@"; r=$?; [ "$r" = 99 ] || exit "$r"  # bloom-shell: bloom-wall and the best frame (scripts/bloom_wall.py); 99: not handled
 state="${XDG_STATE_HOME:-$HOME/.local/state}/bloom"
 cache="${XDG_CACHE_HOME:-$HOME/.cache}/bloom/video-stills"
 remembered="$state/video-wallpaper.txt"
