@@ -853,6 +853,10 @@ struct NotifPanel {
 
 enum OsdKind { OsdVolume, OsdBrightness };
 struct Osd {
+    int inputKind = -1;
+    bool inputHorizontal = false;
+    bool hovered = false, dragging = false;
+    double pointerX = 0, pointerY = 0;
     wl_surface* surface = nullptr;
     hidpi::SurfaceScale scale;
     zwlr_layer_surface_v1* layer = nullptr;
