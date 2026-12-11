@@ -100,7 +100,7 @@ const OnlineItem* onlineItemFor(const Selector& sel, const std::string& key) {
 bool isVideoExt(const std::string& lowerExt) { return lowerExt == "mp4" || lowerExt == "webm" || lowerExt == "mkv" || lowerExt == "mov"; }
 bool isVideoPath(const std::string& path) {
     const size_t dot = path.rfind('.');
-    return dot != std::string::npos && isVideoExt(lowerCopy(path.substr(dot + 1)));
+    return (dot != std::string::npos && isVideoExt(lowerCopy(path.substr(dot + 1)))) || bloomLiveProject(path);  // (bloom-shell: and a Wallpaper Engine project)
 }
 std::vector<std::string> collectWallpapers(const std::string& dir) {
     std::vector<std::string> out;
@@ -223,7 +223,7 @@ void startThumbJobs(App& app) {
                    " *.[mM][pP]4|*.[wW][eE][bB][mM]|*.[mM][kK][vV]|*.[mM][oO][vV]) ffmpeg -nostdin -loglevel error -y -i \"$1\" -frames:v 1 -vf \"scale=${3%x*}:${3#*x}:force_original_aspect_ratio=increase,crop=${3%x*}:${3#*x}\" \"$2.tmp.png\" ;;"
                    " *) magick \"$1[0]\" -thumbnail \"$3^\" -gravity center -extent \"$3\" \"$2.tmp.png\" ;; esac"
                    " && mv \"$2.tmp.png\" \"$2\"; echo done",
-                   "sh", job.first.c_str(), job.second.c_str(), size, nullptr);
+                   "sh", bloomThumbSource(job.first).c_str(), job.second.c_str(), size, nullptr);
             _exit(127);
         }
         sel.inflight++;
@@ -634,7 +634,7 @@ void rebuildSelectorList(App& app) {
         return;
     }
     for (const auto& p : base)
-        if (q.empty() || lowerCopy(baseName(p, false)).find(q) != std::string::npos) sel.files.push_back(p);
+        if (q.empty() || lowerCopy(bloomTileName(p, false)).find(q) != std::string::npos) sel.files.push_back(p);
     sel.scrollRow = 0;
     sel.focusIdx = 0;
     sel.hoverTile = -1;
@@ -993,11 +993,12 @@ void drawSelector(App& app) {
         setSource(cr, app.color("primary"));
         cairo_fill(cr);
         text(badge, "Sans Bold 9", tx + 28, h.y + 32, white, 0.95);
-        const std::string title = wallpaper.empty() ? "No wallpaper" : baseName(wallpaper, true);
+        std::string title = wallpaper.empty() ? "No wallpaper" : baseName(wallpaper, true), place = baseName(dirName(wallpaper), false);
+        bloomHeroNames(wallpaper, title, place);
         text(title, "Sans Bold 26", tx, h.y + 72, white, 1.0, h.w - 56);
         std::string detail;
         if (sel.heroW > 0) detail = std::to_string(sel.heroW) + " × " + std::to_string(sel.heroH);
-        if (!wallpaper.empty()) detail += (detail.empty() ? "" : "  ·  ") + baseName(dirName(wallpaper), false);
+        if (!wallpaper.empty()) detail += (detail.empty() ? "" : "  ·  ") + place;
         text(detail, "Sans 10", tx, h.y + 112, white, 0.78, h.w - 56);
         if (hasOverrides) {
             text("Some connected monitors use their own wallpaper.", "Sans Bold 11", tx, h.y + 145, white, 1, h.w - 56);
@@ -1260,10 +1261,10 @@ void drawSelector(App& app) {
                 cairo_paint(cr);
                 cairo_pattern_destroy(fade);
                 const OnlineItem* oi = isOnlineTile(sel.files[idx]) ? onlineItemFor(sel, sel.files[idx]) : nullptr;
-                std::string label = oi ? (!oi->title.empty() ? oi->title : oi->author) : baseName(sel.files[idx], true);
+                std::string label = oi ? (!oi->title.empty() ? oi->title : oi->author) : bloomTileName(sel.files[idx], true);
                 if (oi && !oi->author.empty() && !oi->title.empty()) label = oi->author + " · " + oi->title;
                 text(label, "Sans 9", t.x + 12, t.y + t.h - 24, white, 0.95, oi ? t.w - 24 - 92 : t.w - 24 - 46);
-                if (!oi) {
+                if (!oi && !bloomLiveProject(sel.files[idx])) {
                     const Rect r = tileDlBtn(t, 1);
                     const bool bh = sel.hoverBtn == 13;
                     cairo_arc(cr, r.x + r.w / 2, r.y + r.h / 2, r.w / 2, 0, 2 * M_PI);
@@ -1433,6 +1434,7 @@ void drawSelector(App& app) {
         else cairo_pattern_destroy(cairo_pop_group(cr));
     }
     cairo_destroy(cr);
+    bloomSelectorFrame(app, frame.pixels().surface);
     wl_buffer* buffer = frame.finish(app.shm, &kBufferListener);
     if (!buffer) return;
     updateBlurRegion(app, sel.surface, sel.blur, W, H, [&](cairo_t* m) {
@@ -1513,6 +1515,7 @@ void openSelector(App& app, const std::string& connector = {}) {
         for (const std::string& f : videos)
             if (std::find(sel.allFiles.begin(), sel.allFiles.end(), f) == sel.allFiles.end()) { sel.allFiles.push_back(f); sel.videoOnly.insert(f); }
     }
+    bloomSelectorCats(app);
     for (const std::string& dir : wallpaperFolders(root)) {
         for (const auto& f : collectWallpapersDeep(dir)) sel.allFiles.push_back(f);
         if (app.cfg.selectorFolders == "sidebar") sel.cats.push_back({baseName(dir, false), "dir:" + dir});
@@ -1666,7 +1669,7 @@ void selectorMotion(App& app);
 
 void askTrash(App& app, const std::string& path) {
     Selector& sel = app.sel;
-    if (path.empty() || isOnlineTile(path)) return;
+    if (path.empty() || isOnlineTile(path) || bloomLiveProject(path)) return;
     sel.onlineNote.clear();
     sel.onlineError.clear();
     if (path == app.wallpaper || std::any_of(app.monitorWallpapers.begin(), app.monitorWallpapers.end(),
@@ -1716,6 +1719,7 @@ void openFolderTile(App& app, const std::string& key) {
 void selectCategory(App& app, int idx) {
     Selector& sel = app.sel;
     if (idx < 0 || idx >= static_cast<int>(sel.cats.size())) return;
+    if (bloomSelectCategory(app, sel.cats[idx].second)) return;
     if (idx != sel.cat) sel.navAnim.select(idx);
     sel.cat = idx;
     sel.browse.clear();

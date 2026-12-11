@@ -1107,4 +1107,3 @@ bool sbIpc(App& app, const std::string& cmd, std::string& reply) {
     return true;
 }
 
-bool bloomPointerAxis(App& app, bool down) { return sbAxis(app, down); }

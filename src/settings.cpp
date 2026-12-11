@@ -730,6 +730,13 @@ std::vector<Page> makePages() {
         {Toggle, "customTextShadow", "Shadow", "A soft shadow under the letters, so they read over any wallpaper."},
         {Toggle, "customTextFit", "Fit to the box", "The letters grow or shrink with the box. Turn it off to pick a size."},
         {Slider, "customTextSize", "Letter size", "The size of the letters when they do not fit the box.", {}, 12, 400, 2, "px"},
+        {Text, "wallEngine", "bloom-wall command", "Videos and Wallpaper Engine wallpapers play in bloom-wall when it is installed. Leave it empty to use bloom-wall from your PATH, or give the full path of a build."},
+        {Slider, "wallFps", "Frame rate", "The most frames a live wallpaper draws each second.", {}, 10, 144, 1, "fps"},
+        {Slider, "wallMinVisible", "Stop when less shows", "A live wallpaper stops while windows leave less than this share of the screen uncovered. At 0 it only stops when it is fully covered.", {}, 0, 50, 1, "%"},
+        {Slider, "wallVolume", "Wallpaper sound", "The volume of wallpapers that play sounds. 0 mutes them.", {}, 0, 100, 1, "%"},
+        {Toggle, "wallMature", "Mature Workshop items", "The Workshop lists Questionable and Mature wallpapers too."},
+        {Text, "steamUser", "Steam account", "The account steamcmd downloads Workshop wallpapers with; it has to own Wallpaper Engine. Leave it empty to use the one steamcmd remembers."},
+        {Action, "steamLogin", "Sign in to Steam", "Opens a terminal where steamcmd asks for the password and the Steam Guard code once. The shell never sees them; steamcmd keeps the session.", {}, 0, 100, 1, "Sign in"},
     }});
     if (compositorName() == "Hyprland") p.push_back({"Hyprland", "widget", hyprRows()});
     else if (compositorName() == "Niri") p.push_back({"Niri", "widget", niriRows()});
@@ -750,7 +757,7 @@ std::vector<Page> makePages() {
         else if (pg.name == "Hyprland") sections(pg, {{"hyprStatus", "Config"}, {"mon:map", "Displays"}, {"hypr:general:layout", "Layout"}, {"hypr:input:kb_layout", "Keyboard"}, {"hypr:input:sensitivity", "Mouse"}, {"hypr:input:touchpad:natural_scroll", "Touchpad"}, {"idle:lock", "Idle"}, {"hypr:decoration:rounding", "Look"}, {"borderColor", "Borders"}, {"hypr:animations:enabled", "Animations"}, {"hypr:general:resize_on_border", "Windows"}, {"hypr:misc:focus_on_activate", "Misc"}, {"rule:add", "Rules"}});
         else if (pg.name == "Niri") sections(pg, {{"niri:gaps", "Layout"}, {"niri:radius", "Windows"}, {"niri:follow", "Behavior"}, {"niri:repeatDelay", "Input"}, {"niriReset", "Reset"}});
         else if (pg.name == "Mango") sections(pg, {{"mango:gapsIn", "Layout"}, {"mango:radius", "Windows"}, {"mango:follow", "Behavior"}, {"mango:anim", "Animations"}, {"mango:repeatDelay", "Input"}, {"mango:cursorSize", "Cursor"}, {"mangoReset", "Reset"}});
-        else if (pg.name == "Desktop") sections(pg, {{"wallpaperTransition", "Wallpaper"}, {"centeredWallpaper", "Centered wallpaper"}, {"collageMonitor", "Multiple wallpapers"}, {"wcards", "Widgets"}, {"cookieSides", "Cookie clock"}, {"visualizerFps", "Visualizer"}, {"customTextFont", "Text"}});
+        else if (pg.name == "Desktop") sections(pg, {{"wallpaperTransition", "Wallpaper"}, {"centeredWallpaper", "Centered wallpaper"}, {"collageMonitor", "Multiple wallpapers"}, {"wcards", "Widgets"}, {"cookieSides", "Cookie clock"}, {"visualizerFps", "Visualizer"}, {"customTextFont", "Text"}, {"wallEngine", "Live wallpapers"}});
         else if (pg.name == "System") sections(pg, {{"sys:cursor", "Cursor"}, {"sys:icons", "Icons"}, {"sys:font", "Fonts"}, {"sys:app:browser", "Default Apps"}, {"screenshotDir", "Capture"}, {"doNotDisturb", "Notifications"}, {"periphSummary", "Devices"}});
         else if (pg.name == "Interface") sections(pg, {{"animEnabled", "Animations"}, {"hideCloseButtons", "Windows"}, {"wallpaperGpuTransitions", "Rendering"}, {"hotCorners", "Hot Corners"}, {"sidebar", "Control center"}, {"lockOnStart", "Lock screen"}, {"sys:greeter", "Login screen"}, {"dock", "Dock"}, {"osdPosition", "OSD"}, {"overviewLive", "Overview"}, {"switcherStyle", "Window switcher"}, {"magnifier", "Accessibility"}});
         else if (pg.name == "Services") sections(pg, {{"weatherUnit", "Weather"}, {"updatesEnable", "Updates"}, {"lyricsProvider", "Lyrics"}, {"webappAdd", "Webapps"}, {"searchEngine", "Search"}, {"scoreOdds", "Score"}});
@@ -1148,6 +1155,12 @@ void loadConfig() {
     g.val.insert({"captureInstantEdit", "1"});
     g.val.insert({"hideCloseButtons", "0"});
     g.val.insert({"sidebar", "0"});
+    g.val.insert({"wallEngine", ""});
+    g.val.insert({"wallFps", "30"});
+    g.val.insert({"wallMinVisible", "0"});
+    g.val.insert({"wallVolume", "100"});
+    g.val.insert({"wallMature", "0"});
+    g.val.insert({"steamUser", ""});
     g.val.insert({"barShadow", "0"});
     g.val.insert({"dynamicIsland", "0"});
     g.val.insert({"islandClick", "0"});
@@ -5801,6 +5814,7 @@ void click() {
         if (r.key == "groupLooksReset") sendSet("groupLooks", "-");
         if (r.key == "fontWeightReset") { sendSet("fontWeightText", "450"); sendSet("fontWeightTitle", "550"); }
         else if (r.key == "langTemplate") openTranslation();
+        else if (r.key == "steamLogin") spawn({g.val["terminal"].empty() ? "kitty" : g.val["terminal"], "-e", "python3", scriptPath("bloom_workshop.py"), "login"});
         else if (r.key == "collageReset") resetCollage();
         else if (r.key == "collageInherit") {
             if (ipc("collage monitor " + g.val["collageTarget"] + " inherit") == "ok") loadConfig();

@@ -31,6 +31,14 @@ std::vector<BloomKey>& bloomKeys() {
         {"captureTextOutline", "1", {"0", "1"}, nullptr, "value must be 0 or 1"},
         {"sidebarToggles", "network:2,bluetooth:2,audio:2,nightLight:2,mic:1,darkMode:1,idleInhibitor:1,notifications:1", {},
          [](const std::string& v) { return v.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ:,12") == std::string::npos; }, "value must be type:size items separated by commas"},
+        // bloom-wall (bloom_wall.inc): its command (empty: bloom-wall on PATH), frame rate, the share of the screen under which it stops,
+        // the sound of scenes, Questionable and Mature items in the Workshop, and the Steam account steamcmd downloads with.
+        {"wallEngine", "", {}, [](const std::string& v) { return v.find_first_of("\"\\\n") == std::string::npos; }, "value must not contain double quotes, backslashes or new lines"},
+        {"wallFps", "30", {}, [](const std::string& v) { const int n = std::atoi(v.c_str()); return !v.empty() && v.find_first_not_of("0123456789") == std::string::npos && n >= 5 && n <= 240; }, "value must be a frame rate from 5 to 240"},
+        {"wallMinVisible", "0", {}, [](const std::string& v) { return !v.empty() && v.find_first_not_of("0123456789") == std::string::npos && std::atoi(v.c_str()) <= 100; }, "value must be a percentage"},
+        {"wallVolume", "100", {}, [](const std::string& v) { return !v.empty() && v.find_first_not_of("0123456789") == std::string::npos && std::atoi(v.c_str()) <= 100; }, "value must be a percentage"},
+        {"wallMature", "0", {"0", "1"}, nullptr, "value must be 0 or 1"},
+        {"steamUser", "", {}, [](const std::string& v) { return v.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-.@") == std::string::npos; }, "value must be a Steam account name"},
     };
     return keys;
 }
@@ -85,6 +93,7 @@ std::string bloomConfigJson(const App& app) {
 std::string bloomBarStyleName(const Config& cfg) { return g_bloomM3eBar && cfg.barStyle == "island" ? "m3e" : cfg.barStyle; }
 std::string bloomGroupStyleName(const Config& cfg) { return g_bloomM3eBar && cfg.barStyle == "island" ? g_bloomGroupStyle : cfg.groupStyle; }
 
+void wlConfigChanged(const std::string& key);  // (bloom_wall.inc)
 bool bloomConfigSet(App& app, const std::string& key, const std::string& value, std::string& error) {
     if (key == "barStyle") {
         static bool inner = false;  // (the call below comes back here with "island")
@@ -115,6 +124,7 @@ bool bloomConfigSet(App& app, const std::string& key, const std::string& value, 
     saveConfig(app);
     drawAll(app);
     error.clear();
+    wlConfigChanged(key);
     return true;
 }
 

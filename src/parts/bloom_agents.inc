@@ -561,10 +561,13 @@ void closeAgentsCard() {
 
 void bloomPointerEnter(App&, wl_surface* surface) {
     sbPointerEnter(surface);  // (bloom_sidebar.inc)
+    ws::pointerEnter(surface);  // (bloom_workshop.inc)
     g_card.onCard = g_card.surface && surface == g_card.surface;
 }
 void bloomPointerLeave(App& app, wl_surface* surface) {
+    wlPointerLeave(app, surface);  // (bloom_wall.inc: an interactive scene hears the pointer leave)
     if (sbPointerLeave(app, surface)) return;
+    if (ws::pointerLeave(app, surface)) return;
     if (g_card.surface && surface == g_card.surface) {
         g_card.onCard = false;
         g_card.refresh.ia.update(false, false);
@@ -574,6 +577,8 @@ void bloomPointerLeave(App& app, wl_surface* surface) {
 
 bool bloomPointerMotion(App& app, double x, double y) {
     if (sbPointerMotion(app, x, y)) return true;
+    if (ws::pointerMotion(app, x, y)) return true;
+    wlPointerMotion(app, x, y);
     if (!g_card.onCard) return false;
     app.pointerX = x;
     app.pointerY = y;
@@ -585,6 +590,8 @@ bool bloomPointerMotion(App& app, double x, double y) {
 bool bloomPointerButton(App& app, uint32_t button, bool pressed) {
     constexpr uint32_t kLeft = 0x110, kMiddle = 0x112;
     if (sbPointerButton(app, button, pressed)) return true;
+    if (ws::pointerButton(app, button, pressed)) return true;
+    wlPointerButton(app, button, pressed);
     if (g_card.onCard) {
         BarControl& r = g_card.refresh;
         if (button == kLeft) {
@@ -620,6 +627,8 @@ void bloomTick(App& app, std::chrono::steady_clock::time_point now, int& timeout
     bloomMathTick(app, now, timeoutMs);  // (bloom_math.inc: Rechenkern's clock answers and rates)
     bloomCaptureTick(app, now, timeoutMs);  // (bloom_capture.inc: the snip overlay's guide)
     sbTick(app, now, timeoutMs);  // (bloom_sidebar.inc)
+    wlTick(app, t, timeoutMs);  // (bloom_wall.inc)
+    ws::tick(app, t, timeoutMs);  // (bloom_workshop.inc)
     bloomLayerFadeTick(app);  // (bloom_layer_fade.inc)
 
     const bool inLayout = aiInBar(app);
@@ -681,6 +690,7 @@ void bloomTick(App& app, std::chrono::steady_clock::time_point now, int& timeout
 // `bloom 'ai open|close|toggle|refresh'`
 bool bloomIpc(App& app, const std::string& cmd, std::string& reply) {
     if (sbIpc(app, cmd, reply)) return true;
+    if (wsIpc(app, cmd, reply)) return true;
     if (cmd.rfind("ai", 0) != 0 || (cmd.size() > 2 && cmd[2] != ' ')) return false;
     const std::string a = cmd.size() > 3 ? cmd.substr(3) : "toggle";
     if (a == "refresh") agentsWant(true, true, app.cfg.aiCodexResets);

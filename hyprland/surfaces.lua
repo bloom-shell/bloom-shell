@@ -228,3 +228,9 @@ hl.layer_rule({match = {namespace = "bloom-unlock"}, no_anim = true})
 
 -- Agent limits card (bloom-shell): it grows out of its widget on its own springs, so Hyprland adds no animation of its own.
 hl.layer_rule({match = {namespace = "bloom-agents"}, no_anim = true})
+
+-- Wallpaper Engine panel (bloom-shell): it grows on its own springs, and out of the wallpaper selector in place of it, so Hyprland
+-- adds no animation of its own (one would show it fading in over the selector that just went). The selector's blur, so the first
+-- frame, which still shows the selector's see-through card, looks the same.
+hl.layer_rule({match = {namespace = "bloom-workshop"}, blur = true, xray = false, ignore_alpha = 0.35})
+hl.layer_rule({match = {namespace = "bloom-workshop"}, no_anim = true})
