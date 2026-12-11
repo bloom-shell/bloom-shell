@@ -39,6 +39,7 @@ std::vector<BloomKey>& bloomKeys() {
         {"wallVolume", "100", {}, [](const std::string& v) { return !v.empty() && v.find_first_not_of("0123456789") == std::string::npos && std::atoi(v.c_str()) <= 100; }, "value must be a percentage"},
         {"wallMature", "0", {"0", "1"}, nullptr, "value must be 0 or 1"},
         {"steamUser", "", {}, [](const std::string& v) { return v.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-.@") == std::string::npos; }, "value must be a Steam account name"},
+        {"sidebarRightClickMenus", "0", {"0", "1"}, nullptr, "value must be 0 or 1"},
     };
     return keys;
 }
