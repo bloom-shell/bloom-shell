@@ -202,6 +202,7 @@ namespace {
 #include "parts/bloom_dmenu_motion.inc"
 #include "parts/bloom_layer_fade.inc"
 #include "parts/bloom_osd_input.inc"
+#include "parts/bloom_record.inc"
 }
 
 int runShellDetached() {

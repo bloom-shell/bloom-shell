@@ -769,7 +769,7 @@ bool recRemux(const std::string& file) {
     if (ffmpeg == 0) {
         childSignalReset();
         execlp("ffmpeg", "ffmpeg", "-nostdin", "-loglevel", "error", "-y",
-               "-i", file.c_str(), "-map", "0", "-c", "copy", "-f", "mp4", temp.c_str(), nullptr);
+               "-i", file.c_str(), "-map", "0", "-c", "copy", "-f", bloomRecMuxer(file), temp.c_str(), nullptr);
         _exit(127);
     }
     int status = 0;
@@ -827,14 +827,15 @@ void startRecording(App& app, const std::string& geometry = "", const std::strin
     recAudioCleanup();
     std::string audioDev;
     const bool wantDesktop = app.cfg.recordDesktop != 0, wantMic = app.cfg.recordAudio != 0;
-    if (wantDesktop && wantMic) {
+    if (bloomRecGsr()) {  // (gpu-screen-recorder takes the sound itself: bloom_record.inc)
+    } else if (wantDesktop && wantMic) {
         audioDev = recMixedSource();
         if (audioDev.empty()) audioDev = "-";
     } else if (wantDesktop) {
         const std::string sink = cmdFirstLine("pactl get-default-sink 2>/dev/null");
         if (recSafeName(sink)) audioDev = sink + ".monitor";
     } else if (wantMic) audioDev = "-";
-    if (wantDesktop && (audioDev.empty() || audioDev == "-"))
+    if (wantDesktop && (audioDev.empty() || audioDev == "-") && !bloomRecGsr())
         runDetached({"notify-send", "-a", "bloom", "Recording", "The computer's sound could not be found: recording without it."});
 
     int p[2];
@@ -846,24 +847,13 @@ void startRecording(App& app, const std::string& geometry = "", const std::strin
         int nul = open("/dev/null", O_RDWR);
         dup2(nul, STDIN_FILENO);
         dup2(nul, STDOUT_FILENO);
-        std::vector<std::string> args = {"wf-recorder"};
-        if (audioDev == "-") args.push_back("-a");
-        else if (!audioDev.empty()) args.push_back("--audio=" + audioDev);
-        if (app.cfg.recordFps > 0) { args.push_back("-r"); args.push_back(std::to_string(app.cfg.recordFps)); }
-        if (!geometry.empty()) { args.push_back("-g"); args.push_back(geometry); }
-        else if (!output.empty()) { args.push_back("-o"); args.push_back(output); }
-        args.push_back("-f");
-        args.push_back(file);
+        std::string recFile = file;
+        std::vector<std::string> args = bloomRecArgs(app, audioDev, wantDesktop, wantMic, geometry, output, recFile);
         std::vector<char*> av;
         for (auto& a : args) av.push_back(const_cast<char*>(a.c_str()));
         av.push_back(nullptr);
-        if (app.cfg.recordEditorCompatible && app.cfg.recordFps > 0) {
-            recEditorCompatible(av.data(), file);
-            _exit(0);
-        }
-        childSignalReset();
-        execvp("wf-recorder", av.data());
-        _exit(127);
+        bloomRecRun(av.data(), recFile, app.cfg.recordEditorCompatible && app.cfg.recordFps > 0 && args[0] == "wf-recorder");
+        _exit(0);
     }
     close(p[1]);
     if (pid < 0) { close(p[0]); return; }

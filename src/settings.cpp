@@ -413,6 +413,8 @@ std::vector<Row> mangoRows() {
     };
 }
 
+#include "bloom_settings_record.inc"
+
 std::vector<Page> makePages() {
     std::vector<Page> p;
     p.push_back({"Appearance", "palette", {
@@ -631,6 +633,9 @@ std::vector<Page> makePages() {
         {Toggle, "captureInstant", "Copy on release", "Letting go of the area, or clicking a window, copies it at once, as Enter does, without the editor."},
         {Toggle, "captureInstantEdit", "Ctrl or Shift opens the editor", "Hold Ctrl or Shift while letting go to draw on the snip before copying it."},
         {Toggle, "captureWindowFrame", "Frame window shots", "A window picked by clicking it gets rounded corners, a soft shadow and a transparent margin when it is copied or saved."},
+        {Choice, "recordBackend", "Recorder", "The program that records the screen. GPU Screen Recorder captures and encodes entirely on the graphics card, which keeps games and the pointer smooth; it can be chosen once it is installed.", {{"wf-recorder", "wf-recorder"}, {"gpu-screen-recorder", "GPU Screen Recorder"}}},
+        {Choice, "recordCodec", "Video codec", "Best for the graphics card finds the newest codec it encodes: AV1, then HEVC, then H.264. A codec it cannot encode falls back to the best one it can, and without a video encoder the processor records in H.264.", {{"auto", "Best for the graphics card"}, {"av1", "AV1"}, {"hevc", "HEVC"}, {"h264", "H.264"}, {"cpu", "Processor"}}},
+        {Choice, "recordContainer", "File format", "MP4 plays almost everywhere. MKV keeps what was recorded even if the recording is cut off, and is what OBS records to. WebM holds only AV1 or VP9.", {{"mp4", "MP4"}, {"mkv", "MKV"}, {"webm", "WebM"}}},
         {Choice, "recordFps", "Recording frame rate", "Frames per second. Automatic lets the recorder decide. It can also be changed before recording starts.", {{"0", "Auto"}, {"24", "24"}, {"30", "30"}, {"60", "60"}}},
         {Toggle, "recordEditorCompatible", "Editor-friendly recordings", "Fix MP4 timing after recording so video editors such as Kdenlive can import the clip directly. Requires FFmpeg and a fixed recording frame rate. Audio and video are copied without re-encoding."},
         {Text, "recordDir", "Recordings folder", "Where screen recordings are saved. Empty: Videos."},
@@ -759,7 +764,7 @@ std::vector<Page> makePages() {
         else if (pg.name == "Niri") sections(pg, {{"niri:gaps", "Layout"}, {"niri:radius", "Windows"}, {"niri:follow", "Behavior"}, {"niri:repeatDelay", "Input"}, {"niriReset", "Reset"}});
         else if (pg.name == "Mango") sections(pg, {{"mango:gapsIn", "Layout"}, {"mango:radius", "Windows"}, {"mango:follow", "Behavior"}, {"mango:anim", "Animations"}, {"mango:repeatDelay", "Input"}, {"mango:cursorSize", "Cursor"}, {"mangoReset", "Reset"}});
         else if (pg.name == "Desktop") sections(pg, {{"wallpaperTransition", "Wallpaper"}, {"centeredWallpaper", "Centered wallpaper"}, {"collageMonitor", "Multiple wallpapers"}, {"wcards", "Widgets"}, {"cookieSides", "Cookie clock"}, {"visualizerFps", "Visualizer"}, {"customTextFont", "Text"}, {"wallEngine", "Live wallpapers"}});
-        else if (pg.name == "System") sections(pg, {{"sys:cursor", "Cursor"}, {"sys:icons", "Icons"}, {"sys:font", "Fonts"}, {"sys:app:browser", "Default Apps"}, {"screenshotDir", "Capture"}, {"doNotDisturb", "Notifications"}, {"periphSummary", "Devices"}});
+        else if (pg.name == "System") sections(pg, {{"sys:cursor", "Cursor"}, {"sys:icons", "Icons"}, {"sys:font", "Fonts"}, {"sys:app:browser", "Default Apps"}, {"screenshotDir", "Capture"}, {"recordBackend", "Recording"}, {"doNotDisturb", "Notifications"}, {"periphSummary", "Devices"}});
         else if (pg.name == "Interface") sections(pg, {{"animEnabled", "Animations"}, {"hideCloseButtons", "Windows"}, {"wallpaperGpuTransitions", "Rendering"}, {"hotCorners", "Hot Corners"}, {"sidebar", "Control center"}, {"lockOnStart", "Lock screen"}, {"sys:greeter", "Login screen"}, {"dock", "Dock"}, {"osdPosition", "OSD"}, {"overviewLive", "Overview"}, {"switcherStyle", "Window switcher"}, {"magnifier", "Accessibility"}});
         else if (pg.name == "Services") sections(pg, {{"weatherUnit", "Weather"}, {"updatesEnable", "Updates"}, {"lyricsProvider", "Lyrics"}, {"webappAdd", "Webapps"}, {"searchEngine", "Search"}, {"scoreOdds", "Score"}});
         // Every dropdown of System and the font of the shell has the same width: it must not depend on the options, which arrive later (the list of installed
@@ -768,6 +773,7 @@ std::vector<Page> makePages() {
     }
     if (compositorName() != "Hyprland" && compositorName() != "Niri" && compositorName() != "MangoWC")
         for (auto& pg : p) std::erase_if(pg.rows, [](const Row& r) { return r.key == "borderColor"; });
+    bloomRecorderOptions(p);
     // Sidebar order follows makePages(): the compositor's own page is the Hyprland slot; Profile is hidden and reached from the profile card.
     const std::vector<std::string> order = {"Appearance", "Bar", "Interface", "Desktop", "Hyprland", "System", "General", "Services", "About"};
     const auto rank = [&](const Page& pg) {
@@ -1163,6 +1169,9 @@ void loadConfig() {
     g.val.insert({"wallMature", "0"});
     g.val.insert({"steamUser", ""});
     g.val.insert({"sidebarRightClickMenus", "0"});
+    g.val.insert({"recordBackend", "wf-recorder"});
+    g.val.insert({"recordCodec", "auto"});
+    g.val.insert({"recordContainer", "mp4"});
     g.val.insert({"barShadow", "0"});
     g.val.insert({"dynamicIsland", "0"});
     g.val.insert({"islandClick", "0"});

@@ -40,6 +40,10 @@ std::vector<BloomKey>& bloomKeys() {
         {"wallMature", "0", {"0", "1"}, nullptr, "value must be 0 or 1"},
         {"steamUser", "", {}, [](const std::string& v) { return v.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-.@") == std::string::npos; }, "value must be a Steam account name"},
         {"sidebarRightClickMenus", "0", {"0", "1"}, nullptr, "value must be 0 or 1"},
+        // Screen recording (bloom_record.inc): the recorder, the codec (auto: the best one the graphics card encodes; cpu: the processor) and the container.
+        {"recordBackend", "wf-recorder", {"wf-recorder", "gpu-screen-recorder"}, nullptr, "value must be wf-recorder or gpu-screen-recorder"},
+        {"recordCodec", "auto", {"auto", "av1", "hevc", "h264", "cpu"}, nullptr, "value must be auto, av1, hevc, h264 or cpu"},
+        {"recordContainer", "mp4", {"mp4", "mkv", "webm"}, nullptr, "value must be mp4, mkv or webm"},
     };
     return keys;
 }

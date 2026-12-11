@@ -178,3 +178,11 @@ int bloomCaptureStyleAt(const Capture& c, const CapGeom& g, double x, double y);
 void bloomCaptureStylePaint(App& app, cairo_t* cr, const CapGeom& g);
 bool bloomCaptureStyleClick(App& app, int style);
 bool bloomCaptureTextOutline();
+
+// Screen recording (bloom_record.inc): gpu-screen-recorder chosen and installed, the recorder's command line (codec, container and the
+// graphics card's encoder; `file` gets the container's extension), the muxer of the editor-friendly copy, and the run itself.
+bool bloomRecGsr();
+std::vector<std::string> bloomRecArgs(const App& app, const std::string& audioDev, bool wantDesktop, bool wantMic,
+                                      const std::string& geometry, const std::string& output, std::string& file);
+const char* bloomRecMuxer(const std::string& file);
+void bloomRecRun(char* const argv[], const std::string& file, bool remux);  // runs the recorder, then says where the file is
