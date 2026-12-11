@@ -86,6 +86,7 @@ void dispatchEnter(void* d, wl_pointer*, uint32_t serial, wl_surface* surface, w
     bloomPointerEnter(*app, surface);
     app->enterSerial = serial;
     app->cursorShape = -1;
+    if (bloomOsdEnter(*app, surface, wl_fixed_to_double(x), wl_fixed_to_double(y))) return;
     if (app->osk.dragging) {  // the drag goes on over whatever surface of the shell is under the pointer now: it follows by relative moves
         const bool onKeyboard = app->osk.surface && surface == app->osk.surface;
         app->osk.onOther = !onKeyboard;
@@ -169,6 +170,7 @@ void dispatchEnter(void* d, wl_pointer*, uint32_t serial, wl_surface* surface, w
 void dispatchLeave(void* d, wl_pointer*, uint32_t, wl_surface* surface) {
     auto* app = static_cast<App*>(d);
     bloomPointerLeave(*app, surface);
+    bloomOsdLeave(*app, surface);
     if (app->osk.dragging) return;  // (the drag goes on with whatever surface comes next: see onPointerEnter)
     Bar* bar = app->hoverBar;
     app->hoverBar = nullptr;
@@ -264,6 +266,7 @@ void dispatchLeave(void* d, wl_pointer*, uint32_t, wl_surface* surface) {
 
 void dispatchMotion(void* d, wl_pointer*, uint32_t, wl_fixed_t x, wl_fixed_t y) {
     auto* app = static_cast<App*>(d);
+    if (bloomOsdMotion(*app, wl_fixed_to_double(x), wl_fixed_to_double(y))) return;
     if (bloomPointerMotion(*app, wl_fixed_to_double(x), wl_fixed_to_double(y))) return;
     if (app->osk.dragging && app->osk.onOther) { oskDragOther(*app, wl_fixed_to_double(x), wl_fixed_to_double(y)); return; }
     if (app->onCap) {
@@ -474,6 +477,7 @@ const char* hitModule(Hit h) {
 void dispatchButton(void* d, wl_pointer*, uint32_t, uint32_t, uint32_t button, uint32_t state) {
     auto* app = static_cast<App*>(d);
     constexpr uint32_t kBtnLeft = 0x110, kBtnRight = 0x111;
+    if (bloomOsdButton(*app, button, state == WL_POINTER_BUTTON_STATE_PRESSED)) return;
     if (bloomPointerButton(*app, button, state == WL_POINTER_BUTTON_STATE_PRESSED)) return;
     if (app->osk.dragging && button == kBtnLeft && state == WL_POINTER_BUTTON_STATE_RELEASED) { oskButton(*app, button, false); return; }  // (wherever the pointer is now)
     if (app->onPk) { polkitButton(*app, button, state == WL_POINTER_BUTTON_STATE_PRESSED); return; }
@@ -637,6 +641,7 @@ void dispatchButton(void* d, wl_pointer*, uint32_t, uint32_t, uint32_t button, u
 
 // One step of the wheel over the shell (down: away from the user); the steps come from onPointerAxis.
 void pointerAxisStep(App* app, bool down) {
+    if (bloomOsdAxis(*app, down)) return;
     const int value = down ? 1 : -1;  // (the handlers below only look at the sign)
     if (bloomPointerAxis(*app, down)) return;
     if (app->hotCorner >= 0) {
@@ -724,6 +729,7 @@ void onPointerAxisStop(void* d, wl_pointer*, uint32_t, uint32_t axis) {
 void onPointerAxisDiscrete(void*, wl_pointer*, uint32_t, int32_t) {}
 
 void cancelInput(App& app, bool redraw = true) {
+    bloomOsdCancel(app);
     // Cancellation, not a synthetic click/release (which may activate a widget).
     app.inputButtons.clear();
     app.osk.dragging = false;
