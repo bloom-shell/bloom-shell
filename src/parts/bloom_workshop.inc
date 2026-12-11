@@ -61,7 +61,26 @@ struct Panel {
     std::string colorOpen;  // the colour property whose sliders are open
     std::string armed;      // a button that asks for a second press (remove)
     bool searched = false;
+    bool engine = true;  // bloom-wall is installed (engineInstalled; looked for again each time the panel opens)
 } P;
+
+// bloom-wall, as scripts/bloom_wall.py finds it: the command of wallEngine, else `bloom-wall` on PATH.
+bool engineInstalled() {
+    const auto runnable = [](const std::string& cmd) {
+        if (cmd.empty()) return false;
+        if (cmd.find('/') != std::string::npos) return access(cmd.c_str(), X_OK) == 0;
+        const char* path = getenv("PATH");
+        std::stringstream dirs(path ? path : "");
+        for (std::string dir; std::getline(dirs, dir, ':');)
+            if (!dir.empty() && access((dir + "/" + cmd).c_str(), X_OK) == 0) return true;
+        return false;
+    };
+    std::string configured = bloomGet("wallEngine");
+    configured.erase(0, configured.find_first_not_of(" \t"));
+    configured.erase(configured.find_last_not_of(" \t") + 1);
+    return runnable(expandHome(configured)) || runnable("bloom-wall");
+}
+constexpr const char* kEnginePage = "https://github.com/NEDOSTUPN0/bloom-wall";
 
 // The way in from the wallpaper selector (M3 container transform): the selector's card grows into the panel's, and its parts travel to
 // the panel's parts that take their place (the category rail to the filters, the search to the header, the "Now using" card to the
@@ -442,6 +461,11 @@ void paintHeader(cairo_t* cr, PangoLayout* L, const App& app, const m3e::Box& b)
     if (M.snap) {  // (opened from the selector: back into it)
         iconButton(cr, app, "morph:back", {x - 8, y, 40, 40}, "arrow-left", "on_surface");
         x += 40;
+    }
+    if (!P.engine) {  // (nothing to search or switch between)
+        line(cr, L, i18n::tr("Wallpaper Engine"), m3e::type::titleLarge, x + 8, b.y + b.h / 2, b.w / 2, R(app, "on_surface"));
+        iconButton(cr, app, "close", {b.x + b.w - 48, y, 40, 40}, "close");
+        return;
     }
     for (int i = 0; i < 2; i++) {
         const double w = 16 + 20 + 8 + labelWidth(L, names[i], m3e::type::labelLarge) + 16;
@@ -1062,6 +1086,31 @@ void paintMoved(cairo_t* cr, const m3e::Box& from, const m3e::Box& to, double al
     cairo_restore(cr);
 }
 
+// Without bloom-wall nothing here can be shown: where to get it, instead of the panel.
+void paintMissing(cairo_t* cr, PangoLayout* L, App& app, const m3e::Box& b) {
+    const double w = std::min(520.0, b.w), x = b.x + (b.w - w) / 2;
+    const std::string body = i18n::tr("Wallpaper Engine wallpapers play in bloom-wall, a program of its own. Install it from github.com/NEDOSTUPN0/bloom-wall, then come back here.");
+    const double bodyH = wrapped(cr, L, body, m3e::type::bodyLarge, x, 0, w, 6, R(app, "on_surface_variant"), false);
+    const double total = 96 + 24 + 32 + 12 + bodyH + 28 + m3e::size::buttonS;
+    double y = b.y + std::max(0.0, (b.h - total) / 2);
+    m3e::fill(cr, {b.x + b.w / 2 - 48, y, 96, 96}, 48, R(app, "primary_container"));
+    drawIcon(cr, "wallpaper", b.x + b.w / 2 - 24, y + 24, 48, toColor(R(app, "on_primary_container")), true);
+    y += 96 + 24;
+    const std::string title = i18n::tr("bloom-wall is not installed");
+    const double tw = labelWidth(L, title, m3e::type::headlineSmall);
+    line(cr, L, title, m3e::type::headlineSmall, b.x + (b.w - std::min(tw, w)) / 2, y + 16, w, R(app, "on_surface"));
+    y += 32 + 12;
+    pango_layout_set_alignment(L, PANGO_ALIGN_CENTER);
+    wrapped(cr, L, body, m3e::type::bodyLarge, x, y, w, 6, R(app, "on_surface_variant"), true);
+    pango_layout_set_alignment(L, PANGO_ALIGN_LEFT);
+    y += bodyH + 28;
+    const std::string open = i18n::tr("Open the page"), again = i18n::tr("Check again");
+    const double ow = 16 + 28 + labelWidth(L, open, m3e::type::labelLarge) + 16, aw = 16 + 28 + labelWidth(L, again, m3e::type::labelLarge) + 16;
+    double bx = b.x + (b.w - ow - 8 - aw) / 2;
+    bx += button(cr, L, app, "btn:enginePage", bx, y, open, "global", 0) + 8;
+    button(cr, L, app, "btn:engineCheck", bx, y, again, "refresh", 1);
+}
+
 void paintContent(cairo_t* cr, App& app, const m3e::Box& B) {
     PangoLayout* L = pango_cairo_create_layout(cr);
     for (auto& [id, c] : P.controls) c.seen = false;
@@ -1076,6 +1125,11 @@ void paintContent(cairo_t* cr, App& app, const m3e::Box& B) {
     M.dst[0] = {x, y, sideW, bottom - y};
     M.dst[3] = {x + sideW + 16, y, w - sideW - detailW - 32, bottom - y};
     M.dst[2] = {x + w - detailW, y, detailW, bottom - y};
+    if (!P.engine) {
+        paintMissing(cr, L, app, {x, y, w, bottom - y});
+        g_object_unref(L);
+        return;
+    }
     paintSide(cr, L, app, M.dst[0]);
     paintGrid(cr, L, app, M.dst[3]);
     paintDetails(cr, L, app, M.dst[2]);
@@ -1238,6 +1292,7 @@ void grab(App& app) {
 
 void open(App& app, const std::string& connector, bool fromSelector = false) {
     if (P.wanted) return;
+    P.engine = engineInstalled();
     if (fromSelector && !P.surface) {
         // (the selector stays until the panel's first frame, which shows it in its place; it closes then, in draw)
         M.dir = 1;
@@ -1400,6 +1455,8 @@ void activate(App& app, const std::string& id) {
     if (id != "btn:remove") P.armed.clear();
     if (id == "close") close(app);
     else if (id == "morph:back") morphBack(app);
+    else if (id == "btn:enginePage") runDetached({"xdg-open", kEnginePage});
+    else if (id == "btn:engineCheck") { P.engine = engineInstalled(); if (P.engine) { wl::g.libraryLoading = false; wl::loadLibrary(); } }
     else if (id == "clear") { P.query.clear(); if (P.tab == 1) startSearch(); }
     else if (id == "refresh") {
         wl::g.libraryLoading = false;
