@@ -100,8 +100,9 @@ bool bubble(m3e::Canvas& cv, const App& app, const Bubble& b, const m3e::Rgb& bg
     return t < 0.7;
 }
 
-// Everything the selector shows, in its own coordinates (upstream's drawSelector between its frame and its pop).
-void paint(m3e::Canvas& cv, App& app) {
+// Everything the selector shows, in its own coordinates (upstream's drawSelector between its frame and its pop). `bare`: without the
+// see-through fill of its card (the picture the Wallpaper Engine panel grows out of lies on a card of its own, which has that fill).
+void paint(m3e::Canvas& cv, App& app, bool bare = false) {
     Selector& sel = app.sel;
     const int W = kSelW, H = kSelH;
     refreshWallpaperTargets(app);
@@ -110,7 +111,7 @@ void paint(m3e::Canvas& cv, App& app) {
     const m3e::Rgb white{1, 1, 1}, black{0, 0, 0};
     auto col = [&](const char* name) { return role(app, name); };
 
-    cv.fill({0, 0, double(W), double(H)}, kSelRadius, col("surface"), app.cfg.barOpacity / 100.0);
+    if (!bare) cv.fill({0, 0, double(W), double(H)}, kSelRadius, col("surface"), app.cfg.barOpacity / 100.0);
     cv.stroke({0.5, 0.5, W - 1.0, H - 1.0}, kSelRadius, 1, col("outline_variant"), 0.5);
 
     PangoLayout* layout = cv.createLayout();
@@ -600,9 +601,7 @@ bool bloomDrawSelector(App& app) {
     if (!sel.open() || !sel.configured) return true;
     if (g_target.defer([&app] { drawSelector(app); })) return true;
     const int W = kSelW, H = kSelH;
-    // (the Wallpaper Engine panel grows out of a copy of this frame: that one is drawn on the CPU)
-    const m3e::Backend backend = bloomSelectorWantsFrame() ? m3e::Backend::Cpu : bloomRenderer();
-    m3e::Canvas* cv = g_target.begin(backend, W, H, sel.scale.factor(), "bloom-selector");
+    m3e::Canvas* cv = g_target.begin(bloomRenderer(), W, H, sel.scale.factor(), "bloom-selector");
     if (!cv) return true;
     cv->clear();  // (a GPU buffer still holds an older frame)
 
@@ -636,7 +635,21 @@ bool bloomDrawSelector(App& app) {
         cv->popLayer(alpha, move);
     }
 
-    bloomSelectorFrame(app, g_target.cpuPixels());
+    // The Wallpaper Engine panel grows out of a picture of the selector without its card's fill: under it the panel's card has that
+    // fill already, and the two together were darker than either (the background lightened when the selector came back).
+    cairo_surface_t* picture = nullptr;
+    if (bloomSelectorWantsFrame()) {
+        const double scale = frameScale(app);
+        picture = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, hidpi::bufferExtent(W, scale), hidpi::bufferExtent(H, scale));
+        cairo_surface_set_device_scale(picture, scale, scale);
+        cairo_t* cr = mkcr(picture);
+        m3e::CairoCanvas pc(cr);
+        paint(pc, app, true);
+        cairo_destroy(cr);
+        cairo_surface_flush(picture);
+    }
+    bloomSelectorFrame(app, picture);
+    if (picture) cairo_surface_destroy(picture);
     updateBlurRegion(app, sel.surface, sel.blur, W, H, [&](cairo_t* mc) {
         if (grown && rev <= 0.001) return;
         const auto panel = [&] { roundedRect(mc, 0, 0, W, H, kSelRadius); cairo_fill(mc); };
