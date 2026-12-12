@@ -3,6 +3,8 @@
 //  - Cpu: cairo into a shared-memory buffer (src/hidpi.h);
 //  - Gpu: OpenGL ES into dmabufs the compositor shows (src/m3e/gpu.h), when the shell is built with EGL. A frame the GPU cannot take
 //    (no free buffer yet, no device) is drawn on the CPU instead; a surface may mix both kinds of buffer.
+// Frames are paced by the compositor: present() asks for a frame callback and ready() says whether the compositor wants the next
+// frame yet, so a moving surface draws once per refresh of its screen, in step with it.
 // A Target lives as long as its surface: release() before wl_surface_destroy gives the GPU state back (the last surface to let go
 // destroys the context, so no video memory stays taken while nothing draws on the GPU).
 #pragma once
@@ -15,11 +17,21 @@
 #include "gpu.h"
 #endif
 
+#include <chrono>
 #include <optional>
 
 namespace m3e {
 
 enum class Backend { Cpu, Gpu };
+
+// The shell's idle hook: keeps the GPU device ready while the GPU renderer is chosen (src/m3e/gpu.h, keepWarm).
+inline void idle(Backend renderer) {
+#ifdef M3E_HAVE_GPU
+    gpu::keepWarm(renderer == Backend::Gpu);
+#else
+    (void)renderer;
+#endif
+}
 
 // The registry hook's part: the GPU backend needs the compositor's dmabuf global.
 inline void registryGlobal(wl_registry* registry, uint32_t name, const char* interface, uint32_t version) {
@@ -62,11 +74,18 @@ public:
         return &*canvas_;
     }
 
+    // Whether to draw the next frame now: the compositor asked for it (the frame callback of the last one came), or it has been
+    // quiet for 100 ms (a hidden surface gets no callbacks; it still has to reach the end of its animation).
+    bool ready() const {
+        return !callback_ || std::chrono::steady_clock::now() - presentedAt_ > std::chrono::milliseconds(100);
+    }
+
     // Shows the frame on `surface` (attach, damage, viewport, commit). `release` frees a CPU buffer once the compositor is done with it.
     bool present(wl_surface* surface, const hidpi::SurfaceScale& scale, wl_shm* shm, const wl_buffer_listener* release) {
 #ifdef M3E_HAVE_GPU
         if (gpuFrame_) {
             gpuFrame_ = false;
+            requestFrame(surface);
             return gl_.present(surface, scale.viewport, lw_, lh_);
         }
 #endif
@@ -75,6 +94,7 @@ public:
         wl_buffer* buffer = hidpi::buffer(frame_, shm);
         if (!buffer) return false;
         wl_buffer_add_listener(buffer, release, nullptr);
+        requestFrame(surface);
         hidpi::present(surface, buffer, frame_, scale);
         return true;
     }
@@ -88,6 +108,8 @@ public:
     // Before the surface is destroyed: gives the GPU state back.
     void release() {
         abandon();
+        if (callback_) wl_callback_destroy(callback_);
+        callback_ = nullptr;
 #ifdef M3E_HAVE_GPU
         gpuFrame_ = false;
         gl_.detach();
@@ -95,6 +117,19 @@ public:
     }
 
 private:
+    // Asks for the callback that says when the compositor wants the next frame (before the commit that shows this one).
+    void requestFrame(wl_surface* surface) {
+        static const wl_callback_listener listener = {[](void* data, wl_callback* cb, uint32_t) {
+            auto* t = static_cast<Target*>(data);
+            wl_callback_destroy(cb);
+            if (t->callback_ == cb) t->callback_ = nullptr;
+        }};
+        if (callback_) wl_callback_destroy(callback_);
+        callback_ = wl_surface_frame(surface);
+        if (callback_) wl_callback_add_listener(callback_, &listener, this);
+        presentedAt_ = std::chrono::steady_clock::now();
+    }
+
     void finishDrawing() {
         canvas_.reset();
         if (cr_) cairo_destroy(cr_);
@@ -105,6 +140,9 @@ private:
     cairo_t* cr_ = nullptr;
     std::optional<CairoCanvas> canvas_;
     int lw_ = 0, lh_ = 0;
+    wl_callback* callback_ = nullptr;
+
+    std::chrono::steady_clock::time_point presentedAt_{};
 #ifdef M3E_HAVE_GPU
     gpu::GlCanvas gl_;
     bool gpuFrame_ = false;

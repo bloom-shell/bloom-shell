@@ -1027,8 +1027,8 @@ void sbTick(App& app, std::chrono::steady_clock::time_point now, int& timeoutMs)
     moving = S.notifScroll.step(dt) || moving;
     for (auto& [id, sp] : S.sliderShown) moving = sp.step(dt) || moving;
     if (!S.wanted && S.fade.value <= 0.002 && !S.fade.moving()) { destroySidebar(app); return; }
-    // (at most one frame per 8 ms: a pointer sends moves faster than the screen shows them)
-    if ((moving || statusChanged || S.dirty || t - S.lastDraw > 1) && t - S.lastDraw >= 0.008) { S.lastDraw = t; S.dirty = false; drawSidebar(app); }
+    // (a frame when the compositor wants one: once per refresh of the screen, and pointer moves, which come faster, wait for it)
+    if ((moving || statusChanged || S.dirty || t - S.lastDraw > 1) && S.target.ready()) { S.lastDraw = t; S.dirty = false; drawSidebar(app); }
     const int wait = moving || S.dirty || S.pressed.rfind("slider:", 0) == 0 ? 8 : 500;
     timeoutMs = timeoutMs < 0 ? wait : std::min(timeoutMs, wait);
     if (!moving) S.clock.rest();

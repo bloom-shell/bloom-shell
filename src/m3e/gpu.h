@@ -24,8 +24,10 @@
 #include <EGL/eglext.h>
 #include <GLES3/gl3.h>
 
+#include <atomic>
 #include <cstdio>
 #include <string>
+#include <thread>
 #include <unordered_map>
 #include <cstring>
 #include <unistd.h>
@@ -135,6 +137,10 @@ struct Device {
     uint64_t frame = 0;
     int users = 0;
     bool failed = false;  // once the GPU path failed, the surfaces stay on the CPU for the rest of the session
+    // The device is made on a thread of its own (it takes 30-200 ms, mostly the driver), the surfaces drawing on the CPU meanwhile.
+    enum State { kNone, kStarting, kReady, kFailed };
+    std::atomic<int> state{kNone};
+    bool bound = false;  // the context has been current on the main thread (the first time costs NVIDIA ~25 ms)
 };
 
 inline Device& device() {
@@ -210,11 +216,12 @@ inline Device::Texture upload(cairo_surface_t* s, bool mipmaps) {
     return t;
 }
 
-// The texture of a cairo surface, uploaded at its first use and kept until the surface is destroyed.
-inline Device::Texture* pictureTexture(cairo_surface_t* s) {
+// The texture of a cairo surface, uploaded at its first use and kept until the surface is destroyed. `mipmaps`: for pictures drawn
+// smaller than they are (masks are drawn at their size).
+inline Device::Texture* pictureTexture(cairo_surface_t* s, bool mipmaps) {
     Device& d = device();
     if (auto it = d.pictures.find(s); it != d.pictures.end()) return &it->second;
-    Device::Texture t = upload(s, cairo_image_surface_get_format(s) != CAIRO_FORMAT_A8);
+    Device::Texture t = upload(s, mipmaps && cairo_image_surface_get_format(s) != CAIRO_FORMAT_A8);
     if (!t.id) return nullptr;
     if (cairo_surface_set_user_data(s, &kTextureKey, s, onSurfaceGone) != CAIRO_STATUS_SUCCESS) {
         glDeleteTextures(1, &t.id);
@@ -239,6 +246,8 @@ inline void teardown() {
     d.display = EGL_NO_DISPLAY;
     d.context = EGL_NO_CONTEXT;
     d.program = d.vao = 0;
+    d.bound = false;
+    d.state = Device::kNone;
 }
 
 // Turns the GPU path off for the session and gives back what it took.
@@ -295,61 +304,161 @@ inline EGLDisplay openDisplay() {
     return EGL_NO_DISPLAY;
 }
 
-// Takes a user of the device, creating it on the first one. The context is current on success.
-inline bool acquire() {
+// Makes the device (on the device's own thread): display, context, program. On success the context is current on no thread.
+inline bool initFail(const char* what) {
+    std::fprintf(stderr, "bloom: GPU rendering off, %s failed (EGL 0x%x)\n", what, eglGetError());
+    teardown();
+    return false;
+}
+inline bool initDevice() {
     Device& d = device();
-    if (d.failed || !dmabuf()) return false;
-    if (d.display == EGL_NO_DISPLAY) {
-        d.display = openDisplay();
-        if (d.display == EGL_NO_DISPLAY) return fail("finding a graphics card with dmabuf export");
-        d.createImage = reinterpret_cast<PFNEGLCREATEIMAGEKHRPROC>(eglGetProcAddress("eglCreateImageKHR"));
-        d.destroyImage = reinterpret_cast<PFNEGLDESTROYIMAGEKHRPROC>(eglGetProcAddress("eglDestroyImageKHR"));
-        d.exportQuery = reinterpret_cast<PFNEGLEXPORTDMABUFIMAGEQUERYMESAPROC>(eglGetProcAddress("eglExportDMABUFImageQueryMESA"));
-        d.exportImage = reinterpret_cast<PFNEGLEXPORTDMABUFIMAGEMESAPROC>(eglGetProcAddress("eglExportDMABUFImageMESA"));
-        if (!d.createImage || !d.destroyImage || !d.exportQuery || !d.exportImage) return fail("loading the dmabuf export functions");
-        const EGLint contextAttribs[] = {EGL_CONTEXT_MAJOR_VERSION, 3, EGL_NONE};
-        if (!eglBindAPI(EGL_OPENGL_ES_API)) return fail("eglBindAPI");
-        EGLConfig config = EGL_NO_CONFIG_KHR;  // (no surfaces: any config does, none at all where EGL_KHR_no_config_context is there)
-        if (!hasExtension(eglQueryString(d.display, EGL_EXTENSIONS), "EGL_KHR_no_config_context")) {
-            const EGLint configAttribs[] = {EGL_SURFACE_TYPE, EGL_DONT_CARE, EGL_RENDERABLE_TYPE, EGL_OPENGL_ES3_BIT, EGL_NONE};
-            EGLint count = 0;
-            if (!eglChooseConfig(d.display, configAttribs, &config, 1, &count) || count != 1) return fail("eglChooseConfig");
-        }
-        d.context = eglCreateContext(d.display, config, EGL_NO_CONTEXT, contextAttribs);
-        if (d.context == EGL_NO_CONTEXT) return fail("eglCreateContext");
-        if (!eglMakeCurrent(d.display, EGL_NO_SURFACE, EGL_NO_SURFACE, d.context)) return fail("eglMakeCurrent");
-        GLuint vs = compile(GL_VERTEX_SHADER, kVertex), fs = compile(GL_FRAGMENT_SHADER, kFragment);
-        if (!vs || !fs) {
-            if (vs) glDeleteShader(vs);
-            if (fs) glDeleteShader(fs);
-            return fail("compiling the shaders");
-        }
-        d.program = glCreateProgram();
-        glAttachShader(d.program, vs);
-        glAttachShader(d.program, fs);
-        glLinkProgram(d.program);
-        glDeleteShader(vs);
-        glDeleteShader(fs);
-        GLint linked = 0;
-        glGetProgramiv(d.program, GL_LINK_STATUS, &linked);
-        if (!linked) return fail("linking the shaders");
-        glGenVertexArrays(1, &d.vao);
-        auto at = [&](const char* n) { return glGetUniformLocation(d.program, n); };
-        d.uBounds = at("bounds"), d.uTarget = at("target"), d.uMode = at("mode"), d.uRect = at("rect"), d.uRadii = at("radii");
-        d.uColor = at("color"), d.uPicture = at("picture"), d.uChannel = at("channel"), d.uAlpha = at("alpha"), d.uRamp = at("ramp");
-        d.uClipCount = at("clipCount"), d.uClipRects = at("clipRects"), d.uClipRadii = at("clipRadii");
-    } else if (!eglMakeCurrent(d.display, EGL_NO_SURFACE, EGL_NO_SURFACE, d.context)) {
-        return fail("eglMakeCurrent");
+    d.display = openDisplay();
+    if (d.display == EGL_NO_DISPLAY) return initFail("finding a graphics card with dmabuf export");
+    d.createImage = reinterpret_cast<PFNEGLCREATEIMAGEKHRPROC>(eglGetProcAddress("eglCreateImageKHR"));
+    d.destroyImage = reinterpret_cast<PFNEGLDESTROYIMAGEKHRPROC>(eglGetProcAddress("eglDestroyImageKHR"));
+    d.exportQuery = reinterpret_cast<PFNEGLEXPORTDMABUFIMAGEQUERYMESAPROC>(eglGetProcAddress("eglExportDMABUFImageQueryMESA"));
+    d.exportImage = reinterpret_cast<PFNEGLEXPORTDMABUFIMAGEMESAPROC>(eglGetProcAddress("eglExportDMABUFImageMESA"));
+    if (!d.createImage || !d.destroyImage || !d.exportQuery || !d.exportImage) return initFail("loading the dmabuf export functions");
+    const EGLint contextAttribs[] = {EGL_CONTEXT_MAJOR_VERSION, 3, EGL_NONE};
+    if (!eglBindAPI(EGL_OPENGL_ES_API)) return initFail("eglBindAPI");
+    EGLConfig config = EGL_NO_CONFIG_KHR;  // (no surfaces: any config does, none at all where EGL_KHR_no_config_context is there)
+    if (!hasExtension(eglQueryString(d.display, EGL_EXTENSIONS), "EGL_KHR_no_config_context")) {
+        const EGLint configAttribs[] = {EGL_SURFACE_TYPE, EGL_DONT_CARE, EGL_RENDERABLE_TYPE, EGL_OPENGL_ES3_BIT, EGL_NONE};
+        EGLint count = 0;
+        if (!eglChooseConfig(d.display, configAttribs, &config, 1, &count) || count != 1) return initFail("eglChooseConfig");
     }
-    ++d.users;
+    d.context = eglCreateContext(d.display, config, EGL_NO_CONTEXT, contextAttribs);
+    if (d.context == EGL_NO_CONTEXT) return initFail("eglCreateContext");
+    if (!eglMakeCurrent(d.display, EGL_NO_SURFACE, EGL_NO_SURFACE, d.context)) return initFail("eglMakeCurrent");
+    GLuint vs = compile(GL_VERTEX_SHADER, kVertex), fs = compile(GL_FRAGMENT_SHADER, kFragment);
+    if (!vs || !fs) {
+        if (vs) glDeleteShader(vs);
+        if (fs) glDeleteShader(fs);
+        return initFail("compiling the shaders");
+    }
+    d.program = glCreateProgram();
+    glAttachShader(d.program, vs);
+    glAttachShader(d.program, fs);
+    glLinkProgram(d.program);
+    glDeleteShader(vs);
+    glDeleteShader(fs);
+    GLint linked = 0;
+    glGetProgramiv(d.program, GL_LINK_STATUS, &linked);
+    if (!linked) return initFail("linking the shaders");
+    glGenVertexArrays(1, &d.vao);
+    auto at = [&](const char* n) { return glGetUniformLocation(d.program, n); };
+    d.uBounds = at("bounds"), d.uTarget = at("target"), d.uMode = at("mode"), d.uRect = at("rect"), d.uRadii = at("radii");
+    d.uColor = at("color"), d.uPicture = at("picture"), d.uChannel = at("channel"), d.uAlpha = at("alpha"), d.uRamp = at("ramp");
+    d.uClipCount = at("clipCount"), d.uClipRects = at("clipRects"), d.uClipRadii = at("clipRadii");
+    eglMakeCurrent(d.display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
+    eglReleaseThread();
     return true;
 }
 
-// Gives a user back; the last one tears the device down.
+// A first draw in every mode and every way upload() fills a texture, on the thread that will draw (the driver finishes building
+// programs and upload paths when they are first used, per thread: ~100 ms on NVIDIA that would otherwise land on a panel's first frame).
+inline void warmUp() {
+    Device& d = device();
+    GLuint tex = 0, fbo = 0;
+    glGenTextures(1, &tex);
+    glBindTexture(GL_TEXTURE_2D, tex);
+    glTexStorage2D(GL_TEXTURE_2D, 1, GL_RGBA8, 4, 4);
+    glGenFramebuffers(1, &fbo);
+    glBindFramebuffer(GL_FRAMEBUFFER, fbo);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, tex, 0);
+    glViewport(0, 0, 4, 4);
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+    glUseProgram(d.program);
+    glBindVertexArray(d.vao);
+    glUniform2f(d.uTarget, 4, 4);
+    glUniform4f(d.uBounds, 0, 0, 4, 4);
+    glUniform4f(d.uRect, 0, 0, 4, 4);
+    glUniform1i(d.uClipCount, 1);
+    const GLfloat clip[4] = {0, 0, 4, 4}, none[4] = {0, 0, 0, 0};
+    glUniform4fv(d.uClipRects, 1, clip);
+    glUniform4fv(d.uClipRadii, 1, none);
+    for (int mode = 0; mode <= 5; ++mode) {
+        glUniform1i(d.uMode, mode);
+        glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+    }
+    // And every way upload() fills a texture (each costs tens of ms the first time): A8 and ARGB32 from cairo, mipmaps.
+    for (cairo_format_t format : {CAIRO_FORMAT_A8, CAIRO_FORMAT_ARGB32}) {
+        for (bool mipmaps : {false, true}) {
+            cairo_surface_t* sample = cairo_image_surface_create(format, 8, 8);
+            Device::Texture t = upload(sample, mipmaps);
+            cairo_surface_destroy(sample);
+            if (t.id) {
+                glBindTexture(GL_TEXTURE_2D, t.id);
+                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, mipmaps ? GL_LINEAR_MIPMAP_LINEAR : GL_LINEAR);
+                glUniform1i(d.uMode, 4);
+                glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+                glDeleteTextures(1, &t.id);
+            }
+        }
+    }
+    glFinish();
+    glDeleteFramebuffers(1, &fbo);
+    glDeleteTextures(1, &tex);
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+}
+
+// Moves the device on: starts making it, and once it is made binds the context to this (the main) thread. true when it is ready here.
+inline bool advance() {
+    Device& d = device();
+    if (d.failed || !dmabuf()) return false;
+    switch (d.state.load()) {
+    case Device::kNone:
+        d.state = Device::kStarting;
+        std::thread([] {
+            const bool ok = initDevice();
+            device().state = ok ? Device::kReady : Device::kFailed;
+        }).detach();
+        return false;
+    case Device::kStarting:
+        return false;
+    case Device::kFailed:
+        d.failed = true;
+        return false;
+    default:
+        break;
+    }
+    if (!eglBindAPI(EGL_OPENGL_ES_API) || !eglMakeCurrent(d.display, EGL_NO_SURFACE, EGL_NO_SURFACE, d.context)) return fail("eglMakeCurrent");
+    if (!d.bound) warmUp();
+    d.bound = true;
+    return true;
+}
+
+// Takes a user of the device. Until it is ready (made, and bound here) the call gives false and the surface draws on the CPU; then
+// the context is current on this thread and the call gives true.
+inline bool acquire() {
+    if (!advance()) return false;
+    ++device().users;
+    return true;
+}
+
+// The shell's idle hook (every turn of its loop). With the GPU renderer chosen, the device is made and bound ahead of the first surface
+// and kept between surfaces: what stays is the context, about 2 MiB of video memory, and binding a new context to the main thread would
+// cost a visible ~25 ms at a panel's first frame. Without it the device goes as soon as no surface uses it.
+inline void keepWarm(bool wanted) {
+    Device& d = device();
+    if (d.failed) return;
+    if (!wanted) {
+        if (d.users == 0 && d.state == Device::kReady) teardown();
+        return;
+    }
+    if (d.users == 0 && (d.state != Device::kReady || !d.bound)) advance();
+}
+
+// Gives a user back. When the last one goes, so does the video memory the surfaces used (the textures of pictures and texts; each
+// surface frees its own buffers and layers); the context stays for keepWarm, which ends it when the GPU renderer is not wanted.
 inline void releaseDevice() {
     Device& d = device();
     if (d.users <= 0 || --d.users > 0) return;
-    teardown();
+    if (eglMakeCurrent(d.display, EGL_NO_SURFACE, EGL_NO_SURFACE, d.context)) {
+        dropTextures();
+        glFinish();  // (deletions take effect once the GPU is done with the objects)
+    }
 }
 
 // A frame-sized offscreen colour buffer: a group (pushLayer) draws into one.
@@ -475,7 +584,7 @@ public:
     void image(cairo_surface_t* picture, const Box& dest, double alpha, bool) override {
         if (alpha <= 0 || dest.w <= 0 || dest.h <= 0) return;
         flushEscape();
-        Device::Texture* t = pictureTexture(picture);
+        Device::Texture* t = pictureTexture(picture, true);
         if (!t) return;
         Device& d = device();
         glActiveTexture(GL_TEXTURE0);
@@ -494,7 +603,7 @@ public:
     void mask(cairo_surface_t* m, double x, double y, const Rgb& c, double alpha) override {
         if (alpha <= 0) return;
         flushEscape();
-        Device::Texture* t = pictureTexture(m);
+        Device::Texture* t = pictureTexture(m, false);
         if (!t) return;
         double sx = 1, sy = 1;
         cairo_surface_get_device_scale(m, &sx, &sy);

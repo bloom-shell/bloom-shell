@@ -624,6 +624,7 @@ void bloomTick(App& app, std::chrono::steady_clock::time_point now, int& timeout
     const double t = bloomSeconds(now);
     m3e::reducedMotion() = !g_animEnabled;
     auto soon = [&](int ms) { timeoutMs = timeoutMs < 0 ? ms : std::min(timeoutMs, ms); };
+    m3e::idle(bloomRenderer());  // (src/m3e/target.h: the GPU device stays ready while the GPU renderer is chosen)
     bloomMathTick(app, now, timeoutMs);  // (bloom_math.inc: Rechenkern's clock answers and rates)
     bloomCaptureTick(app, now, timeoutMs);  // (bloom_capture.inc: the snip overlay's guide)
     sbTick(app, now, timeoutMs);  // (bloom_sidebar.inc)
