@@ -12,6 +12,8 @@
 
 #include "m3e.h"
 
+#include <vector>
+
 namespace m3e {
 
 // The radii of a rounded rectangle's corners: top-left, top-right, bottom-right, bottom-left (each clamped to fit, as m3e::path does).
@@ -41,6 +43,9 @@ public:
     void fill(const Box& b, double radius, const Rgb& c, double alpha = 1) { fill(b, Corners(radius), c, alpha); }
     // The outline of a rounded rectangle, `width` wide and centred on its edge (cairo_stroke); a ring is one with radius w/2.
     virtual void stroke(const Box& b, const Corners& k, double width, const Rgb& c, double alpha = 1) = 0;
+    // An arc of the circle around (cx, cy) of radius r, from angle a0 to a1 (radians, as cairo_arc: clockwise from +x), stroked
+    // `width` wide with round ends.
+    virtual void arc(double cx, double cy, double r, double a0, double a1, double width, const Rgb& c, double alpha = 1) = 0;
     // `b` filled with `c` whose opacity goes from a0 at (x0, y0) to a1 at (x1, y1) (a linear gradient, padded at its ends).
     virtual void gradient(const Box& b, double x0, double y0, double x1, double y1, const Rgb& c, double a0, double a1) = 0;
     void gradientH(const Box& b, double x0, double x1, const Rgb& c, double a0, double a1) { gradient(b, x0, 0, x1, 0, c, a0, a1); }
@@ -59,6 +64,13 @@ public:
     virtual void pushLayer() = 0;
     virtual void popLayer(double alpha, const Move& move) = 0;
     void popLayer(double alpha) { popLayer(alpha, Move{}); }
+    // popLayer putting the layer down several times, each copy moved and cut to its own rectangle (`clip`, logical units).
+    struct Copy {
+        Box clip;
+        Move move;
+        double alpha = 1;
+    };
+    virtual void popLayer(const std::vector<Copy>& copies) = 0;
     // A layout for this canvas's text (measuring and layout()); the caller unrefs it.
     virtual PangoLayout* createLayout() = 0;
     // A cairo context that draws at the current point of the paint order, for what has no Canvas call yet. Valid until the next
@@ -92,6 +104,7 @@ inline void textInkCentered(Canvas& cv, PangoLayout* layout, const std::string& 
 class CairoCanvas final : public Canvas {
 public:
     using Canvas::popLayer;
+    using Canvas::pushClip;
     explicit CairoCanvas(cairo_t* cr) : cr_(cr) {}
 
     void clear() override {
@@ -113,6 +126,17 @@ public:
         source(cr_, c, alpha);
         cairo_set_line_width(cr_, width);
         cairo_stroke(cr_);
+    }
+    void arc(double cx, double cy, double r, double a0, double a1, double width, const Rgb& c, double alpha) override {
+        if (alpha <= 0 || width <= 0) return;
+        cairo_save(cr_);
+        cairo_new_sub_path(cr_);
+        cairo_arc(cr_, cx, cy, r, a0, a1);
+        cairo_set_line_width(cr_, width);
+        cairo_set_line_cap(cr_, CAIRO_LINE_CAP_ROUND);
+        source(cr_, c, alpha);
+        cairo_stroke(cr_);
+        cairo_restore(cr_);
     }
     void gradient(const Box& b, double x0, double y0, double x1, double y1, const Rgb& c, double a0, double a1) override {
         cairo_pattern_t* p = cairo_pattern_create_linear(x0, y0, x1, y1);
@@ -157,17 +181,36 @@ public:
         cairo_pop_group_to_source(cr_);
         if (!m.identity()) {
             if (m.scale <= 0) return;
-            const double k = 1 / m.scale;  // (the pattern matrix maps the frame back into the layer)
-            cairo_matrix_t mx;
-            cairo_matrix_init(&mx, k, 0, 0, k, m.ox - (m.ox + m.dx) * k, m.oy - (m.oy + m.dy) * k);
-            cairo_pattern_set_matrix(cairo_get_source(cr_), &mx);
+            moveSource(m);
         }
         cairo_paint_with_alpha(cr_, alpha);
+    }
+    void popLayer(const std::vector<Copy>& copies) override {
+        cairo_pattern_t* layer = cairo_pop_group(cr_);
+        for (const Copy& c : copies) {
+            if (c.alpha <= 0 || c.move.scale <= 0) continue;
+            cairo_save(cr_);
+            cairo_rectangle(cr_, c.clip.x, c.clip.y, c.clip.w, c.clip.h);
+            cairo_clip(cr_);
+            cairo_set_source(cr_, layer);
+            moveSource(c.move);
+            cairo_paint_with_alpha(cr_, c.alpha);
+            cairo_restore(cr_);
+        }
+        cairo_pattern_destroy(layer);
     }
     PangoLayout* createLayout() override { return pango_cairo_create_layout(cr_); }
     cairo_t* cairo() override { return cr_; }
 
 private:
+    // The source (a popped layer) put down moved: the pattern matrix maps the frame back into the layer.
+    void moveSource(const Move& m) {
+        const double k = 1 / m.scale;
+        cairo_matrix_t mx;
+        cairo_matrix_init(&mx, k, 0, 0, k, m.ox - (m.ox + m.dx) * k, m.oy - (m.oy + m.dy) * k);
+        cairo_pattern_set_matrix(cairo_get_source(cr_), &mx);
+    }
+
     cairo_t* cr_;
 };
 

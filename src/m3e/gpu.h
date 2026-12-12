@@ -48,7 +48,8 @@ void main() {
 constexpr const char* kFragment = R"(#version 300 es
 precision highp float;
 uniform vec2 target;
-uniform int mode;          // 0 rounded rectangle, 1 layer, 2 cairo upload, 3 tinted mask, 4 picture, 5 linear gradient
+uniform int mode;          // 0 rounded rectangle, 1 layer, 2 cairo upload, 3 tinted mask, 4 picture, 5 linear gradient, 6 arc
+                           // (mode 6: rect = centre, radius, half the width; radii = the middle's direction, sin and cos of half the sweep)
 uniform vec4 rect;         // modes 0, 3, 4, 5: the rectangle (x, y, w, h), device pixels, y down
 uniform vec4 radii;        // mode 0: its corner radii (top-left, top-right, bottom-right, bottom-left), device pixels, clamped
 uniform float ring;        // mode 0: 0 fills it, else the width of its outline (centred on the edge), device pixels
@@ -76,6 +77,13 @@ float roundedBox(vec2 p, vec4 r, vec4 k) {
     vec2 q = abs(p - (r.xy + halfSize)) - halfSize + rad;
     return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - rad;
 }
+// Signed distance from `p` to an arc stroke (iq's sdArc, turned so the arc's middle points along +y).
+float arcDistance(vec2 p, vec4 a, vec4 d) {
+    vec2 q = p - a.xy;
+    q = vec2(abs(q.x * d.y - q.y * d.x), dot(q, d.xy));
+    vec2 sc = d.zw;
+    return ((sc.y * q.x > sc.x * q.y) ? length(q - sc * a.z) : abs(length(q) - a.z)) - a.w;
+}
 float coverage(vec2 p, vec4 r, vec4 k) { return clamp(0.5 - roundedBox(p, r, k), 0.0, 1.0); }
 
 void main() {
@@ -98,6 +106,8 @@ void main() {
         vec4 t = texture(picture, (p - rect.xy) / rect.zw).bgra;
         if (channel == 2) t.a = 1.0;
         pixel = t * (alpha * clip);
+    } else if (mode == 6) {
+        pixel = color * (clamp(0.5 - arcDistance(p, rect, radii), 0.0, 1.0) * clip);
     } else {
         vec2 dir = ramp.zw - ramp.xy;
         float a = mix(rampAlpha.x, rampAlpha.y, clamp(dot(p - ramp.xy, dir) / max(dot(dir, dir), 1e-6), 0.0, 1.0));
@@ -491,6 +501,7 @@ struct ScreenBuffer {
 class GlCanvas final : public Canvas {
 public:
     using Canvas::popLayer;
+    using Canvas::pushClip;
     static constexpr size_t kMaxClips = 4;  // (the size of the shader's clip arrays)
 
     GlCanvas() = default;
@@ -594,6 +605,20 @@ public:
         glUniform4f(d.uColor, float(c.r) * a, float(c.g) * a, float(c.b) * a, a);
         const double out = width / 2 * scale_ + 1;
         quad(b.x * scale_ - out, b.y * scale_ - out, b.w * scale_ + 2 * out, b.h * scale_ + 2 * out);
+    }
+
+    void arc(double cx, double cy, double r, double a0, double a1, double width, const Rgb& c, double alpha) override {
+        if (alpha <= 0 || width <= 0) return;
+        flushEscape();
+        Device& d = device();
+        const float a = float(std::min(alpha, 1.0));
+        const double mid = (a0 + a1) / 2, half = std::clamp(std::abs(a1 - a0) / 2, 0.0, M_PI);
+        glUniform1i(d.uMode, 6);
+        glUniform4f(d.uRect, float(cx * scale_), float(cy * scale_), float(r * scale_), float(width / 2 * scale_));
+        glUniform4f(d.uRadii, float(std::cos(mid)), float(std::sin(mid)), float(std::sin(half)), float(std::cos(half)));
+        glUniform4f(d.uColor, float(c.r) * a, float(c.g) * a, float(c.b) * a, a);
+        const double out = (r + width / 2) * scale_ + 1;
+        quad(cx * scale_ - out, cy * scale_ - out, 2 * out, 2 * out);
     }
 
     void gradient(const Box& b, double x0, double y0, double x1, double y1, const Rgb& c, double a0, double a1) override {
@@ -729,23 +754,18 @@ public:
     }
 
     void popLayer(double alpha, const Move& m) override {
-        flushEscape();
-        if (depth_ <= 0) return;
-        --depth_;
-        glBindFramebuffer(GL_FRAMEBUFFER, depth_ > 0 ? layers_[depth_ - 1].fbo : current_->fbo);
-        if (alpha <= 0 || m.scale <= 0) return;
-        const Layer& l = layers_[depth_];
-        Device& d = device();
-        glBindTexture(GL_TEXTURE_2D, l.texture);
-        const bool moved = !m.identity();
-        const GLint filter = moved ? GL_LINEAR : GL_NEAREST;
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, filter);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, filter);
-        const double ox = m.ox * scale_, oy = m.oy * scale_;
-        glUniform3f(d.uMove, float(m.scale), float(ox * (1 - m.scale) + m.dx * scale_), float(oy * (1 - m.scale) + m.dy * scale_));
-        const int in = moved && (l.cw < pw_ || l.ch < ph_) ? 1 : 0;  // (the outer pixel of a partial clear is only padding)
-        glUniform4f(d.uLayerRect, float(l.cx + in), float(l.cy + in), float(l.cw - 2 * in), float(l.ch - 2 * in));
-        composite(1, alpha);
+        if (!leaveLayer()) return;
+        putLayer(layers_[depth_], alpha, m);
+    }
+
+    void popLayer(const std::vector<Copy>& copies) override {
+        if (!leaveLayer()) return;
+        for (const Copy& c : copies) {
+            if (c.alpha <= 0 || c.clip.w <= 0 || c.clip.h <= 0) continue;
+            pushClip(c.clip);
+            putLayer(layers_[depth_], c.alpha, c.move);
+            popClip();
+        }
     }
 
     cairo_t* cairo() override {
@@ -782,6 +802,31 @@ private:
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
         return t;
+    }
+
+    // Back to what the layer is put down on.
+    bool leaveLayer() {
+        flushEscape();
+        if (depth_ <= 0) return false;
+        --depth_;
+        glBindFramebuffer(GL_FRAMEBUFFER, depth_ > 0 ? layers_[depth_ - 1].fbo : current_->fbo);
+        return true;
+    }
+
+    // Puts the layer down with `alpha`, moved (sampled smoothly then; only what was cleared at pushLayer shows).
+    void putLayer(const Layer& l, double alpha, const Move& m) {
+        if (alpha <= 0 || m.scale <= 0) return;
+        Device& d = device();
+        glBindTexture(GL_TEXTURE_2D, l.texture);
+        const bool moved = !m.identity();
+        const GLint filter = moved ? GL_LINEAR : GL_NEAREST;
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, filter);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, filter);
+        const double ox = m.ox * scale_, oy = m.oy * scale_;
+        glUniform3f(d.uMove, float(m.scale), float(ox * (1 - m.scale) + m.dx * scale_), float(oy * (1 - m.scale) + m.dy * scale_));
+        const int in = moved && (l.cw < pw_ || l.ch < ph_) ? 1 : 0;  // (the outer pixel of a partial clear is only padding)
+        glUniform4f(d.uLayerRect, float(l.cx + in), float(l.cy + in), float(l.cw - 2 * in), float(l.ch - 2 * in));
+        composite(1, alpha);
     }
 
     static void deleteLayer(Layer& l) {
