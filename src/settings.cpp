@@ -53,22 +53,12 @@
 #include "xdg-shell-client-protocol.h"
 #include "hidpi.h"
 #include "framepace.h"
-
-static cairo_t* mkcr(cairo_surface_t* s) {
-    static cairo_font_options_t* fo = nullptr;
-    if (!fo) {
-        fo = cairo_font_options_create();
-        cairo_font_options_set_antialias(fo, CAIRO_ANTIALIAS_GRAY);
-        cairo_font_options_set_hint_style(fo, CAIRO_HINT_STYLE_SLIGHT);
-        cairo_font_options_set_hint_metrics(fo, CAIRO_HINT_METRICS_OFF);
-    }
-    cairo_t* c = cairo_create(s);
-    cairo_set_font_options(c, fo);
-    return c;
-}
+#include "m3e/pen.h"  // (bloom-shell: drawn through m3e::Canvas, on the CPU or the GPU; mkcr comes from cairoutil.h)
+#include "m3e/target.h"
 
 namespace {
 using Clock = std::chrono::steady_clock;
+using m3e::Pen;  // (bloom-shell: the drawing functions take a Pen, cairo-shaped, src/m3e/pen.h)
 
 struct Color { double r = 0, g = 0, b = 0; };
 struct Rect {
@@ -2051,7 +2041,7 @@ void sendSet(const std::string& key, const std::string& value) {
     g.configStamp = 0;
 }
 
-void rrect(cairo_t* cr, double x, double y, double w, double h, double r) {
+void rrect(Pen* cr, double x, double y, double w, double h, double r) {
     r = std::min(r, std::min(w, h) / 2);
     cairo_new_sub_path(cr);
     cairo_arc(cr, x + w - r, y + r, r, -M_PI / 2, 0);
@@ -2063,7 +2053,7 @@ void rrect(cairo_t* cr, double x, double y, double w, double h, double r) {
 // A clip to the current path for a stack of layers, cut once (same idea as in the shell, src/parts/04_theme_config.inc): clipping each
 // layer separately leaves a fringe of the layers underneath along the anti-aliased edge of a curve.
 struct ClipGroup { cairo_path_t* path = nullptr; };
-inline void beginClipGroup(cairo_t* cr, ClipGroup& g) {
+inline void beginClipGroup(Pen* cr, ClipGroup& g) {
     g.path = cairo_copy_path(cr);
     double x1 = 0, y1 = 0, x2 = 0, y2 = 0;
     cairo_path_extents(cr, &x1, &y1, &x2, &y2);
@@ -2072,7 +2062,7 @@ inline void beginClipGroup(cairo_t* cr, ClipGroup& g) {
     cairo_clip(cr);
     cairo_push_group(cr);
 }
-inline void endClipGroup(cairo_t* cr, ClipGroup& g) {
+inline void endClipGroup(Pen* cr, ClipGroup& g) {
     cairo_pop_group_to_source(cr);
     cairo_new_path(cr);
     cairo_append_path(cr, g.path);
@@ -2080,7 +2070,7 @@ inline void endClipGroup(cairo_t* cr, ClipGroup& g) {
     cairo_path_destroy(g.path);
     g.path = nullptr;
 }
-void src(cairo_t* cr, const Color& c, double a = 1) { cairo_set_source_rgba(cr, c.r, c.g, c.b, a); }
+void src(Pen* cr, const Color& c, double a = 1) { cairo_set_source_rgba(cr, c.r, c.g, c.b, a); }
 Color mix(const Color& a, const Color& b, double p) { return {a.r * p + b.r * (1 - p), a.g * p + b.g * (1 - p), a.b * p + b.b * (1 - p)}; }
 
 std::string g_face;  // when set, text is drawn in this family (the font choices of the text widget show each name in its own letters)
@@ -2107,8 +2097,8 @@ void measure(const std::string& s, double px, bool bold, double wrap, double& w,
     h = ih;
     bloomMeasureStore(s, px, bold, wrap, w, h);
 }
-void textFit(cairo_t* cr, const std::string& s, double x, double y, double w, double px, bool bold, const Color& c, double alpha);
-double text(cairo_t* cr, const std::string& s, double x, double y, double px, bool bold, const Color& c, double wrap = 0, double alpha = 1) {
+void textFit(Pen* cr, const std::string& s, double x, double y, double w, double px, bool bold, const Color& c, double alpha);
+double text(Pen* cr, const std::string& s, double x, double y, double px, bool bold, const Color& c, double wrap = 0, double alpha = 1) {
     PangoLayout* l = pango_cairo_create_layout(cr);
     setFont(l, px, bold);
     if (wrap > 0) { pango_layout_set_width(l, static_cast<int>(wrap * PANGO_SCALE)); pango_layout_set_wrap(l, PANGO_WRAP_WORD_CHAR); }
@@ -2144,7 +2134,7 @@ cairo_surface_t* iconMask(const std::string& name, int size, bool bold = false) 
     return mask;
 }
 // Masks an icon cached at `px` real pixels into a size x size logical box (px > size on a fractionally scaled window, hidpi.h).
-void maskIconBox(cairo_t* cr, cairo_surface_t* m, double x, double y, int size, int px) {
+void maskIconBox(Pen* cr, cairo_surface_t* m, double x, double y, int size, int px) {
     if (px == size) { cairo_mask_surface(cr, m, x, y); return; }
     cairo_save(cr);
     cairo_translate(cr, x, y);
@@ -2152,7 +2142,7 @@ void maskIconBox(cairo_t* cr, cairo_surface_t* m, double x, double y, int size, 
     cairo_mask_surface(cr, m, 0, 0);
     cairo_restore(cr);
 }
-void icon(cairo_t* cr, const std::string& name, double x, double y, int size, const Color& c, bool bold = false) {
+void icon(Pen* cr, const std::string& name, double x, double y, int size, const Color& c, bool bold = false) {
     const int px = hidpi::bufferExtent(size, hidpi::scaleOf(cr));
     cairo_surface_t* m = iconMask(name, px, bold);
     if (!m) return;
@@ -2160,7 +2150,7 @@ void icon(cairo_t* cr, const std::string& name, double x, double y, int size, co
     maskIconBox(cr, m, x, y, size, px);
 }
 
-void shapePath(cairo_t* cr, const std::string& name, double x, double y, double size);
+void shapePath(Pen* cr, const std::string& name, double x, double y, double size);
 
 void rgbToHsl(const Color& c, double& h, double& s, double& l) {
     const double mx = std::max({c.r, c.g, c.b}), mn = std::min({c.r, c.g, c.b}), d = mx - mn;
@@ -2185,7 +2175,7 @@ Color hslToRgb(double h, double s, double l) {
 }
 
 // The small fake picture of a style card: a window in the dark or light colors, or the shape of the window switcher.
-void drawStyleMock(cairo_t* cr, const std::string& key, const std::string& value, double x, double y, double w, double h) {
+void drawStyleMock(Pen* cr, const std::string& key, const std::string& value, double x, double y, double w, double h) {
     const Color prim = g.color("primary"), onS = g.color("on_surface");
     auto bar = [&](double bx, double by, double bw, double bh, const Color& c, double a) { rrect(cr, bx, by, bw, bh, bh / 2); src(cr, c, a); cairo_fill(cr); };
     cairo_save(cr);
@@ -2238,7 +2228,7 @@ void drawStyleMock(cairo_t* cr, const std::string& key, const std::string& value
     cairo_restore(cr);
 }
 
-void drawWidgetPreview(cairo_t* cr, const std::string& id, double x, double y, double w, double h) {
+void drawWidgetPreview(Pen* cr, const std::string& id, double x, double y, double w, double h) {
     auto bar = [&](double bx, double by, double bw, double bh, const Color& c, double a) { rrect(cr, bx, by, bw, bh, bh / 2); src(cr, c, a); cairo_fill(cr); };
     auto disc = [&](double cx, double cy, double r, const Color& c, double a) { cairo_new_sub_path(cr); cairo_arc(cr, cx, cy, r, 0, 2 * M_PI); src(cr, c, a); cairo_fill(cr); };
     const Color onS = g.color("on_surface"), prim = g.color("primary"), outl = g.color("outline");
@@ -2411,7 +2401,7 @@ std::map<std::string, std::vector<double>> loadShapes() {
     }
     return out;
 }
-void shapePath(cairo_t* cr, const std::string& name, double x, double y, double size) {
+void shapePath(Pen* cr, const std::string& name, double x, double y, double size) {
     static const auto all = loadShapes();
     auto it = all.find(name);
     if (it == all.end()) return;
@@ -3078,7 +3068,7 @@ std::string compositorVersionLine(std::string& second) {
     second = std::getenv("WAYLAND_DISPLAY") ? "Wayland" : "X11";
     return name;
 }
-void drawCompositorPlaceholder(cairo_t* cr) {
+void drawCompositorPlaceholder(Pen* cr) {
     static std::string line1, line2;
     if (line1.empty()) line1 = compositorVersionLine(line2);
     const std::string name = compositorName();
@@ -3099,7 +3089,7 @@ void drawCompositorPlaceholder(cairo_t* cr) {
 }
 
 constexpr int kAboutDotsOpt = 7;  // the "Update Dots" button's hit (the Updates tile has none)
-void drawAbout(cairo_t* cr, double scroll, bool live, bool hotTile, bool hotDots) {
+void drawAbout(Pen* cr, double scroll, bool live, bool hotTile, bool hotDots) {
     std::vector<AboutTile> tiles;
     double heroY = 0;
     aboutLayout(tiles, heroY);
@@ -3358,7 +3348,7 @@ double edChipW(const std::string& id) {
     measure(m ? m->label : id, 14, false, 0, tw, th);
     return tw + 52;
 }
-void drawDisplayMap(cairo_t* cr, int rowIdx, const Rect& canvas, double oy, bool live) {
+void drawDisplayMap(Pen* cr, int rowIdx, const Rect& canvas, double oy, bool live) {
     const Color primary = g.color("primary"), onSurface = g.color("on_surface"), variant = g.color("on_surface_variant");
     rrect(cr, canvas.x, canvas.y + oy, canvas.w, canvas.h, 20);
     src(cr, g.color("surface_container"));
@@ -3860,7 +3850,7 @@ std::string valStr(const Row& r) {
 
 Rect sliderTrack(const RowLayout& rl) { return {rl.ctrlX, rl.ctrl.y, std::max(40.0, rl.ctrlW - 76), rl.ctrl.h}; }
 
-void roundedRectCornersS(cairo_t* cr, double x, double y, double w, double h, double tl, double tr, double br, double bl) {
+void roundedRectCornersS(Pen* cr, double x, double y, double w, double h, double tl, double tr, double br, double bl) {
     cairo_new_sub_path(cr);
     cairo_arc(cr, x + w - tr, y + tr, tr, -M_PI / 2, 0);
     cairo_arc(cr, x + w - br, y + h - br, br, 0, M_PI / 2);
@@ -3870,6 +3860,7 @@ void roundedRectCornersS(cairo_t* cr, double x, double y, double w, double h, do
 }
 
 framepace::Pacer g_pace;  // draws at the screen's refresh rate (src/framepace.h)
+m3e::Target& g_target = *new m3e::Target;  // (bloom-shell: the frames, on the CPU or the GPU: Settings > renderer)
 Elastic g_scrollEl, g_searchEl;  // the rubber band at the ends of a page / of the search results (g.scroll stays the real position)
 
 // A dropdown list with more than kSplitSearchMin options gets a search field at its top (M3: a text field inside the menu).
@@ -3904,7 +3895,7 @@ void splitOpenReset() {
     g_splitKb = false;
 }
 
-void drawPageBody(cairo_t* cr, int pi, double scroll, bool live) {
+void drawPageBody(Pen* cr, int pi, double scroll, bool live) {
     const Page& pg = g.pages[pi];
     const Layout L = layoutPage(pi);
     const auto hitCopy = [](int i) { Hit h; h.row = -2; if (i >= 0 && i < static_cast<int>(g.hits.size())) h = g.hits[i]; return h; };
@@ -4731,7 +4722,7 @@ void drawPageBody(cairo_t* cr, int pi, double scroll, bool live) {
     }
 }
 
-void drawPageHeader(cairo_t* cr, int pi, double scroll, bool live) {
+void drawPageHeader(Pen* cr, int pi, double scroll, bool live) {
     const Page& pg = g.pages[pi];
     const auto hitCopy = [](int i) { Hit h; h.row = -2; if (i >= 0 && i < static_cast<int>(g.hits.size())) h = g.hits[i]; return h; };
     const Hit hv = hitCopy(g.hoverHit);
@@ -4810,14 +4801,14 @@ void drawPageHeader(cairo_t* cr, int pi, double scroll, bool live) {
     }
 }
 
-void drawPage(cairo_t* cr, int pi, double scroll, bool live) {
+void drawPage(Pen* cr, int pi, double scroll, bool live) {
     const HitKeep keep = bloomKeepHits(live);
     drawPageBody(cr, pi, scroll, live);
     drawPageHeader(cr, pi, scroll, live);
     bloomRemapHits(keep);
 }
 
-void drawDragGhost(cairo_t* cr) {
+void drawDragGhost(Pen* cr) {
     if (!g.drag.on || !g.drag.moved) return;
     const double lx = g.px - (kMargin + kSideW + kGap), ly = g.py - kMargin;
     const ModInfo* m = modInfo(g.drag.id);
@@ -5070,7 +5061,7 @@ double searchFlash(int pi, int ri) {  // 0..1: how strongly the row found by the
 }
 bool searchFlashing() { return g.flashRow >= 0 && std::chrono::duration<double>(Clock::now() - g.flashAt).count() < 1.3; }
 
-double textRaw(cairo_t* cr, const std::string& s, double x, double y, double px, bool bold, const Color& c, double alpha = 1) {
+double textRaw(Pen* cr, const std::string& s, double x, double y, double px, bool bold, const Color& c, double alpha = 1) {
     PangoLayout* l = pango_cairo_create_layout(cr);
     setFont(l, px, bold);
     pango_layout_set_text(l, s.c_str(), static_cast<int>(s.size()));  // (with a length: not looked up in the language catalog)
@@ -5082,7 +5073,7 @@ double textRaw(cairo_t* cr, const std::string& s, double x, double y, double px,
     g_object_unref(l);
     return h;
 }
-void textFit(cairo_t* cr, const std::string& s, double x, double y, double w, double px, bool bold, const Color& c, double alpha = 1) {
+void textFit(Pen* cr, const std::string& s, double x, double y, double w, double px, bool bold, const Color& c, double alpha = 1) {
     PangoLayout* l = pango_cairo_create_layout(cr);
     setFont(l, px, bold);
     pango_layout_set_width(l, static_cast<int>(w * PANGO_SCALE));
@@ -5095,7 +5086,7 @@ void textFit(cairo_t* cr, const std::string& s, double x, double y, double w, do
 }
 
 // The matches, in the card in place of the page (card coordinates).
-void drawSearchResults(cairo_t* cr) {
+void drawSearchResults(Pen* cr) {
     const Color onSurface = g.color("on_surface"), variant = g.color("on_surface_variant");
     text(cr, "Search", kPadX, 40 - 18, 30, true, onSurface);
     if (g_searchHits.empty()) {
@@ -5126,7 +5117,7 @@ void drawSearchResults(cairo_t* cr) {
 }
 
 // The search icon, and the pill it grows into (window coordinates).
-void drawSearchPill(cairo_t* cr) {
+void drawSearchPill(Pen* cr) {
     const Rect s = searchRect();
     const double t = std::min(1.0, searchT());
     const Color onSurface = g.color("on_surface"), variant = g.color("on_surface_variant"), primary = g.color("primary");
@@ -5191,15 +5182,11 @@ void render() {
     g_galMade = 0;
     syncTabAnims();
     const int W = g.width, H = g.height;
-    hidpi::Frame hf;
-    if (!hidpi::begin(hf, W, H, g.scale.factor(), "bloom-settings")) return;
-    cairo_surface_t* surf = hf.surface;
-    cairo_t* cr = mkcr(surf);
-
-    cairo_set_operator(cr, CAIRO_OPERATOR_SOURCE);
-    cairo_set_source_rgba(cr, 0, 0, 0, 0);
-    cairo_paint(cr);
-    cairo_set_operator(cr, CAIRO_OPERATOR_OVER);
+    m3e::Canvas* canvas = g_target.begin(g.val["renderer"] == "gpu" ? m3e::Backend::Gpu : m3e::Backend::Cpu, W, H, g.scale.factor(), "bloom-settings");
+    if (!canvas) return;
+    canvas->clear();
+    std::optional<Pen> pen(std::in_place, *canvas, W, H, g.scale.factor(), !g_target.onGpu());
+    Pen* cr = &*pen;
     rrect(cr, 0, 0, W, H, 36);
     src(cr, g.color("background"));
     cairo_fill(cr);
@@ -5344,12 +5331,9 @@ void render() {
         icon(cr, closebutton::kIcon, c.x + 9, c.y + 9, 22, g.color(g.hoverClose ? "on_surface" : "on_surface_variant"));
     }
     drawSearchPill(cr);
-    cairo_destroy(cr);
-    wl_buffer* buf = hidpi::buffer(hf, g.shm);
-    if (!buf) return;
-    wl_buffer_add_listener(buf, &kBufferListener, nullptr);
+    pen.reset();
     g_pace.request(g.surface);
-    hidpi::present(g.surface, buf, hf, g.scale);
+    if (!g_target.present(g.surface, g.scale, g.shm, &kBufferListener)) return;
     g.dirty = false;
     if (!g.drag.on && g.dragHit < 0 && g.animT >= 1) motion();
 }
@@ -6170,6 +6154,7 @@ void onSeatName(void*, wl_seat*, const char*) {}
 const wl_seat_listener kSeatListener = {onSeatCaps, onSeatName};
 
 void onGlobal(void*, wl_registry* reg, uint32_t name, const char* iface, uint32_t version) {
+    m3e::registryGlobal(reg, name, iface, version);  // (bloom-shell: the dmabuf global of the GPU renderer)
     if (g.tablet.global(reg, name, iface)) return;
     if (!std::strcmp(iface, wl_compositor_interface.name)) g.compositor = static_cast<wl_compositor*>(wl_registry_bind(reg, name, &wl_compositor_interface, std::min(version, 4u)));
     else if (!std::strcmp(iface, wl_shm_interface.name)) g.shm = static_cast<wl_shm*>(wl_registry_bind(reg, name, &wl_shm_interface, 1));
@@ -6371,11 +6356,13 @@ int main() {
             }
         }
         if (g_scrollEl.step() | g_searchEl.step()) g.dirty = true;
+        m3e::idle(g.val["renderer"] == "gpu" ? m3e::Backend::Gpu : m3e::Backend::Cpu);  // (bloom-shell: the GPU device made ahead, src/m3e/target.h)
         if (g.dirty) render();
     }
 
     if (g.focusRow >= 0) commitText();
     g.tablet.shutdown();
+    g_target.release();  // (bloom-shell)
     wl_display_disconnect(g.display);
     return 0;
 }

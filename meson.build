@@ -88,7 +88,7 @@ executable('bloom', 'src/main.cpp', 'src/notify_dbus.c', 'src/tray_dbus.c', 'src
 
 executable('bloom-settings', 'src/settings.cpp', generated,
   cpp_args: wallpaper_egl_args,
-  dependencies: [wayland_client, pangocairo, pangoft2, fontconfig, gdkpixbuf, rsvg, xkb],
+  dependencies: [wayland_client, pangocairo, pangoft2, fontconfig, gdkpixbuf, rsvg, xkb, threads] + wallpaper_egl_deps,
   install: false)
 
 text_input_xml = wp_dir + '/unstable/text-input/text-input-unstable-v3.xml'

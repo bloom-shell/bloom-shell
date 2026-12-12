@@ -346,7 +346,7 @@ CollageDims collageDims(double w, const std::string& desc) {
     return d;
 }
 
-void drawCollageGrid(cairo_t* cr, const CollageDims& d, double gy, double oy, bool live, int rowIdx) {
+void drawCollageGrid(Pen* cr, const CollageDims& d, double gy, double oy, bool live, int rowIdx) {
     const std::string sig = collageSignature(currentTree());
     const auto& presets = collagePresetTrees();
     const Color primary = g.color("primary"), chip = g.color("surface_container_highest"), onSurface = g.color("on_surface");
@@ -373,7 +373,7 @@ void drawCollageGrid(cairo_t* cr, const CollageDims& d, double gy, double oy, bo
     }
 }
 
-void drawCollageTile(cairo_t* cr, const CRect& t, double oy, bool live, int rowIdx, int primaryId) {
+void drawCollageTile(Pen* cr, const CRect& t, double oy, bool live, int rowIdx, int primaryId) {
     const Color primary = g.color("primary"), onPrimary = g.color("on_primary"), onSurface = g.color("on_surface");
     const Color chip = g.color("surface_container_highest");
     const double ux = t.x + 4, uy = t.y + 4, w = t.w - 8, h = t.h - 8, dy = uy + oy;
@@ -404,7 +404,7 @@ void drawCollageTile(cairo_t* cr, const CRect& t, double oy, bool live, int rowI
     icon(cr, "close-circle", xX + 5, xY + 5, 16, onSurface, false);
 }
 
-void drawCollagePreview(cairo_t* cr, const CollageDims& d, double x0, double y0, double oy, bool live, int rowIdx) {
+void drawCollagePreview(Pen* cr, const CollageDims& d, double x0, double y0, double oy, bool live, int rowIdx) {
     CNode cur = currentTree();
     std::vector<CRect> tiles;
     collageRects(cur, x0, y0, d.pvW, d.pvH, tiles);
@@ -412,7 +412,7 @@ void drawCollagePreview(cairo_t* cr, const CollageDims& d, double x0, double y0,
     for (const CRect& t : tiles) drawCollageTile(cr, t, oy, live, rowIdx, primaryId);
 }
 
-void drawCollageRow(cairo_t* cr, int rowIdx, const Row& r, const RowLayout& rl, double oy, bool live, double w) {
+void drawCollageRow(Pen* cr, int rowIdx, const Row& r, const RowLayout& rl, double oy, bool live, double w) {
     const CollageDims d = collageDims(w, descOf(r));
     const Color variant = g.color("on_surface_variant"), onSurface = g.color("on_surface");
     text(cr, descOf(r), kPadX, rl.y + oy + 22, 12.5, false, variant, w);
