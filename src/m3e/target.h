@@ -18,6 +18,7 @@
 #endif
 
 #include <chrono>
+#include <functional>
 #include <optional>
 
 namespace m3e {
@@ -80,6 +81,29 @@ public:
         return !callback_ || std::chrono::steady_clock::now() - presentedAt_ > std::chrono::milliseconds(100);
     }
 
+    // For a surface drawn on events (hover, typing) rather than every refresh: while the compositor has not asked for the next frame
+    // yet, keeps `paint` (the latest one wins) to run when it does and returns true; false: paint now.
+    bool defer(std::function<void()> paint) {
+        if (ready()) return false;
+        pending_ = std::move(paint);
+        return true;
+    }
+
+    // Whether the frame being drawn is on the GPU.
+    bool onGpu() const {
+#ifdef M3E_HAVE_GPU
+        return gpuFrame_;
+#else
+        return false;
+#endif
+    }
+    // The pixels of a CPU frame being drawn (nullptr on the GPU): for a copy of the picture.
+    cairo_surface_t* cpuPixels() {
+        if (!cr_) return nullptr;
+        cairo_surface_flush(frame_.surface);
+        return frame_.surface;
+    }
+
     // Shows the frame on `surface` (attach, damage, viewport, commit). `release` frees a CPU buffer once the compositor is done with it.
     bool present(wl_surface* surface, const hidpi::SurfaceScale& scale, wl_shm* shm, const wl_buffer_listener* release) {
 #ifdef M3E_HAVE_GPU
@@ -110,6 +134,7 @@ public:
         abandon();
         if (callback_) wl_callback_destroy(callback_);
         callback_ = nullptr;
+        pending_ = {};
 #ifdef M3E_HAVE_GPU
         gpuFrame_ = false;
         gl_.detach();
@@ -122,7 +147,11 @@ private:
         static const wl_callback_listener listener = {[](void* data, wl_callback* cb, uint32_t) {
             auto* t = static_cast<Target*>(data);
             wl_callback_destroy(cb);
-            if (t->callback_ == cb) t->callback_ = nullptr;
+            if (t->callback_ != cb) return;
+            t->callback_ = nullptr;
+            auto paint = std::move(t->pending_);
+            t->pending_ = {};
+            if (paint) paint();
         }};
         if (callback_) wl_callback_destroy(callback_);
         callback_ = wl_surface_frame(surface);
@@ -141,6 +170,7 @@ private:
     std::optional<CairoCanvas> canvas_;
     int lw_ = 0, lh_ = 0;
     wl_callback* callback_ = nullptr;
+    std::function<void()> pending_;
 
     std::chrono::steady_clock::time_point presentedAt_{};
 #ifdef M3E_HAVE_GPU

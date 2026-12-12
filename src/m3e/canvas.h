@@ -15,6 +15,13 @@
 namespace m3e {
 
 // The radii of a rounded rectangle's corners: top-left, top-right, bottom-right, bottom-left (each clamped to fit, as m3e::path does).
+// How popLayer puts a layer down: scaled by `scale` about (ox, oy), then moved by (dx, dy), in logical units (a popup's grow, a tooltip's
+// spring). The default puts it where it was drawn.
+struct Move {
+    double scale = 1, ox = 0, oy = 0, dx = 0, dy = 0;
+    bool identity() const { return scale == 1 && dx == 0 && dy == 0; }
+};
+
 struct Corners {
     double tl = 0, tr = 0, br = 0, bl = 0;
     Corners(double r = 0) : tl(r), tr(r), br(r), bl(r) {}
@@ -32,8 +39,11 @@ public:
     // A rounded rectangle (m3e::fill); a circle is one with radius w/2.
     virtual void fill(const Box& b, const Corners& k, const Rgb& c, double alpha = 1) = 0;
     void fill(const Box& b, double radius, const Rgb& c, double alpha = 1) { fill(b, Corners(radius), c, alpha); }
-    // `b` filled with `c` whose opacity goes from a0 at x0 to a1 at x1 (a horizontal linear gradient, padded at its ends).
-    virtual void gradientH(const Box& b, double x0, double x1, const Rgb& c, double a0, double a1) = 0;
+    // The outline of a rounded rectangle, `width` wide and centred on its edge (cairo_stroke); a ring is one with radius w/2.
+    virtual void stroke(const Box& b, const Corners& k, double width, const Rgb& c, double alpha = 1) = 0;
+    // `b` filled with `c` whose opacity goes from a0 at (x0, y0) to a1 at (x1, y1) (a linear gradient, padded at its ends).
+    virtual void gradient(const Box& b, double x0, double y0, double x1, double y1, const Rgb& c, double a0, double a1) = 0;
+    void gradientH(const Box& b, double x0, double x1, const Rgb& c, double a0, double a1) { gradient(b, x0, 0, x1, 0, c, a0, a1); }
     // `picture` scaled into `dest`; `smooth`: a good filter for downscaling (CAIRO_FILTER_GOOD), else cairo's default.
     virtual void image(cairo_surface_t* picture, const Box& dest, double alpha = 1, bool smooth = false) = 0;
     // `c` through the alpha of `mask` (A8 or ARGB32), its top-left at (x, y) in logical units, its size its pixels over its device scale.
@@ -44,9 +54,11 @@ public:
     virtual void pushClip(const Box& b, const Corners& k) = 0;
     void pushClip(const Box& b, double radius = 0) { pushClip(b, Corners(radius)); }
     virtual void popClip() = 0;
-    // What follows is drawn into a layer of its own, which popLayer puts down with `alpha` (a group fade).
+    // What follows is drawn into a layer of its own, which popLayer puts down with `alpha` (a group fade), moved by `move`. A moved
+    // layer shows only what was drawn inside the clips in force at pushLayer.
     virtual void pushLayer() = 0;
-    virtual void popLayer(double alpha) = 0;
+    virtual void popLayer(double alpha, const Move& move) = 0;
+    void popLayer(double alpha) { popLayer(alpha, Move{}); }
     // A layout for this canvas's text (measuring and layout()); the caller unrefs it.
     virtual PangoLayout* createLayout() = 0;
     // A cairo context that draws at the current point of the paint order, for what has no Canvas call yet. Valid until the next
@@ -79,6 +91,7 @@ inline void textInkCentered(Canvas& cv, PangoLayout* layout, const std::string& 
 
 class CairoCanvas final : public Canvas {
 public:
+    using Canvas::popLayer;
     explicit CairoCanvas(cairo_t* cr) : cr_(cr) {}
 
     void clear() override {
@@ -94,8 +107,15 @@ public:
         source(cr_, c, alpha);
         cairo_fill(cr_);
     }
-    void gradientH(const Box& b, double x0, double x1, const Rgb& c, double a0, double a1) override {
-        cairo_pattern_t* p = cairo_pattern_create_linear(x0, 0, x1, 0);
+    void stroke(const Box& b, const Corners& k, double width, const Rgb& c, double alpha) override {
+        if (alpha <= 0 || width <= 0 || b.w <= 0 || b.h <= 0) return;
+        path(cr_, b, k);
+        source(cr_, c, alpha);
+        cairo_set_line_width(cr_, width);
+        cairo_stroke(cr_);
+    }
+    void gradient(const Box& b, double x0, double y0, double x1, double y1, const Rgb& c, double a0, double a1) override {
+        cairo_pattern_t* p = cairo_pattern_create_linear(x0, y0, x1, y1);
         cairo_pattern_add_color_stop_rgba(p, 0, c.r, c.g, c.b, a0);
         cairo_pattern_add_color_stop_rgba(p, 1, c.r, c.g, c.b, a1);
         cairo_rectangle(cr_, b.x, b.y, b.w, b.h);
@@ -133,8 +153,15 @@ public:
     }
     void popClip() override { cairo_restore(cr_); }
     void pushLayer() override { cairo_push_group(cr_); }
-    void popLayer(double alpha) override {
+    void popLayer(double alpha, const Move& m) override {
         cairo_pop_group_to_source(cr_);
+        if (!m.identity()) {
+            if (m.scale <= 0) return;
+            const double k = 1 / m.scale;  // (the pattern matrix maps the frame back into the layer)
+            cairo_matrix_t mx;
+            cairo_matrix_init(&mx, k, 0, 0, k, m.ox - (m.ox + m.dx) * k, m.oy - (m.oy + m.dy) * k);
+            cairo_pattern_set_matrix(cairo_get_source(cr_), &mx);
+        }
         cairo_paint_with_alpha(cr_, alpha);
     }
     PangoLayout* createLayout() override { return pango_cairo_create_layout(cr_); }

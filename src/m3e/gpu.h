@@ -48,14 +48,18 @@ void main() {
 constexpr const char* kFragment = R"(#version 300 es
 precision highp float;
 uniform vec2 target;
-uniform int mode;          // 0 rounded rectangle, 1 layer, 2 cairo upload, 3 tinted mask, 4 picture, 5 horizontal gradient
+uniform int mode;          // 0 rounded rectangle, 1 layer, 2 cairo upload, 3 tinted mask, 4 picture, 5 linear gradient
 uniform vec4 rect;         // modes 0, 3, 4, 5: the rectangle (x, y, w, h), device pixels, y down
 uniform vec4 radii;        // mode 0: its corner radii (top-left, top-right, bottom-right, bottom-left), device pixels, clamped
+uniform float ring;        // mode 0: 0 fills it, else the width of its outline (centred on the edge), device pixels
 uniform vec4 color;        // modes 0, 3: premultiplied colour; mode 5: the colour (rgb)
 uniform sampler2D picture; // modes 1, 2, 3, 4
 uniform int channel;       // modes 3, 4: 0 the red channel (A8), 1 alpha (ARGB32), 2 opaque (RGB24)
 uniform float alpha;       // modes 1, 2, 4
-uniform vec4 ramp;         // mode 5: x0, x1 (device pixels), the opacity at x0, at x1
+uniform vec4 ramp;         // mode 5: the line from (x, y) to (z, w), device pixels
+uniform vec2 rampAlpha;    // mode 5: the opacity at its start and at its end
+uniform vec3 move;         // mode 1: the layer's scale and offset (frame = layer * scale + offset), device pixels
+uniform vec4 layerRect;    // mode 1: the part of the layer that was cleared for this use (outside it is stale)
 uniform int clipCount;      // the clips in force (the innermost kMaxClips of them), each a rounded rectangle
 uniform vec4 clipRects[4];
 uniform vec4 clipRadii[4];
@@ -79,9 +83,12 @@ void main() {
     float clip = 1.0;
     for (int i = 0; i < clipCount; ++i) clip *= coverage(p, clipRects[i], clipRadii[i]);
     if (mode == 0) {
-        pixel = color * (coverage(p, rect, radii) * clip);
+        float cov = ring > 0.0 ? clamp(min(ring, ring * 0.5 - abs(roundedBox(p, rect, radii)) + 0.5), 0.0, 1.0) : coverage(p, rect, radii);
+        pixel = color * (cov * clip);
     } else if (mode == 1) {
-        pixel = texture(picture, p / target) * (alpha * clip);
+        vec2 q = (p - move.yz) / move.x;
+        bool inside = all(greaterThanEqual(q, layerRect.xy)) && all(lessThan(q, layerRect.xy + layerRect.zw));
+        pixel = inside ? texture(picture, q / target) * (alpha * clip) : vec4(0.0);
     } else if (mode == 2) {
         pixel = texture(picture, p / target).bgra * (alpha * clip);
     } else if (mode == 3) {
@@ -92,7 +99,8 @@ void main() {
         if (channel == 2) t.a = 1.0;
         pixel = t * (alpha * clip);
     } else {
-        float a = mix(ramp.z, ramp.w, clamp((p.x - ramp.x) / max(ramp.y - ramp.x, 1e-6), 0.0, 1.0));
+        vec2 dir = ramp.zw - ramp.xy;
+        float a = mix(rampAlpha.x, rampAlpha.y, clamp(dot(p - ramp.xy, dir) / max(dot(dir, dir), 1e-6), 0.0, 1.0));
         pixel = vec4(color.rgb, 1.0) * (a * coverage(p, rect, vec4(0.0)) * clip);
     }
 }
@@ -116,7 +124,7 @@ struct Device {
     EGLContext context = EGL_NO_CONTEXT;
     GLuint program = 0, vao = 0;
     GLint uBounds = -1, uTarget = -1, uMode = -1, uRect = -1, uRadii = -1, uColor = -1, uPicture = -1, uChannel = -1, uAlpha = -1,
-          uRamp = -1, uClipCount = -1, uClipRects = -1, uClipRadii = -1;
+          uRamp = -1, uClipCount = -1, uClipRects = -1, uClipRadii = -1, uMove = -1, uLayerRect = -1, uRing = -1, uRampAlpha = -1;
     PFNEGLCREATEIMAGEKHRPROC createImage = nullptr;
     PFNEGLDESTROYIMAGEKHRPROC destroyImage = nullptr;
     PFNEGLEXPORTDMABUFIMAGEQUERYMESAPROC exportQuery = nullptr;
@@ -350,6 +358,7 @@ inline bool initDevice() {
     d.uBounds = at("bounds"), d.uTarget = at("target"), d.uMode = at("mode"), d.uRect = at("rect"), d.uRadii = at("radii");
     d.uColor = at("color"), d.uPicture = at("picture"), d.uChannel = at("channel"), d.uAlpha = at("alpha"), d.uRamp = at("ramp");
     d.uClipCount = at("clipCount"), d.uClipRects = at("clipRects"), d.uClipRadii = at("clipRadii");
+    d.uMove = at("move"), d.uLayerRect = at("layerRect"), d.uRing = at("ring"), d.uRampAlpha = at("rampAlpha");
     eglMakeCurrent(d.display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
     eglReleaseThread();
     return true;
@@ -465,6 +474,7 @@ inline void releaseDevice() {
 struct Layer {
     GLuint fbo = 0, texture = 0;
     int w = 0, h = 0;
+    int cx = 0, cy = 0, cw = 0, ch = 0;  // the part cleared at pushLayer (the scissor of the clips then, a little wider), device pixels
 };
 
 // A texture the compositor shows: exported as a dmabuf, wrapped in a wl_buffer once the compositor accepted it.
@@ -480,6 +490,7 @@ struct ScreenBuffer {
 
 class GlCanvas final : public Canvas {
 public:
+    using Canvas::popLayer;
     static constexpr size_t kMaxClips = 4;  // (the size of the shader's clip arrays)
 
     GlCanvas() = default;
@@ -566,18 +577,34 @@ public:
         setRect(d.uRect, b);
         setRadii(d.uRadii, b, k);
         glUniform1i(d.uMode, 0);
+        glUniform1f(d.uRing, 0);
         glUniform4f(d.uColor, float(c.r) * a, float(c.g) * a, float(c.b) * a, a);
         quad(b.x * scale_ - 1, b.y * scale_ - 1, b.w * scale_ + 2, b.h * scale_ + 2);
     }
 
-    void gradientH(const Box& b, double x0, double x1, const Rgb& c, double a0, double a1) override {
+    void stroke(const Box& b, const Corners& k, double width, const Rgb& c, double alpha) override {
+        if (alpha <= 0 || width <= 0 || b.w <= 0 || b.h <= 0) return;
+        flushEscape();
+        Device& d = device();
+        const float a = float(std::min(alpha, 1.0));
+        setRect(d.uRect, b);
+        setRadii(d.uRadii, b, k);
+        glUniform1i(d.uMode, 0);
+        glUniform1f(d.uRing, float(width * scale_));
+        glUniform4f(d.uColor, float(c.r) * a, float(c.g) * a, float(c.b) * a, a);
+        const double out = width / 2 * scale_ + 1;
+        quad(b.x * scale_ - out, b.y * scale_ - out, b.w * scale_ + 2 * out, b.h * scale_ + 2 * out);
+    }
+
+    void gradient(const Box& b, double x0, double y0, double x1, double y1, const Rgb& c, double a0, double a1) override {
         if (b.w <= 0 || b.h <= 0) return;
         flushEscape();
         Device& d = device();
         setRect(d.uRect, b);
         glUniform1i(d.uMode, 5);
         glUniform4f(d.uColor, float(c.r), float(c.g), float(c.b), 1);
-        glUniform4f(d.uRamp, float(x0 * scale_), float(x1 * scale_), float(a0), float(a1));
+        glUniform4f(d.uRamp, float(x0 * scale_), float(y0 * scale_), float(x1 * scale_), float(y1 * scale_));
+        glUniform2f(d.uRampAlpha, float(a0), float(a1));
         quad(b.x * scale_ - 1, b.y * scale_ - 1, b.w * scale_ + 2, b.h * scale_ + 2);
     }
 
@@ -672,6 +699,7 @@ public:
         if (escapeCr_) cairo_restore(escapeCr_);
     }
 
+    // Only the part under the clips is cleared (a layer is frame-sized; a tile's group would otherwise clear the whole frame).
     void pushLayer() override {
         flushEscape();
         if (layers_.size() <= size_t(depth_)) layers_.emplace_back();
@@ -684,21 +712,39 @@ public:
             glBindFramebuffer(GL_FRAMEBUFFER, l.fbo);
             glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, l.texture, 0);
         }
+        l.cx = 0, l.cy = 0, l.cw = pw_, l.ch = ph_;
+        if (!clips_.empty()) {  // (2 px wider: a moved layer is sampled smoothly, its edge reads its neighbours)
+            const Clip& c = clips_.back();
+            const int x0 = std::max(0, int(std::floor(c.sx0)) - 2), y0 = std::max(0, int(std::floor(c.sy0)) - 2);
+            const int x1 = std::min(pw_, int(std::ceil(c.sx1)) + 2), y1 = std::min(ph_, int(std::ceil(c.sy1)) + 2);
+            l.cx = x0, l.cy = y0, l.cw = std::max(0, x1 - x0), l.ch = std::max(0, y1 - y0);
+        }
         ++depth_;
         glBindFramebuffer(GL_FRAMEBUFFER, l.fbo);
-        glDisable(GL_SCISSOR_TEST);
+        glEnable(GL_SCISSOR_TEST);
+        glScissor(l.cx, l.cy, l.cw, l.ch);
         glClearColor(0, 0, 0, 0);
         glClear(GL_COLOR_BUFFER_BIT);
         applyClip();
     }
 
-    void popLayer(double alpha) override {
+    void popLayer(double alpha, const Move& m) override {
         flushEscape();
         if (depth_ <= 0) return;
         --depth_;
         glBindFramebuffer(GL_FRAMEBUFFER, depth_ > 0 ? layers_[depth_ - 1].fbo : current_->fbo);
-        if (alpha <= 0) return;
-        glBindTexture(GL_TEXTURE_2D, layers_[depth_].texture);
+        if (alpha <= 0 || m.scale <= 0) return;
+        const Layer& l = layers_[depth_];
+        Device& d = device();
+        glBindTexture(GL_TEXTURE_2D, l.texture);
+        const bool moved = !m.identity();
+        const GLint filter = moved ? GL_LINEAR : GL_NEAREST;
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, filter);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, filter);
+        const double ox = m.ox * scale_, oy = m.oy * scale_;
+        glUniform3f(d.uMove, float(m.scale), float(ox * (1 - m.scale) + m.dx * scale_), float(oy * (1 - m.scale) + m.dy * scale_));
+        const int in = moved && (l.cw < pw_ || l.ch < ph_) ? 1 : 0;  // (the outer pixel of a partial clear is only padding)
+        glUniform4f(d.uLayerRect, float(l.cx + in), float(l.cy + in), float(l.cw - 2 * in), float(l.ch - 2 * in));
         composite(1, alpha);
     }
 
