@@ -25,6 +25,8 @@
 #include <GLES3/gl3.h>
 
 #include <cstdio>
+#include <string>
+#include <unordered_map>
 #include <cstring>
 #include <unistd.h>
 #include <vector>
@@ -44,34 +46,51 @@ void main() {
 constexpr const char* kFragment = R"(#version 300 es
 precision highp float;
 uniform vec2 target;
-uniform int mode;          // 0: rounded rectangle in `color`; 1: a layer texture; 2: a cairo upload (BGRA)
-uniform vec4 rect;         // mode 0: the rectangle (x, y, w, h), device pixels, y down
-uniform float radius;      // mode 0: its corner radius, device pixels, already clamped
-uniform vec4 color;        // mode 0: premultiplied colour
-uniform sampler2D picture; // modes 1, 2
-uniform float alpha;       // modes 1, 2
+uniform int mode;          // 0 rounded rectangle, 1 layer, 2 cairo upload, 3 tinted mask, 4 picture, 5 horizontal gradient
+uniform vec4 rect;         // modes 0, 3, 4, 5: the rectangle (x, y, w, h), device pixels, y down
+uniform vec4 radii;        // mode 0: its corner radii (top-left, top-right, bottom-right, bottom-left), device pixels, clamped
+uniform vec4 color;        // modes 0, 3: premultiplied colour; mode 5: the colour (rgb)
+uniform sampler2D picture; // modes 1, 2, 3, 4
+uniform int channel;       // modes 3, 4: 0 the red channel (A8), 1 alpha (ARGB32), 2 opaque (RGB24)
+uniform float alpha;       // modes 1, 2, 4
+uniform vec4 ramp;         // mode 5: x0, x1 (device pixels), the opacity at x0, at x1
 uniform int clipOn;
 uniform vec4 clipRect;
-uniform float clipRadius;
+uniform vec4 clipRadii;
 out vec4 pixel;
 
+float cornerOf(vec2 p, vec4 r, vec4 k) {
+    vec2 c = r.xy + r.zw * 0.5;
+    return p.x < c.x ? (p.y < c.y ? k.x : k.w) : (p.y < c.y ? k.y : k.z);
+}
 // Signed distance from `p` to the outline of a rounded rectangle (negative inside).
-float roundedBox(vec2 p, vec4 r, float rad) {
+float roundedBox(vec2 p, vec4 r, vec4 k) {
+    float rad = cornerOf(p, r, k);
     vec2 halfSize = r.zw * 0.5;
     vec2 q = abs(p - (r.xy + halfSize)) - halfSize + rad;
     return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - rad;
 }
-float coverage(vec2 p, vec4 r, float rad) { return clamp(0.5 - roundedBox(p, r, rad), 0.0, 1.0); }
+float coverage(vec2 p, vec4 r, vec4 k) { return clamp(0.5 - roundedBox(p, r, k), 0.0, 1.0); }
 
 void main() {
     vec2 p = gl_FragCoord.xy;  // pixel centre, y down
-    float clip = clipOn != 0 ? coverage(p, clipRect, clipRadius) : 1.0;
+    float clip = clipOn != 0 ? coverage(p, clipRect, clipRadii) : 1.0;
     if (mode == 0) {
-        pixel = color * (coverage(p, rect, radius) * clip);
+        pixel = color * (coverage(p, rect, radii) * clip);
     } else if (mode == 1) {
         pixel = texture(picture, p / target) * (alpha * clip);
-    } else {
+    } else if (mode == 2) {
         pixel = texture(picture, p / target).bgra * (alpha * clip);
+    } else if (mode == 3) {
+        vec4 t = texture(picture, (p - rect.xy) / rect.zw);
+        pixel = color * ((channel == 0 ? t.r : t.a) * clip);
+    } else if (mode == 4) {
+        vec4 t = texture(picture, (p - rect.xy) / rect.zw).bgra;
+        if (channel == 2) t.a = 1.0;
+        pixel = t * (alpha * clip);
+    } else {
+        float a = mix(ramp.z, ramp.w, clamp((p.x - ramp.x) / max(ramp.y - ramp.x, 1e-6), 0.0, 1.0));
+        pixel = vec4(color.rgb, 1.0) * (a * coverage(p, rect, vec4(0.0)) * clip);
     }
 }
 )";
@@ -93,12 +112,26 @@ struct Device {
     EGLDisplay display = EGL_NO_DISPLAY;
     EGLContext context = EGL_NO_CONTEXT;
     GLuint program = 0, vao = 0;
-    GLint uBounds = -1, uTarget = -1, uMode = -1, uRect = -1, uRadius = -1, uColor = -1, uPicture = -1, uAlpha = -1, uClipOn = -1,
-          uClipRect = -1, uClipRadius = -1;
+    GLint uBounds = -1, uTarget = -1, uMode = -1, uRect = -1, uRadii = -1, uColor = -1, uPicture = -1, uChannel = -1, uAlpha = -1,
+          uRamp = -1, uClipOn = -1, uClipRect = -1, uClipRadii = -1;
     PFNEGLCREATEIMAGEKHRPROC createImage = nullptr;
     PFNEGLDESTROYIMAGEKHRPROC destroyImage = nullptr;
     PFNEGLEXPORTDMABUFIMAGEQUERYMESAPROC exportQuery = nullptr;
     PFNEGLEXPORTDMABUFIMAGEMESAPROC exportImage = nullptr;
+    // Textures of cairo surfaces (pictures, icon masks), each dropped when its surface is destroyed (see pictureTexture), and of
+    // rasterized texts, dropped when unused for a while.
+    struct Texture {
+        GLuint id = 0;
+        int w = 0, h = 0;
+        int channel = 1;
+        bool mipmaps = false;
+        int ox = 0, oy = 0;  // texts: the mask's top-left from the text's anchor, device pixels
+        uint64_t used = 0;
+    };
+    std::unordered_map<cairo_surface_t*, Texture> pictures;
+    std::unordered_map<std::string, Texture> texts;
+    std::vector<GLuint> dead;  // textures of destroyed surfaces, deleted at the next frame
+    uint64_t frame = 0;
     int users = 0;
     bool failed = false;  // once the GPU path failed, the surfaces stay on the CPU for the rest of the session
 };
@@ -108,11 +141,93 @@ inline Device& device() {
     return d;
 }
 
+inline cairo_user_data_key_t kTextureKey;
+inline void onSurfaceGone(void* data) {
+    Device& d = device();
+    if (auto it = d.pictures.find(static_cast<cairo_surface_t*>(data)); it != d.pictures.end()) {
+        d.dead.push_back(it->second.id);
+        d.pictures.erase(it);
+    }
+}
+
+// Drops every texture (the context is current) and forgets the surfaces they belonged to.
+inline void dropTextures() {
+    Device& d = device();
+    std::unordered_map<cairo_surface_t*, Device::Texture> pictures;
+    pictures.swap(d.pictures);
+    for (auto& [surface, t] : pictures) {
+        glDeleteTextures(1, &t.id);
+        cairo_surface_set_user_data(surface, &kTextureKey, nullptr, nullptr);  // (runs onSurfaceGone, which finds nothing now)
+    }
+    for (auto& [key, t] : d.texts) glDeleteTextures(1, &t.id);
+    d.texts.clear();
+    if (!d.dead.empty()) glDeleteTextures(GLsizei(d.dead.size()), d.dead.data());
+    d.dead.clear();
+}
+
+// Deletes the textures of destroyed surfaces and the texts not drawn for a while (the context is current).
+inline void collectTextures() {
+    Device& d = device();
+    ++d.frame;
+    if (!d.dead.empty()) glDeleteTextures(GLsizei(d.dead.size()), d.dead.data());
+    d.dead.clear();
+    if (d.frame % 64) return;
+    for (auto it = d.texts.begin(); it != d.texts.end();) {
+        if (d.frame - it->second.used > 240) {
+            glDeleteTextures(1, &it->second.id);
+            it = d.texts.erase(it);
+        } else {
+            ++it;
+        }
+    }
+}
+
+// Uploads the pixels of a cairo image surface (A8, RGB24, ARGB32) into a new texture.
+inline Device::Texture upload(cairo_surface_t* s, bool mipmaps) {
+    Device::Texture t;
+    cairo_surface_flush(s);
+    const cairo_format_t format = cairo_image_surface_get_format(s);
+    t.w = cairo_image_surface_get_width(s), t.h = cairo_image_surface_get_height(s);
+    t.channel = format == CAIRO_FORMAT_A8 ? 0 : format == CAIRO_FORMAT_RGB24 ? 2 : 1;
+    t.mipmaps = mipmaps;
+    if (t.w <= 0 || t.h <= 0 || (format != CAIRO_FORMAT_A8 && format != CAIRO_FORMAT_RGB24 && format != CAIRO_FORMAT_ARGB32)) return t;
+    int levels = 1;
+    if (mipmaps)
+        for (int n = std::max(t.w, t.h); n > 1; n /= 2) ++levels;
+    glGenTextures(1, &t.id);
+    glBindTexture(GL_TEXTURE_2D, t.id);
+    const bool a8 = t.channel == 0;
+    glTexStorage2D(GL_TEXTURE_2D, levels, a8 ? GL_R8 : GL_RGBA8, t.w, t.h);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+    glPixelStorei(GL_UNPACK_ROW_LENGTH, cairo_image_surface_get_stride(s) / (a8 ? 1 : 4));
+    glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, t.w, t.h, a8 ? GL_RED : GL_RGBA, GL_UNSIGNED_BYTE, cairo_image_surface_get_data(s));
+    glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+    if (levels > 1) glGenerateMipmap(GL_TEXTURE_2D);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    return t;
+}
+
+// The texture of a cairo surface, uploaded at its first use and kept until the surface is destroyed.
+inline Device::Texture* pictureTexture(cairo_surface_t* s) {
+    Device& d = device();
+    if (auto it = d.pictures.find(s); it != d.pictures.end()) return &it->second;
+    Device::Texture t = upload(s, cairo_image_surface_get_format(s) != CAIRO_FORMAT_A8);
+    if (!t.id) return nullptr;
+    if (cairo_surface_set_user_data(s, &kTextureKey, s, onSurfaceGone) != CAIRO_STATUS_SUCCESS) {
+        glDeleteTextures(1, &t.id);
+        return nullptr;
+    }
+    return &(d.pictures[s] = t);
+}
+
 // Destroys the context and terminates the display: the driver gives back what it held for this process.
 inline void teardown() {
     Device& d = device();
     if (d.display == EGL_NO_DISPLAY) return;
     if (d.context != EGL_NO_CONTEXT && eglMakeCurrent(d.display, EGL_NO_SURFACE, EGL_NO_SURFACE, d.context)) {
+        dropTextures();
         if (d.program) glDeleteProgram(d.program);
         if (d.vao) glDeleteVertexArrays(1, &d.vao);
     }
@@ -219,9 +334,9 @@ inline bool acquire() {
         if (!linked) return fail("linking the shaders");
         glGenVertexArrays(1, &d.vao);
         auto at = [&](const char* n) { return glGetUniformLocation(d.program, n); };
-        d.uBounds = at("bounds"), d.uTarget = at("target"), d.uMode = at("mode"), d.uRect = at("rect"), d.uRadius = at("radius");
-        d.uColor = at("color"), d.uPicture = at("picture"), d.uAlpha = at("alpha"), d.uClipOn = at("clipOn");
-        d.uClipRect = at("clipRect"), d.uClipRadius = at("clipRadius");
+        d.uBounds = at("bounds"), d.uTarget = at("target"), d.uMode = at("mode"), d.uRect = at("rect"), d.uRadii = at("radii");
+        d.uColor = at("color"), d.uPicture = at("picture"), d.uChannel = at("channel"), d.uAlpha = at("alpha"), d.uRamp = at("ramp");
+        d.uClipOn = at("clipOn"), d.uClipRect = at("clipRect"), d.uClipRadii = at("clipRadii");
     } else if (!eglMakeCurrent(d.display, EGL_NO_SURFACE, EGL_NO_SURFACE, d.context)) {
         return fail("eglMakeCurrent");
     }
@@ -275,6 +390,7 @@ public:
         clips_.clear();
         depth_ = 0;
         Device& d = device();
+        collectTextures();
         glBindFramebuffer(GL_FRAMEBUFFER, current_->fbo);
         glViewport(0, 0, pw, ph);
         glDisable(GL_SCISSOR_TEST);
@@ -330,23 +446,89 @@ public:
         glClear(GL_COLOR_BUFFER_BIT);
     }
 
-    void fill(const Box& b, double radius, const Rgb& c, double alpha) override {
+    void fill(const Box& b, const Corners& k, const Rgb& c, double alpha) override {
         if (alpha <= 0 || b.w <= 0 || b.h <= 0) return;
         flushEscape();
         Device& d = device();
-        const double r = std::clamp(radius, 0.0, std::min(b.w, b.h) / 2) * scale_;
         const float a = float(std::min(alpha, 1.0));
+        setRect(d.uRect, b);
+        setRadii(d.uRadii, b, k);
         glUniform1i(d.uMode, 0);
-        glUniform4f(d.uRect, float(b.x * scale_), float(b.y * scale_), float(b.w * scale_), float(b.h * scale_));
-        glUniform1f(d.uRadius, float(r));
         glUniform4f(d.uColor, float(c.r) * a, float(c.g) * a, float(c.b) * a, a);
         quad(b.x * scale_ - 1, b.y * scale_ - 1, b.w * scale_ + 2, b.h * scale_ + 2);
     }
 
-    // Only the innermost clip shapes the edge; the outer ones still bound it through the scissor box.
-    void pushClip(const Box& b, double radius) override {
+    void gradientH(const Box& b, double x0, double x1, const Rgb& c, double a0, double a1) override {
+        if (b.w <= 0 || b.h <= 0) return;
         flushEscape();
-        Clip c{b.x * scale_, b.y * scale_, b.w * scale_, b.h * scale_, std::clamp(radius, 0.0, std::min(b.w, b.h) / 2) * scale_};
+        Device& d = device();
+        setRect(d.uRect, b);
+        glUniform1i(d.uMode, 5);
+        glUniform4f(d.uColor, float(c.r), float(c.g), float(c.b), 1);
+        glUniform4f(d.uRamp, float(x0 * scale_), float(x1 * scale_), float(a0), float(a1));
+        quad(b.x * scale_ - 1, b.y * scale_ - 1, b.w * scale_ + 2, b.h * scale_ + 2);
+    }
+
+    void image(cairo_surface_t* picture, const Box& dest, double alpha, bool) override {
+        if (alpha <= 0 || dest.w <= 0 || dest.h <= 0) return;
+        flushEscape();
+        Device::Texture* t = pictureTexture(picture);
+        if (!t) return;
+        Device& d = device();
+        glActiveTexture(GL_TEXTURE0);
+        glBindTexture(GL_TEXTURE_2D, t->id);
+        // Mipmaps only where it shrinks: at its own size the picture is copied as it is.
+        const bool shrinks = t->mipmaps && (dest.w * scale_ < t->w * 0.99 || dest.h * scale_ < t->h * 0.99);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, shrinks ? GL_LINEAR_MIPMAP_LINEAR : GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        setRect(d.uRect, dest);
+        glUniform1i(d.uMode, 4);
+        glUniform1i(d.uChannel, t->channel);
+        glUniform1f(d.uAlpha, float(std::min(alpha, 1.0)));
+        quad(dest.x * scale_, dest.y * scale_, dest.w * scale_, dest.h * scale_);
+    }
+
+    void mask(cairo_surface_t* m, double x, double y, const Rgb& c, double alpha) override {
+        if (alpha <= 0) return;
+        flushEscape();
+        Device::Texture* t = pictureTexture(m);
+        if (!t) return;
+        double sx = 1, sy = 1;
+        cairo_surface_get_device_scale(m, &sx, &sy);
+        drawMask(*t, x * scale_, y * scale_, t->w * scale_ / sx, t->h * scale_ / sy, c, alpha);
+    }
+
+    // The text is rasterized by cairo (the same glyphs CairoCanvas draws) into an A8 mask, kept while it is drawn, and tinted here.
+    // showLayout puts x and each line's baseline on whole device pixels, so a mask fits wherever the same text goes, as long as the
+    // baselines round the same way: the key holds how they round.
+    void layout(PangoLayout* l, double x, double y, const Rgb& c, double alpha) override {
+        if (alpha <= 0) return;
+        flushEscape();
+        const double ax = std::round(x * scale_), ay = std::round(y * scale_);
+        std::string key = textKey(l, y * scale_);
+        Device& d = device();
+        auto it = d.texts.find(key);
+        if (it == d.texts.end()) {
+            Device::Texture t = rasterize(l, x, y, ax, ay);
+            if (!t.id) return;
+            it = d.texts.emplace(std::move(key), t).first;
+        }
+        it->second.used = d.frame;
+        const Device::Texture& t = it->second;
+        drawMask(t, ax + t.ox, ay + t.oy, t.w, t.h, c, alpha);
+    }
+
+    PangoLayout* createLayout() override {
+        static cairo_surface_t* one = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, 1, 1);
+        static cairo_t* cr = mkcr(one);
+        return pango_cairo_create_layout(cr);
+    }
+
+    // Only the innermost clip shapes the edge; the outer ones still bound it through the scissor box.
+    void pushClip(const Box& b, const Corners& k) override {
+        flushEscape();
+        Clip c{b, k};
+        c.x = b.x * scale_, c.y = b.y * scale_, c.w = b.w * scale_, c.h = b.h * scale_;
         if (!clips_.empty()) {
             const Clip& o = clips_.back();
             c.sx0 = std::max(o.sx0, c.x), c.sy0 = std::max(o.sy0, c.y);
@@ -358,7 +540,7 @@ public:
         applyClip();
         if (escapeCr_) {
             cairo_save(escapeCr_);
-            path(escapeCr_, b, radius);
+            path(escapeCr_, b, k);
             cairo_clip(escapeCr_);
         }
     }
@@ -409,7 +591,7 @@ public:
             escapeCr_ = mkcr(escape_);
             for (const Clip& c : clips_) {  // (the clips pushed before it existed)
                 cairo_save(escapeCr_);
-                path(escapeCr_, {c.x / scale_, c.y / scale_, c.w / scale_, c.h / scale_}, c.r / scale_);
+                path(escapeCr_, c.box, c.corners);
                 cairo_clip(escapeCr_);
             }
         }
@@ -419,7 +601,9 @@ public:
 
 private:
     struct Clip {
-        double x, y, w, h, r;
+        Box box;  // logical
+        Corners corners;
+        double x = 0, y = 0, w = 0, h = 0;  // device pixels
         double sx0 = 0, sy0 = 0, sx1 = 0, sy1 = 0;  // the scissor box: this clip's bounds within the outer ones
     };
 
@@ -537,6 +721,82 @@ private:
         glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
     }
 
+    void setRect(GLint at, const Box& b) {
+        glUniform4f(at, float(b.x * scale_), float(b.y * scale_), float(b.w * scale_), float(b.h * scale_));
+    }
+    // The radii clamped as m3e::path clamps them, in device pixels.
+    void setRadii(GLint at, const Box& b, const Corners& k) {
+        const double most = std::max(0.0, std::min(b.w, b.h) / 2);
+        auto r = [&](double v) { return float(std::clamp(v, 0.0, most) * scale_); };
+        glUniform4f(at, r(k.tl), r(k.tr), r(k.br), r(k.bl));
+    }
+
+    // A mask texture at (x, y) device pixels, w x h of them.
+    void drawMask(const Device::Texture& t, double x, double y, double w, double h, const Rgb& c, double alpha) {
+        Device& d = device();
+        const float a = float(std::min(alpha, 1.0));
+        glActiveTexture(GL_TEXTURE0);
+        glBindTexture(GL_TEXTURE_2D, t.id);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        glUniform4f(d.uRect, float(x), float(y), float(w), float(h));
+        glUniform1i(d.uMode, 3);
+        glUniform1i(d.uChannel, t.channel == 0 ? 0 : 1);
+        glUniform4f(d.uColor, float(c.r) * a, float(c.g) * a, float(c.b) * a, a);
+        quad(x, y, w, h);
+    }
+
+    // What makes two layouts draw the same pixels from their anchor: the text and its attributes, the box it is laid out in, and how
+    // its baselines round below `deviceY` (see layout()).
+    std::string textKey(PangoLayout* l, double deviceY) const {
+        std::string key = pango_layout_get_text(l);
+        key += '\x1f';
+        if (const PangoFontDescription* fd = pango_layout_get_font_description(l)) {
+            char* f = pango_font_description_to_string(fd);
+            key += f;
+            g_free(f);
+        }
+        key += '\x1f';
+        if (PangoAttrList* attrs = pango_layout_get_attributes(l)) {
+            char* a = pango_attr_list_to_string(attrs);
+            key += a;
+            g_free(a);
+        }
+        key += '\x1f' + std::to_string(pango_layout_get_width(l)) + ',' + std::to_string(pango_layout_get_height(l)) + ',' +
+               std::to_string(int(pango_layout_get_wrap(l))) + ',' + std::to_string(int(pango_layout_get_ellipsize(l))) + ',' +
+               std::to_string(int(pango_layout_get_alignment(l))) + ',' + std::to_string(scale_);
+        const double base = std::round(deviceY);
+        PangoLayoutIter* it = pango_layout_get_iter(l);
+        do key += ',' + std::to_string(int(std::round(deviceY + double(pango_layout_iter_get_baseline(it)) / PANGO_SCALE) - base));
+        while (pango_layout_iter_next_line(it));
+        pango_layout_iter_free(it);
+        return key;
+    }
+
+    // Rasterizes `l` drawn at (x, y) (anchor (ax, ay) in device pixels) into an A8 mask around its ink, exactly as showLayout draws it.
+    Device::Texture rasterize(PangoLayout* l, double x, double y, double ax, double ay) {
+        PangoRectangle ink{}, logical{};
+        pango_layout_get_pixel_extents(l, &ink, &logical);
+        // (showLayout mixes device and logical units at fractional scales: the box covers both readings.)
+        const double s = std::max(1.0, scale_);
+        const int x0 = int(std::floor(std::min(ink.x, logical.x) * s)) - 3, y0 = int(std::floor(std::min(ink.y, logical.y) * s)) - 3;
+        const int x1 = int(std::ceil(std::max(ink.x + ink.width, logical.x + logical.width) * s)) + 3;
+        const int y1 = int(std::ceil(std::max(ink.y + ink.height, logical.y + logical.height) * s)) + 3;
+        const int w = x1 - x0, h = y1 - y0;
+        if (w <= 0 || h <= 0) return {};
+        cairo_surface_t* m = cairo_image_surface_create(CAIRO_FORMAT_A8, w, h);
+        cairo_surface_set_device_scale(m, scale_, scale_);
+        cairo_surface_set_device_offset(m, -(ax + x0), -(ay + y0));
+        cairo_t* cr = mkcr(m);
+        cairo_set_source_rgba(cr, 1, 1, 1, 1);
+        showLayout(cr, l, x, y);
+        cairo_destroy(cr);
+        Device::Texture t = upload(m, false);
+        cairo_surface_destroy(m);
+        t.ox = x0, t.oy = y0;
+        return t;
+    }
+
     void composite(int mode, double alpha) {
         Device& d = device();
         glActiveTexture(GL_TEXTURE0);
@@ -554,8 +814,8 @@ private:
         }
         const Clip& c = clips_.back();
         glUniform1i(d.uClipOn, 1);
-        glUniform4f(d.uClipRect, float(c.x), float(c.y), float(c.w), float(c.h));
-        glUniform1f(d.uClipRadius, float(c.r));
+        setRect(d.uClipRect, c.box);
+        setRadii(d.uClipRadii, c.box, c.corners);
         const int x0 = std::max(0, int(std::floor(c.sx0))), y0 = std::max(0, int(std::floor(c.sy0)));
         const int x1 = std::min(pw_, int(std::ceil(c.sx1))), y1 = std::min(ph_, int(std::ceil(c.sy1)));
         glEnable(GL_SCISSOR_TEST);

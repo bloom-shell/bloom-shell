@@ -269,57 +269,48 @@ cairo_surface_t* sbBannerImage(App& app, int w, int h) {
     return S.banner;
 }
 
-void sbIconButton(cairo_t* cr, const App& app, const std::string& id, const m3e::Box& box, const char* icon) {
+// drawIcon on a canvas: the same mask, scaled by the icon size setting about its centre.
+void sbIcon(m3e::Canvas& cv, const std::string& name, double x, double y, int size, const m3e::Rgb& c, bool filled = false, double alpha = 1) {
+    const int scaled = g_iconScale == 100 ? size : std::max(8, static_cast<int>(std::lround(size * g_iconScale / 100.0)));
+    if (cairo_surface_t* mask = iconMaskPx(name, filled, scaled, hidpi::bufferExtent(scaled, g_sb.scale.factor())))
+        cv.mask(mask, x + (size - scaled) / 2.0, y + (size - scaled) / 2.0, c, alpha);
+}
+
+void sbIconButton(m3e::Canvas& cv, const App& app, const std::string& id, const m3e::Box& box, const char* icon) {
     SbControl& c = sbControl(id, box);
     const m3e::Rgb on = role(app, "on_surface");
-    m3e::fill(cr, box, c.ia.corner(box.h, 12), on, c.ia.layer());  // (a plain icon button: only its state layer)
-    drawIcon(cr, icon, box.x + (box.w - 20) / 2, box.y + (box.h - 20) / 2, 20, toColor(on));
+    cv.fill(box, c.ia.corner(box.h, 12), on, c.ia.layer());  // (a plain icon button: only its state layer)
+    sbIcon(cv, icon, box.x + (box.w - 20) / 2, box.y + (box.h - 20) / 2, 20, on);
 }
 
 // The banner: the wallpaper, the avatar on its lower edge, who and where, how long up, and the session's buttons.
-void sbPaintBanner(cairo_t* cr, PangoLayout* L, App& app, const m3e::Box& b) {
+void sbPaintBanner(m3e::Canvas& cv, PangoLayout* L, App& app, const m3e::Box& b) {
     Sidebar& S = g_sb;
     constexpr double inset = 5;
-    m3e::fill(cr, b, kSbBlockR, role(app, "surface_container_low"));
+    cv.fill(b, kSbBlockR, role(app, "surface_container_low"));
     const m3e::Box pic{b.x + inset, b.y + inset, b.w - 2 * inset, kSbImageH};
     const double picR = kSbBlockR - inset;
     const double f = S.scale.factor();
     if (cairo_surface_t* img = sbBannerImage(app, static_cast<int>(std::ceil(pic.w * f)), static_cast<int>(std::ceil(pic.h * f)))) {
-        cairo_save(cr);
-        m3e::path(cr, pic, picR);
-        cairo_clip(cr);
-        cairo_translate(cr, pic.x, pic.y);
-        cairo_scale(cr, 1 / f, 1 / f);
-        cairo_set_source_surface(cr, img, 0, 0);
-        cairo_paint(cr);
-        cairo_restore(cr);
+        cv.pushClip(pic, picR);
+        cv.image(img, {pic.x, pic.y, cairo_image_surface_get_width(img) / f, cairo_image_surface_get_height(img) / f});
+        cv.popClip();
     } else {
-        m3e::fill(cr, pic, picR, role(app, "primary_container"));
+        cv.fill(pic, picR, role(app, "primary_container"));
     }
     // The avatar sits half over the picture, cut out of it by a ring of the block's color.
     const double ax = pic.x + 14, ay = pic.y + pic.h - kSbAvatar / 2, acx = ax + kSbAvatar / 2, acy = ay + kSbAvatar / 2;
-    cairo_new_sub_path(cr);
-    cairo_arc(cr, acx, acy, kSbAvatar / 2 + 4, 0, 2 * M_PI);
-    m3e::source(cr, role(app, "surface_container_low"));
-    cairo_fill(cr);
+    const double ring = kSbAvatar / 2 + 4;
+    cv.fill({acx - ring, acy - ring, 2 * ring, 2 * ring}, ring, role(app, "surface_container_low"));
+    const m3e::Box face{ax, ay, kSbAvatar, kSbAvatar};
     if (app.avatar) {
-        cairo_save(cr);
-        cairo_new_sub_path(cr);
-        cairo_arc(cr, acx, acy, kSbAvatar / 2, 0, 2 * M_PI);
-        cairo_clip(cr);
+        cv.pushClip(face, kSbAvatar / 2);
         const double sc = kSbAvatar / cairo_image_surface_get_width(app.avatar);
-        cairo_translate(cr, ax, ay);
-        cairo_scale(cr, sc, sc);
-        cairo_set_source_surface(cr, app.avatar, 0, 0);
-        cairo_pattern_set_filter(cairo_get_source(cr), CAIRO_FILTER_GOOD);
-        cairo_paint(cr);
-        cairo_restore(cr);
+        cv.image(app.avatar, {ax, ay, kSbAvatar, cairo_image_surface_get_height(app.avatar) * sc}, 1, true);
+        cv.popClip();
     } else {
-        cairo_new_sub_path(cr);
-        cairo_arc(cr, acx, acy, kSbAvatar / 2, 0, 2 * M_PI);
-        m3e::source(cr, role(app, "primary_container"));
-        cairo_fill(cr);
-        drawIcon(cr, "user-circle", ax + (kSbAvatar - 28) / 2, ay + (kSbAvatar - 28) / 2, 28, toColor(role(app, "on_primary_container")));
+        cv.fill(face, kSbAvatar / 2, role(app, "primary_container"));
+        sbIcon(cv, "user-circle", ax + (kSbAvatar - 28) / 2, ay + (kSbAvatar - 28) / 2, 28, role(app, "on_primary_container"));
     }
     // The session's buttons on the right of the row under the picture.
     const double rowY = pic.y + pic.h, rowH = b.y + b.h - rowY;
@@ -329,17 +320,15 @@ void sbPaintBanner(cairo_t* cr, PangoLayout* L, App& app, const m3e::Box& b) {
     double bx = b.x + b.w - 10 - n * kSbButton - (n - 1) * m3e::space::x1;
     const double firstX = bx;
     for (int i = 0; i < n; i++) {
-        sbIconButton(cr, app, ids[i], {bx, rowY + (rowH - kSbButton) / 2, kSbButton, kSbButton}, icons[i]);
+        sbIconButton(cv, app, ids[i], {bx, rowY + (rowH - kSbButton) / 2, kSbButton, kSbButton}, icons[i]);
         bx += kSbButton + m3e::space::x1;
     }
     // Who and how long, between the avatar and the buttons.
     const double tx = ax + kSbAvatar + 12, tw = firstX - 8 - tx, cy = rowY + rowH / 2;
-    cairo_save(cr);
-    cairo_rectangle(cr, tx, rowY, std::max(0.0, tw), rowH);
-    cairo_clip(cr);
-    m3e::text(cr, L, shownName(app) + "@" + sbHost(), {kSbStrong}, tx, cy - 9, role(app, "on_surface"));
-    m3e::text(cr, L, sbUptime(), {kSbSmall}, tx, cy + 10, role(app, "on_surface"), 0.6);
-    cairo_restore(cr);
+    cv.pushClip({tx, rowY, std::max(0.0, tw), rowH});
+    m3e::text(cv, L, shownName(app) + "@" + sbHost(), {kSbStrong}, tx, cy - 9, role(app, "on_surface"));
+    m3e::text(cv, L, sbUptime(), {kSbSmall}, tx, cy + 10, role(app, "on_surface"), 0.6);
+    cv.popClip();
 }
 
 // The tiles in rows of kSbColumns cells; a wide tile that does not fit goes to the next row.
@@ -366,7 +355,7 @@ std::vector<SbTilePlace> sbLayoutTiles(const std::vector<SbTile>& tiles, double 
 // One tile, as the QML shell's Android style draws them. Inactive: a pill on the panel's layer 2, the icon light. Active: primary, the
 // corners squaring off, the icon dark and filled. A wide tile of a toggle with a page keeps its body and puts the state on its icon, a
 // button of its own inset in it with concentric corners (the icon switches, the rest opens the page).
-void sbPaintTile(cairo_t* cr, PangoLayout* L, const App& app, const SbTile& t, const m3e::Box& b) {
+void sbPaintTile(m3e::Canvas& cv, PangoLayout* L, const App& app, const SbTile& t, const m3e::Box& b) {
     const SbToggleState st = sbToggleState(app, t.type);
     const bool wide = t.size > 1, split = wide && st.page;
     SbControl& c = sbControl("tile:" + t.type, b);
@@ -378,7 +367,7 @@ void sbPaintTile(cairo_t* cr, PangoLayout* L, const App& app, const SbTile& t, c
     const m3e::Rgb fill = split ? layer2 : m3e::mix(layer2, primary, on);
     const m3e::Rgb ink = split ? role(app, "on_surface") : m3e::mix(role(app, "on_surface"), role(app, "on_primary"), on);
     const double dim = st.available ? 1.0 : m3e::state::disabledContent;
-    m3e::container(cr, b, corner, fill, 1, ink, st.available ? c.ia.layer() : 0);
+    m3e::container(cv, b, corner, fill, 1, ink, st.available ? c.ia.layer() : 0);
     const double iconBox = b.h - 2 * kSbTilePad;
     const m3e::Box ib{wide ? b.x + kSbTilePad : b.x + (b.w - iconBox) / 2, b.y + kSbTilePad, iconBox, iconBox};
     m3e::Rgb iconInk = ink;
@@ -386,41 +375,30 @@ void sbPaintTile(cairo_t* cr, PangoLayout* L, const App& app, const SbTile& t, c
         SbControl& ic = sbControl("icon:" + t.type, ib);
         const m3e::Rgb ifill = m3e::mix(role(app, "surface_container_high"), primary, on);
         iconInk = m3e::mix(role(app, "on_surface"), role(app, "on_primary"), on);
-        m3e::container(cr, ib, std::max(0.0, corner - kSbTilePad), ifill, 1, iconInk, st.available ? ic.ia.layer() : 0);
+        m3e::container(cv, ib, std::max(0.0, corner - kSbTilePad), ifill, 1, iconInk, st.available ? ic.ia.layer() : 0);
     }
     const int is = wide ? 22 : 24;
-    cairo_push_group(cr);
-    drawIcon(cr, st.icon, ib.x + (ib.w - is) / 2, ib.y + (ib.h - is) / 2, is, toColor(iconInk), st.on);
-    cairo_pop_group_to_source(cr);
-    cairo_paint_with_alpha(cr, dim);
+    sbIcon(cv, st.icon, ib.x + (ib.w - is) / 2, ib.y + (ib.h - is) / 2, is, iconInk, st.on, dim);
     if (!wide) return;
     const double tx = ib.x + ib.w + 8, tw = b.x + b.w - 10 - tx, cy = b.y + b.h / 2;
-    cairo_save(cr);
-    cairo_rectangle(cr, tx, b.y, std::max(0.0, tw), b.h);
-    cairo_clip(cr);
+    cv.pushClip({tx, b.y, std::max(0.0, tw), b.h});
     const std::string name = i18n::tr(sbToggleName(t.type));
-    m3e::text(cr, L, name, {kSbTileName}, tx, cy - 8, ink, dim);
-    m3e::text(cr, L, st.status, {kSbTileState}, tx, cy + 8, ink, dim * 0.8);
-    cairo_restore(cr);
+    m3e::text(cv, L, name, {kSbTileName}, tx, cy - 8, ink, dim);
+    m3e::text(cv, L, st.status, {kSbTileState}, tx, cy + 8, ink, dim * 0.8);
+    cv.popClip();
     // A fading edge where a long name or state is cut.
     if (m3e::textWidth(L, st.status, {kSbTileState}) > tw || m3e::textWidth(L, name, {kSbTileName}) > tw) {
-        cairo_pattern_t* fadeEdge = cairo_pattern_create_linear(tx + tw - 16, 0, tx + tw, 0);
-        cairo_pattern_add_color_stop_rgba(fadeEdge, 0, fill.r, fill.g, fill.b, 0);
-        cairo_pattern_add_color_stop_rgba(fadeEdge, 1, fill.r, fill.g, fill.b, 1);
-        cairo_rectangle(cr, tx + tw - 16, b.y + 4, 16, b.h - 8);
-        cairo_set_source(cr, fadeEdge);
-        cairo_fill(cr);
-        cairo_pattern_destroy(fadeEdge);
+        cv.gradientH({tx + tw - 16, b.y + 4, 16, b.h - 8}, tx + tw - 16, tx + tw, fill, 0, 1);
     }
 }
 
-double sbPaintToggles(cairo_t* cr, PangoLayout* L, App& app, double x, double y, double w) {
+double sbPaintToggles(m3e::Canvas& cv, PangoLayout* L, App& app, double x, double y, double w) {
     double h = 0;
     const auto places = sbLayoutTiles(sbTiles(), x + kSbTilesPad, y + kSbTilesPad, w - 2 * kSbTilesPad, h);
     if (places.empty()) return 0;
     const m3e::Box block{x, y, w, h + 2 * kSbTilesPad};
-    m3e::fill(cr, block, kSbBlockR, role(app, "surface_container_low"));
-    for (const SbTilePlace& p : places) sbPaintTile(cr, L, app, p.tile, p.box);
+    cv.fill(block, kSbBlockR, role(app, "surface_container_low"));
+    for (const SbTilePlace& p : places) sbPaintTile(cv, L, app, p.tile, p.box);
     return block.h;
 }
 
@@ -446,7 +424,7 @@ std::vector<SbSlider> sbSliders(const App& app) {
 // The QML shell's slider (M3 Expressive, size M at three quarters): the active part primary with round outer corners, a thin handle a
 // little taller than the track with a gap on both sides, the rest secondary container, the icon at the end (next to the handle once the
 // value nears the end). Pressed, the handle narrows. The value glides to where it is set.
-void sbPaintSlider(cairo_t* cr, PangoLayout*, const App& app, const SbSlider& sl, const m3e::Box& b) {
+void sbPaintSlider(m3e::Canvas& cv, PangoLayout*, const App& app, const SbSlider& sl, const m3e::Box& b) {
     Sidebar& S = g_sb;
     SbControl& c = sbControl(sl.id, {b.x, b.y + (b.h - kSbHandleH) / 2, b.w, kSbHandleH});
     m3e::Spring& shown = S.sliderShown.try_emplace(sl.id, m3e::SpringSpec{1.0, 1600}, sl.value).first->second;
@@ -458,31 +436,23 @@ void sbPaintSlider(cairo_t* cr, PangoLayout*, const App& app, const SbSlider& sl
     const double hx = b.x + kSbHandleGap + handleW / 2 + v * (b.w - 2 * kSbHandleGap - handleW);
     const m3e::Rgb active = role(app, sl.muted ? "outline" : "primary"), rest = role(app, "secondary_container");
     const double aw = hx - kSbHandleGap - handleW / 2 - b.x;
-    if (aw > 1) {
-        m3e::path(cr, {b.x, cy - track / 2, aw, track}, kSbTrackR, 2, 2, kSbTrackR);
-        m3e::source(cr, active);
-        cairo_fill(cr);
-    }
+    if (aw > 1) cv.fill({b.x, cy - track / 2, aw, track}, {kSbTrackR, 2, 2, kSbTrackR}, active);
     const double rx = hx + handleW / 2 + kSbHandleGap, rw = b.x + b.w - rx;
-    if (rw > 1) {
-        m3e::path(cr, {rx, cy - track / 2, rw, track}, 2, kSbTrackR, kSbTrackR, 2);
-        m3e::source(cr, rest);
-        cairo_fill(cr);
-    }
-    m3e::fill(cr, {hx - handleW / 2, cy - kSbHandleH / 2, handleW, kSbHandleH}, handleW / 2, active);
+    if (rw > 1) cv.fill({rx, cy - track / 2, rw, track}, {2, kSbTrackR, kSbTrackR, 2}, rest);
+    cv.fill({hx - handleW / 2, cy - kSbHandleH / 2, handleW, kSbHandleH}, handleW / 2, active);
     const bool nearFull = v >= 0.9;
     const double ix = nearFull ? hx - handleW / 2 - kSbHandleGap - 8 - 20 : b.x + b.w - 8 - 20;
-    drawIcon(cr, sl.icon, ix, cy - 10, 20, toColor(role(app, nearFull ? (sl.muted ? "surface" : "on_primary") : "on_secondary_container")), false);
+    sbIcon(cv, sl.icon, ix, cy - 10, 20, role(app, nearFull ? (sl.muted ? "surface" : "on_primary") : "on_secondary_container"));
 }
 
-double sbPaintSliders(cairo_t* cr, PangoLayout* L, App& app, double x, double y, double w) {
+double sbPaintSliders(m3e::Canvas& cv, PangoLayout* L, App& app, double x, double y, double w) {
     const auto list = sbSliders(app);
     if (list.empty()) return 0;
     constexpr double padX = 12, padY = 4, rowH = 46;
     const double h = 2 * padY + list.size() * rowH;
-    m3e::fill(cr, {x, y, w, h}, kSbBlockR, role(app, "surface_container_low"));
+    cv.fill({x, y, w, h}, kSbBlockR, role(app, "surface_container_low"));
     for (size_t i = 0; i < list.size(); i++)
-        sbPaintSlider(cr, L, app, list[i], {x + padX, y + padY + i * rowH + (rowH - kSbSliderH) / 2, w - 2 * padX, kSbSliderH});
+        sbPaintSlider(cv, L, app, list[i], {x + padX, y + padY + i * rowH + (rowH - kSbSliderH) / 2, w - 2 * padX, kSbSliderH});
     return h;
 }
 
@@ -514,7 +484,7 @@ void sbSliderSet(App& app, const std::string& id, double x, bool final) {
 constexpr double kSbNotifPad = 10, kSbNotifIcon = 38, kSbNotifR = 17, kSbNotifGap = 4, kSbNotifCollapsed = 80, kSbStatusH = 40;
 
 // A text block wrapped at `w`, cut after `lines` lines; its height.
-double sbWrapped(cairo_t* cr, PangoLayout* L, const std::string& text, const m3e::TextStyle& st, double x, double y, double w, int lines, const m3e::Rgb& c, bool paint, double alpha = 1) {
+double sbWrapped(m3e::Canvas* cv, PangoLayout* L, const std::string& text, const m3e::TextStyle& st, double x, double y, double w, int lines, const m3e::Rgb& c, bool paint, double alpha = 1) {
     m3e::setText(L, text, st);
     pango_layout_set_width(L, static_cast<int>(std::max(1.0, w) * PANGO_SCALE));
     pango_layout_set_wrap(L, PANGO_WRAP_WORD_CHAR);
@@ -522,10 +492,7 @@ double sbWrapped(cairo_t* cr, PangoLayout* L, const std::string& text, const m3e
     pango_layout_set_height(L, -lines);
     int pw = 0, ph = 0;
     pango_layout_get_pixel_size(L, &pw, &ph);
-    if (paint) {
-        m3e::source(cr, c, alpha);
-        m3e::showLayout(cr, L, x, y);
-    }
+    if (paint && cv) cv->layout(L, x, y, c, alpha);
     pango_layout_set_width(L, -1);
     pango_layout_set_height(L, -1);
     pango_layout_set_ellipsize(L, PANGO_ELLIPSIZE_NONE);
@@ -557,36 +524,29 @@ std::vector<SbNotifGroup> sbNotifGroups(const App& app) {
 std::set<std::string> g_sbExpanded;  // the groups opened with their expand button
 
 // The round picture of a notification, or its app's icon filling the circle.
-void sbNotifIcon(cairo_t* cr, App& app, const Notif& n, double x, double y, bool usePicture) {
+void sbNotifIcon(m3e::Canvas& cv, App& app, const Notif& n, double x, double y, bool usePicture) {
     const bool urgent = n.urgency >= 2;
     const double cx = x + kSbNotifIcon / 2, cy = y + kSbNotifIcon / 2;
-    cairo_save(cr);
-    cairo_new_sub_path(cr);
-    cairo_arc(cr, cx, cy, kSbNotifIcon / 2, 0, 2 * M_PI);
-    cairo_clip_preserve(cr);
-    m3e::source(cr, role(app, urgent ? "error" : "secondary_container"));
-    cairo_fill(cr);
+    const m3e::Box circle{x, y, kSbNotifIcon, kSbNotifIcon};
+    cv.pushClip(circle, kSbNotifIcon / 2);
+    cv.fill(circle, kSbNotifIcon / 2, role(app, urgent ? "error" : "secondary_container"));
     cairo_surface_t* pic = usePicture ? notifPicture(app, n) : nullptr;
     const bool isApp = !pic && app.cfg.notificationAppIcons && (pic = notifAppIcon(app, n));
     if (pic) {
         const double size = isApp ? kSbNotifIcon * 0.7 : kSbNotifIcon;
         const double sw = cairo_image_surface_get_width(pic), sh = cairo_image_surface_get_height(pic), sc = size / std::min(sw, sh);
-        cairo_translate(cr, cx - sw * sc / 2, cy - sh * sc / 2);
-        cairo_scale(cr, sc, sc);
-        cairo_set_source_surface(cr, pic, 0, 0);
-        cairo_pattern_set_filter(cairo_get_source(cr), CAIRO_FILTER_GOOD);
-        cairo_paint(cr);
+        cv.image(pic, {cx - sw * sc / 2, cy - sh * sc / 2, sw * sc, sh * sc}, 1, true);
     } else {
-        drawIcon(cr, notifSolarIcon(n), cx - 11, cy - 11, 22, toColor(role(app, urgent ? "on_error" : "on_secondary_container")), true);
+        sbIcon(cv, notifSolarIcon(n), cx - 11, cy - 11, 22, role(app, urgent ? "on_error" : "on_secondary_container"), true);
     }
-    cairo_restore(cr);
+    cv.popClip();
 }
 
 // The actions of a notification as small tonal buttons in a row; the height they take.
-double sbNotifActionRow(cairo_t* cr, PangoLayout* L, App& app, const Notif& n, double x, double y, double w, bool paint) {
+double sbNotifActionRow(m3e::Canvas* cv, PangoLayout* L, App& app, const Notif& n, double x, double y, double w, bool paint) {
     const auto actions = sbNotifActions(n);
     if (actions.empty()) return 0;
-    if (!paint) return 6 + 32;
+    if (!paint || !cv) return 6 + 32;
     double ax = x;
     const m3e::TextStyle st{kSbSmall};
     const double width = (w - (actions.size() - 1) * 4) / actions.size();
@@ -594,17 +554,13 @@ double sbNotifActionRow(cairo_t* cr, PangoLayout* L, App& app, const Notif& n, d
         const m3e::Box ab{ax, y + 6, width, 32};
         SbControl& ac = sbControl("notif:" + std::to_string(n.id) + ":" + actions[i].first, ab);
         const double rl = i == 0 ? 12 : 4, rr = i + 1 == actions.size() ? 12 : 4;
-        m3e::path(cr, ab, rl, rr, rr, rl);
-        m3e::source(cr, role(app, "surface_container_highest"));
-        cairo_fill(cr);
-        m3e::fill(cr, ab, 4, role(app, "on_surface"), ac.ia.layer());
+        cv->fill(ab, {rl, rr, rr, rl}, role(app, "surface_container_highest"));
+        cv->fill(ab, 4, role(app, "on_surface"), ac.ia.layer());
         const std::string& label = actions[i].second;
         const double tw = std::min(m3e::textWidth(L, label, st), ab.w - 16);
-        cairo_save(cr);
-        cairo_rectangle(cr, ab.x + 8, ab.y, ab.w - 16, ab.h);
-        cairo_clip(cr);
-        m3e::text(cr, L, label, st, ab.x + (ab.w - tw) / 2, ab.y + 16, role(app, "on_surface"));
-        cairo_restore(cr);
+        cv->pushClip({ab.x + 8, ab.y, ab.w - 16, ab.h});
+        m3e::text(*cv, L, label, st, ab.x + (ab.w - tw) / 2, ab.y + 16, role(app, "on_surface"));
+        cv->popClip();
         ax += width + 4;
     }
     return 6 + 32;
@@ -613,7 +569,7 @@ double sbNotifActionRow(cairo_t* cr, PangoLayout* L, App& app, const Notif& n, d
 // One group's card: the icon, a top row (the title of a lone notification, else the app's name, and when) with the expand button, then
 // the notifications: collapsed, the newest two on a line each (the second faded when there are more); expanded, all of them with their
 // text and actions (each in a box of its own when the group has several). Returns its height (paint false: measures).
-double sbNotifGroupCard(cairo_t* cr, PangoLayout* L, App& app, const SbNotifGroup& g, const m3e::Box& b, double top, double bottom, bool paint) {
+double sbNotifGroupCard(m3e::Canvas* cv, PangoLayout* L, App& app, const SbNotifGroup& g, const m3e::Box& b, double top, double bottom, bool paint) {
     const bool expanded = g_sbExpanded.count(g.app) > 0, single = g.items.size() == 1;
     const Notif& newest = *g.items.front();
     const double cx = b.x + kSbNotifPad + kSbNotifIcon + 10, cw = b.x + b.w - kSbNotifPad - cx;
@@ -625,25 +581,24 @@ double sbNotifGroupCard(cairo_t* cr, PangoLayout* L, App& app, const SbNotifGrou
     const std::string when = i18n::tr(notifAgo(newest.time).c_str());
     std::string count = single ? "" : std::to_string(g.items.size());
     const double expW = (count.empty() ? 0 : m3e::textWidth(L, count, {kSbNotifSmall, true}) + 4) + 20 + 16;
-    if (paint) {
+    if (paint && cv) {
+        m3e::Canvas& c = *cv;
         const m3e::Box eb{b.x + b.w - kSbNotifPad - expW, y, expW, rowH};
         SbControl& ec = sbControl(gid + ":expand", eb);
-        m3e::container(cr, eb, rowH / 2, role(app, "surface_container_high"), 1, ink, ec.ia.layer());
+        m3e::container(c, eb, rowH / 2, role(app, "surface_container_high"), 1, ink, ec.ia.layer());
         double ex = eb.x + 8;
-        if (!count.empty()) ex += m3e::text(cr, L, count, {kSbNotifSmall, true}, ex, eb.y + rowH / 2, ink) + 4;
-        drawIcon(cr, expanded ? "expand_less" : "expand_more", ex, eb.y + 2, 20, toColor(ink));
+        if (!count.empty()) ex += m3e::text(c, L, count, {kSbNotifSmall, true}, ex, eb.y + rowH / 2, ink) + 4;
+        sbIcon(c, expanded ? "expand_less" : "expand_more", ex, eb.y + 2, 20, ink);
         const std::string head = single ? (newest.summary.empty() ? g.app : newest.summary) : g.app;
         const m3e::TextStyle hs{single ? kSbNotifTitle : kSbNotifSmall, single};
         const double whenW = m3e::textWidth(L, when, {kSbNotifSmall});
         const double room = eb.x - 10 - cx - whenW - 5;
         const double headW = std::min(m3e::textWidth(L, head, hs), std::max(0.0, room));
-        cairo_save(cr);
-        cairo_rectangle(cr, cx, y, headW, rowH);
-        cairo_clip(cr);
-        m3e::text(cr, L, head, hs, cx, y + rowH / 2, single ? ink : sub);
-        cairo_restore(cr);
-        m3e::text(cr, L, when, {kSbNotifSmall}, cx + headW + 5, y + rowH / 2, sub);
-        sbNotifIcon(cr, app, newest, b.x + kSbNotifPad, b.y + kSbNotifPad, single);
+        c.pushClip({cx, y, headW, rowH});
+        m3e::text(c, L, head, hs, cx, y + rowH / 2, single ? ink : sub);
+        c.popClip();
+        m3e::text(c, L, when, {kSbNotifSmall}, cx + headW + 5, y + rowH / 2, sub);
+        sbNotifIcon(c, app, newest, b.x + kSbNotifPad, b.y + kSbNotifPad, single);
     }
     y += rowH;
     // The notifications.
@@ -655,14 +610,12 @@ double sbNotifGroupCard(cairo_t* cr, PangoLayout* L, App& app, const SbNotifGrou
         if (!expanded) {
             // One line: the text of a lone notification; else its title, then its text.
             const double lh = 20;
-            if (paint) {
-                cairo_save(cr);
-                cairo_rectangle(cr, cx, y, cw, lh + 2);
-                cairo_clip(cr);
+            if (paint && cv) {
+                cv->pushClip({cx, y, cw, lh + 2});
                 double tx = cx;
-                if (!single) tx += m3e::text(cr, L, n.summary, {kSbNotifText, true}, tx, y + lh / 2 + 1, ink, alpha) + 6;
-                sbWrapped(cr, L, single ? body : body, {kSbNotifText}, tx, y + 1, cx + cw - tx, 1, sub, true, alpha);
-                cairo_restore(cr);
+                if (!single) tx += m3e::text(*cv, L, n.summary, {kSbNotifText, true}, tx, y + lh / 2 + 1, ink, alpha) + 6;
+                sbWrapped(cv, L, single ? body : body, {kSbNotifText}, tx, y + 1, cx + cw - tx, 1, sub, true, alpha);
+                cv->popClip();
             }
             y += lh + 3;
             continue;
@@ -670,17 +623,17 @@ double sbNotifGroupCard(cairo_t* cr, PangoLayout* L, App& app, const SbNotifGrou
         // Expanded: the whole text and the actions, in a box of its own when there are several.
         const double pad = single ? 0 : 8, iw = cw - 2 * pad;
         double h = pad;
-        if (!single) h += sbWrapped(cr, L, n.summary, {kSbNotifText, true}, 0, 0, iw, 2, ink, false) + 2;
-        if (!body.empty()) h += sbWrapped(cr, L, body, {kSbNotifText}, 0, 0, iw, 12, sub, false);
-        h += sbNotifActionRow(cr, L, app, n, 0, 0, iw, false) + pad;
-        if (paint) {
+        if (!single) h += sbWrapped(nullptr, L, n.summary, {kSbNotifText, true}, 0, 0, iw, 2, ink, false) + 2;
+        if (!body.empty()) h += sbWrapped(nullptr, L, body, {kSbNotifText}, 0, 0, iw, 12, sub, false);
+        h += sbNotifActionRow(nullptr, L, app, n, 0, 0, iw, false) + pad;
+        if (paint && cv) {
             const m3e::Box ib{cx, y + 3, cw, h};
             SbControl& c = sbControl("notif:" + std::to_string(n.id), ib);
-            if (!single) m3e::container(cr, ib, 12, role(app, "surface_container_high"), 1, ink, c.ia.layer() * 0.6);
+            if (!single) m3e::container(*cv, ib, 12, role(app, "surface_container_high"), 1, ink, c.ia.layer() * 0.6);
             double iy = ib.y + pad;
-            if (!single) iy += sbWrapped(cr, L, n.summary, {kSbNotifText, true}, ib.x + pad, iy, iw, 2, ink, true) + 2;
-            if (!body.empty()) iy += sbWrapped(cr, L, body, {kSbNotifText}, ib.x + pad, iy, iw, 12, sub, true);
-            sbNotifActionRow(cr, L, app, n, ib.x + pad, iy, iw, true);
+            if (!single) iy += sbWrapped(cv, L, n.summary, {kSbNotifText, true}, ib.x + pad, iy, iw, 2, ink, true) + 2;
+            if (!body.empty()) iy += sbWrapped(cv, L, body, {kSbNotifText}, ib.x + pad, iy, iw, 12, sub, true);
+            sbNotifActionRow(cv, L, app, n, ib.x + pad, iy, iw, true);
         }
         y += 3 + h + (single ? 0 : 2);
     }
@@ -692,9 +645,9 @@ double sbNotifGroupCard(cairo_t* cr, PangoLayout* L, App& app, const SbNotifGrou
 
 // The notifications in the QML shell's block: the groups (rounded cards 4 px apart, scrolled by the wheel) above a connected button group:
 // do not disturb, how many, and clear all. Nothing to show: a calm empty state.
-void sbPaintNotifications(cairo_t* cr, PangoLayout* L, App& app, const m3e::Box& b) {
+void sbPaintNotifications(m3e::Canvas& cv, PangoLayout* L, App& app, const m3e::Box& b) {
     Sidebar& S = g_sb;
-    m3e::fill(cr, b, kSbBlockR, role(app, "surface_container_low"));
+    cv.fill(b, kSbBlockR, role(app, "surface_container_low"));
     constexpr double pad = 6;
     const m3e::Box status{b.x + pad, b.y + b.h - pad - kSbStatusH, b.w - 2 * pad, kSbStatusH};
     const m3e::Box list{b.x + pad, b.y + pad, b.w - 2 * pad, status.y - 5 - (b.y + pad)};
@@ -710,47 +663,35 @@ void sbPaintNotifications(cairo_t* cr, PangoLayout* L, App& app, const m3e::Box&
         dc.ia.select.to(dnd ? 1 : 0);
         const double on = std::clamp(dc.ia.select.value, 0.0, 1.0);
         const m3e::Rgb dFill = m3e::mix(role(app, "surface_container"), role(app, "primary"), on), dInk = m3e::mix(role(app, "on_surface"), role(app, "on_primary"), on);
-        m3e::path(cr, db, outer, inner, inner, outer);
-        m3e::source(cr, dFill);
-        cairo_fill(cr);
-        m3e::path(cr, db, outer, inner, inner, outer);
-        m3e::source(cr, dInk, dc.ia.layer());
-        cairo_fill(cr);
-        drawIcon(cr, "notifications_paused", db.x + (db.w - 20) / 2, db.y + (db.h - 20) / 2, 20, toColor(dInk), dnd);
-        m3e::path(cr, mb, inner, inner, inner, inner);
-        m3e::source(cr, role(app, "surface_container"));
-        cairo_fill(cr);
+        cv.fill(db, {outer, inner, inner, outer}, dFill);
+        cv.fill(db, {outer, inner, inner, outer}, dInk, dc.ia.layer());
+        sbIcon(cv, "notifications_paused", db.x + (db.w - 20) / 2, db.y + (db.h - 20) / 2, 20, dInk, dnd);
+        cv.fill(mb, inner, role(app, "surface_container"));
         const std::string t = std::to_string(app.notifs.size()) + " " + i18n::tr(app.notifs.size() == 1 ? "notification" : "notifications");
         const m3e::TextStyle ts{kSbNotifTitle};
-        m3e::text(cr, L, t, ts, mb.x + (mb.w - m3e::textWidth(L, t, ts)) / 2, mb.y + mb.h / 2, role(app, "on_surface"));
+        m3e::text(cv, L, t, ts, mb.x + (mb.w - m3e::textWidth(L, t, ts)) / 2, mb.y + mb.h / 2, role(app, "on_surface"));
         SbControl& cc = sbControl("btn:clear", cb);
-        m3e::path(cr, cb, inner, outer, outer, inner);
-        m3e::source(cr, role(app, "surface_container"));
-        cairo_fill(cr);
-        m3e::path(cr, cb, inner, outer, outer, inner);
-        m3e::source(cr, role(app, "on_surface"), cc.ia.layer());
-        cairo_fill(cr);
-        drawIcon(cr, "delete_sweep", cb.x + (cb.w - 20) / 2, cb.y + (cb.h - 20) / 2, 20, toColor(role(app, "on_surface")));
+        cv.fill(cb, {inner, outer, outer, inner}, role(app, "surface_container"));
+        cv.fill(cb, {inner, outer, outer, inner}, role(app, "on_surface"), cc.ia.layer());
+        sbIcon(cv, "delete_sweep", cb.x + (cb.w - 20) / 2, cb.y + (cb.h - 20) / 2, 20, role(app, "on_surface"));
     }
     if (app.notifs.empty()) {
         const double cy = list.y + list.h / 2;
-        drawIcon(cr, "emoji_events", list.x + list.w / 2 - 28, cy - 44, 56, toColor(role(app, "outline")));
+        sbIcon(cv, "emoji_events", list.x + list.w / 2 - 28, cy - 44, 56, role(app, "outline"));
         const std::string t = i18n::tr("You're all caught up");
         const m3e::TextStyle ts{kSbEmpty};
-        m3e::text(cr, L, t, ts, list.x + (list.w - m3e::textWidth(L, t, ts)) / 2, cy + 26, role(app, "outline"));
+        m3e::text(cv, L, t, ts, list.x + (list.w - m3e::textWidth(L, t, ts)) / 2, cy + 26, role(app, "outline"));
         S.notifMax = 0;
         return;
     }
     const auto groups = sbNotifGroups(app);
     std::vector<double> heights;
     double total = 0;
-    for (const SbNotifGroup& g : groups) { heights.push_back(sbNotifGroupCard(cr, L, app, g, {list.x, 0, list.w, 0}, 0, 0, false)); total += heights.back() + kSbNotifGap; }
+    for (const SbNotifGroup& g : groups) { heights.push_back(sbNotifGroupCard(nullptr, L, app, g, {list.x, 0, list.w, 0}, 0, 0, false)); total += heights.back() + kSbNotifGap; }
     total -= kSbNotifGap;
     S.notifMax = std::max(0.0, total - list.h);
     if (S.notifScroll.target > S.notifMax) S.notifScroll.to(S.notifMax);
-    cairo_save(cr);
-    m3e::path(cr, list, kSbNotifR);
-    cairo_clip(cr);
+    cv.pushClip(list, kSbNotifR);
     double y = list.y - S.notifScroll.value;
     for (size_t i = 0; i < groups.size(); i++) {
         const double h = heights[i];
@@ -758,16 +699,14 @@ void sbPaintNotifications(cairo_t* cr, PangoLayout* L, App& app, const m3e::Box&
             const m3e::Box card{list.x, y, list.w, h};
             SbControl& c = sbControl("group:" + groups[i].app, {card.x, std::max(card.y, list.y), card.w, std::max(0.0, std::min(card.y + h, list.y + list.h) - std::max(card.y, list.y))});
             const bool urgent = std::any_of(groups[i].items.begin(), groups[i].items.end(), [](const Notif* n) { return n->urgency >= 2; });
-            m3e::container(cr, card, kSbNotifR, role(app, urgent ? "error_container" : "surface_container"), 1, role(app, "on_surface"), c.ia.layer() * 0.6);
-            cairo_save(cr);
-            m3e::path(cr, card, kSbNotifR);
-            cairo_clip(cr);
-            sbNotifGroupCard(cr, L, app, groups[i], card, list.y, list.y + list.h, true);
-            cairo_restore(cr);
+            m3e::container(cv, card, kSbNotifR, role(app, urgent ? "error_container" : "surface_container"), 1, role(app, "on_surface"), c.ia.layer() * 0.6);
+            cv.pushClip(card, kSbNotifR);
+            sbNotifGroupCard(&cv, L, app, groups[i], card, list.y, list.y + list.h, true);
+            cv.popClip();
         }
         y += h + kSbNotifGap;
     }
-    cairo_restore(cr);
+    cv.popClip();
 }
 
 bool sbNotifClick(App& app, const std::string& id) {
@@ -823,19 +762,18 @@ void drawSidebar(App& app) {
     c->fill(P, kSbRadius, role(app, "background"), 0.98 * fade + 0.02);
     c->pushClip(P, kSbRadius);
     c->pushLayer();
-    cairo_t* cr = c->cairo();
-    PangoLayout* L = pango_cairo_create_layout(cr);
+    PangoLayout* L = c->createLayout();
     for (auto& [id, ctl] : S.controls) ctl.seen = false;
     S.order.clear();
     const double x = P.x + kSbPad, w = P.w - 2 * kSbPad;
     double y = P.y + kSbPad;
-    sbPaintBanner(cr, L, app, {x, y, w, kSbBannerH});
+    sbPaintBanner(*c, L, app, {x, y, w, kSbBannerH});
     y += kSbBannerH + kSbPad;
-    const double th = sbPaintToggles(cr, L, app, x, y, w);
+    const double th = sbPaintToggles(*c, L, app, x, y, w);
     if (th > 0) y += th + kSbPad;
-    const double sh = sbPaintSliders(cr, L, app, x, y, w);
+    const double sh = sbPaintSliders(*c, L, app, x, y, w);
     if (sh > 0) y += sh + kSbPad;
-    sbPaintNotifications(cr, L, app, {x, y, w, std::max(160.0, P.y + P.h - kSbPad - y)});
+    sbPaintNotifications(*c, L, app, {x, y, w, std::max(160.0, P.y + P.h - kSbPad - y)});
     g_object_unref(L);
     c->popLayer(std::clamp((fade - 0.3) / 0.7, 0.0, 1.0));  // (the content follows the container in)
     c->popClip();
