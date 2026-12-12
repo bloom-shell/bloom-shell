@@ -812,24 +812,20 @@ m3e::Box sbPanelBox() {
 void drawSidebar(App& app) {
     Sidebar& S = g_sb;
     if (!S.surface || !S.configured || S.surfH <= 0) return;
-    hidpi::Frame hf;
-    if (!hidpi::begin(hf, S.surfW, S.surfH, S.scale.factor(), "bloom-sidebar")) return;
-    cairo_t* cr = mkcr(hf.surface);
-    cairo_set_operator(cr, CAIRO_OPERATOR_SOURCE);
-    cairo_set_source_rgba(cr, 0, 0, 0, 0);
-    cairo_paint(cr);
-    cairo_set_operator(cr, CAIRO_OPERATOR_OVER);
+    m3e::Target frame;
+    m3e::Canvas* c = frame.begin(S.surfW, S.surfH, S.scale.factor(), "bloom-sidebar");
+    if (!c) return;
+    c->clear();
     const double fade = std::clamp(S.fade.value, 0.0, 1.0);
     const m3e::Box P = sbPanelBox();
     // Elevation: a soft shadow, the panel floats over the desktop.
-    for (int i = 8; i >= 1; i--) m3e::fill(cr, {P.x - i, P.y - i + 3, P.w + 2 * i, P.h + 2 * i}, kSbRadius + i, {0, 0, 0}, 0.022 * fade);
-    m3e::fill(cr, P, kSbRadius, role(app, "background"), 0.98 * fade + 0.02);
-    cairo_save(cr);
-    m3e::path(cr, P, kSbRadius);
-    cairo_clip(cr);
-    cairo_push_group(cr);
+    for (int i = 8; i >= 1; i--) c->fill({P.x - i, P.y - i + 3, P.w + 2 * i, P.h + 2 * i}, kSbRadius + i, {0, 0, 0}, 0.022 * fade);
+    c->fill(P, kSbRadius, role(app, "background"), 0.98 * fade + 0.02);
+    c->pushClip(P, kSbRadius);
+    c->pushLayer();
+    cairo_t* cr = c->cairo();
     PangoLayout* L = pango_cairo_create_layout(cr);
-    for (auto& [id, c] : S.controls) c.seen = false;
+    for (auto& [id, ctl] : S.controls) ctl.seen = false;
     S.order.clear();
     const double x = P.x + kSbPad, w = P.w - 2 * kSbPad;
     double y = P.y + kSbPad;
@@ -841,19 +837,14 @@ void drawSidebar(App& app) {
     if (sh > 0) y += sh + kSbPad;
     sbPaintNotifications(cr, L, app, {x, y, w, std::max(160.0, P.y + P.h - kSbPad - y)});
     g_object_unref(L);
-    cairo_pop_group_to_source(cr);
-    cairo_paint_with_alpha(cr, std::clamp((fade - 0.3) / 0.7, 0.0, 1.0));  // (the content follows the container in)
-    cairo_restore(cr);
-    cairo_destroy(cr);
+    c->popLayer(std::clamp((fade - 0.3) / 0.7, 0.0, 1.0));  // (the content follows the container in)
+    c->popClip();
     for (auto it = S.controls.begin(); it != S.controls.end();) it = it->second.seen ? std::next(it) : S.controls.erase(it);
     wl_region* region = wl_compositor_create_region(app.compositor);
     if (S.wanted) wl_region_add(region, static_cast<int>(P.x), static_cast<int>(P.y), static_cast<int>(P.w), static_cast<int>(P.h));
     wl_surface_set_input_region(S.surface, region);
     wl_region_destroy(region);
-    wl_buffer* buffer = hidpi::buffer(hf, app.shm);
-    if (!buffer) return;
-    wl_buffer_add_listener(buffer, &kSbBuffer, nullptr);
-    hidpi::present(S.surface, buffer, hf, S.scale);
+    frame.present(S.surface, S.scale, app.shm, &kSbBuffer);
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------------------

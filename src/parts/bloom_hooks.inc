@@ -3,6 +3,7 @@
 // Part of main.cpp: included right after 01_types.inc, inside its anonymous namespace.
 
 #include "../m3e/m3e.h"
+#include "../m3e/target.h"
 
 // Config keys of our own, kept in config.json next to upstream's (04_theme_config.inc reads, writes and sets them through these).
 void bloomConfigRead(const std::string& text, Config& next);
