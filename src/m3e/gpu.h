@@ -54,9 +54,9 @@ uniform sampler2D picture; // modes 1, 2, 3, 4
 uniform int channel;       // modes 3, 4: 0 the red channel (A8), 1 alpha (ARGB32), 2 opaque (RGB24)
 uniform float alpha;       // modes 1, 2, 4
 uniform vec4 ramp;         // mode 5: x0, x1 (device pixels), the opacity at x0, at x1
-uniform int clipOn;
-uniform vec4 clipRect;
-uniform vec4 clipRadii;
+uniform int clipCount;      // the clips in force (the innermost kMaxClips of them), each a rounded rectangle
+uniform vec4 clipRects[4];
+uniform vec4 clipRadii[4];
 out vec4 pixel;
 
 float cornerOf(vec2 p, vec4 r, vec4 k) {
@@ -74,7 +74,8 @@ float coverage(vec2 p, vec4 r, vec4 k) { return clamp(0.5 - roundedBox(p, r, k),
 
 void main() {
     vec2 p = gl_FragCoord.xy;  // pixel centre, y down
-    float clip = clipOn != 0 ? coverage(p, clipRect, clipRadii) : 1.0;
+    float clip = 1.0;
+    for (int i = 0; i < clipCount; ++i) clip *= coverage(p, clipRects[i], clipRadii[i]);
     if (mode == 0) {
         pixel = color * (coverage(p, rect, radii) * clip);
     } else if (mode == 1) {
@@ -113,7 +114,7 @@ struct Device {
     EGLContext context = EGL_NO_CONTEXT;
     GLuint program = 0, vao = 0;
     GLint uBounds = -1, uTarget = -1, uMode = -1, uRect = -1, uRadii = -1, uColor = -1, uPicture = -1, uChannel = -1, uAlpha = -1,
-          uRamp = -1, uClipOn = -1, uClipRect = -1, uClipRadii = -1;
+          uRamp = -1, uClipCount = -1, uClipRects = -1, uClipRadii = -1;
     PFNEGLCREATEIMAGEKHRPROC createImage = nullptr;
     PFNEGLDESTROYIMAGEKHRPROC destroyImage = nullptr;
     PFNEGLEXPORTDMABUFIMAGEQUERYMESAPROC exportQuery = nullptr;
@@ -336,7 +337,7 @@ inline bool acquire() {
         auto at = [&](const char* n) { return glGetUniformLocation(d.program, n); };
         d.uBounds = at("bounds"), d.uTarget = at("target"), d.uMode = at("mode"), d.uRect = at("rect"), d.uRadii = at("radii");
         d.uColor = at("color"), d.uPicture = at("picture"), d.uChannel = at("channel"), d.uAlpha = at("alpha"), d.uRamp = at("ramp");
-        d.uClipOn = at("clipOn"), d.uClipRect = at("clipRect"), d.uClipRadii = at("clipRadii");
+        d.uClipCount = at("clipCount"), d.uClipRects = at("clipRects"), d.uClipRadii = at("clipRadii");
     } else if (!eglMakeCurrent(d.display, EGL_NO_SURFACE, EGL_NO_SURFACE, d.context)) {
         return fail("eglMakeCurrent");
     }
@@ -370,6 +371,8 @@ struct ScreenBuffer {
 
 class GlCanvas final : public Canvas {
 public:
+    static constexpr size_t kMaxClips = 4;  // (the size of the shader's clip arrays)
+
     GlCanvas() = default;
     GlCanvas(const GlCanvas&) = delete;
     GlCanvas& operator=(const GlCanvas&) = delete;
@@ -400,7 +403,7 @@ public:
         glBindVertexArray(d.vao);
         glUniform2f(d.uTarget, float(pw), float(ph));
         glUniform1i(d.uPicture, 0);
-        glUniform1i(d.uClipOn, 0);
+        glUniform1i(d.uClipCount, 0);
         return true;
     }
 
@@ -499,13 +502,14 @@ public:
     }
 
     // The text is rasterized by cairo (the same glyphs CairoCanvas draws) into an A8 mask, kept while it is drawn, and tinted here.
-    // showLayout puts x and each line's baseline on whole device pixels, so a mask fits wherever the same text goes, as long as the
-    // baselines round the same way: the key holds how they round.
+    // showLayout rounds x and each line's baseline in logical units (cairo_user_to_device leaves the device scale out), so at a
+    // fractional scale the glyphs land on fractions of a device pixel. A mask is anchored on a whole device pixel and fits wherever the
+    // same text lands on the same fractions from its anchor: the key holds them.
     void layout(PangoLayout* l, double x, double y, const Rgb& c, double alpha) override {
         if (alpha <= 0) return;
         flushEscape();
-        const double ax = std::round(x * scale_), ay = std::round(y * scale_);
-        std::string key = textKey(l, y * scale_);
+        const double ax = std::floor(std::round(x) * scale_), ay = std::floor(y * scale_);
+        std::string key = textKey(l, x, y, ax, ay);
         Device& d = device();
         auto it = d.texts.find(key);
         if (it == d.texts.end()) {
@@ -518,13 +522,19 @@ public:
         drawMask(t, ax + t.ox, ay + t.oy, t.w, t.h, c, alpha);
     }
 
+    // Pango lays text out for the surface it is created from, its device scale included: the stand-in has the frame's scale, or
+    // texts at fractional scales would get other widths and hinting than CairoCanvas gives them.
     PangoLayout* createLayout() override {
-        static cairo_surface_t* one = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, 1, 1);
-        static cairo_t* cr = mkcr(one);
-        return pango_cairo_create_layout(cr);
+        cairo_surface_t* one = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, 1, 1);
+        cairo_surface_set_device_scale(one, scale_, scale_);
+        cairo_t* cr = mkcr(one);
+        PangoLayout* l = pango_cairo_create_layout(cr);
+        cairo_destroy(cr);
+        cairo_surface_destroy(one);
+        return l;
     }
 
-    // Only the innermost clip shapes the edge; the outer ones still bound it through the scissor box.
+    // The innermost kMaxClips clips shape the edges (their coverages multiply); all of them bound the drawing through the scissor box.
     void pushClip(const Box& b, const Corners& k) override {
         flushEscape();
         Clip c{b, k};
@@ -746,9 +756,9 @@ private:
         quad(x, y, w, h);
     }
 
-    // What makes two layouts draw the same pixels from their anchor: the text and its attributes, the box it is laid out in, and how
-    // its baselines round below `deviceY` (see layout()).
-    std::string textKey(PangoLayout* l, double deviceY) const {
+    // What makes two layouts draw the same pixels from their anchor (ax, ay): the text and its attributes, the box it is laid out in,
+    // and where showLayout puts its lines from the anchor, in device pixels.
+    std::string textKey(PangoLayout* l, double x, double y, double ax, double ay) const {
         std::string key = pango_layout_get_text(l);
         key += '\x1f';
         if (const PangoFontDescription* fd = pango_layout_get_font_description(l)) {
@@ -762,13 +772,16 @@ private:
             key += a;
             g_free(a);
         }
-        key += '\x1f' + std::to_string(pango_layout_get_width(l)) + ',' + std::to_string(pango_layout_get_height(l)) + ',' +
-               std::to_string(int(pango_layout_get_wrap(l))) + ',' + std::to_string(int(pango_layout_get_ellipsize(l))) + ',' +
-               std::to_string(int(pango_layout_get_alignment(l))) + ',' + std::to_string(scale_);
-        const double base = std::round(deviceY);
+        char buf[64];
+        std::snprintf(buf, sizeof buf, "\x1f%d,%d,%d,%d,%d,%.4f,%.4f", pango_layout_get_width(l), pango_layout_get_height(l),
+                      int(pango_layout_get_wrap(l)), int(pango_layout_get_ellipsize(l)), int(pango_layout_get_alignment(l)), scale_,
+                      std::round(x) * scale_ - ax);
+        key += buf;
         PangoLayoutIter* it = pango_layout_get_iter(l);
-        do key += ',' + std::to_string(int(std::round(deviceY + double(pango_layout_iter_get_baseline(it)) / PANGO_SCALE) - base));
-        while (pango_layout_iter_next_line(it));
+        do {
+            std::snprintf(buf, sizeof buf, ",%.4f", std::round(y + double(pango_layout_iter_get_baseline(it)) / PANGO_SCALE) * scale_ - ay);
+            key += buf;
+        } while (pango_layout_iter_next_line(it));
         pango_layout_iter_free(it);
         return key;
     }
@@ -777,8 +790,7 @@ private:
     Device::Texture rasterize(PangoLayout* l, double x, double y, double ax, double ay) {
         PangoRectangle ink{}, logical{};
         pango_layout_get_pixel_extents(l, &ink, &logical);
-        // (showLayout mixes device and logical units at fractional scales: the box covers both readings.)
-        const double s = std::max(1.0, scale_);
+        const double s = scale_;
         const int x0 = int(std::floor(std::min(ink.x, logical.x) * s)) - 3, y0 = int(std::floor(std::min(ink.y, logical.y) * s)) - 3;
         const int x1 = int(std::ceil(std::max(ink.x + ink.width, logical.x + logical.width) * s)) + 3;
         const int y1 = int(std::ceil(std::max(ink.y + ink.height, logical.y + logical.height) * s)) + 3;
@@ -808,14 +820,24 @@ private:
     void applyClip() {
         Device& d = device();
         if (clips_.empty()) {
-            glUniform1i(d.uClipOn, 0);
+            glUniform1i(d.uClipCount, 0);
             glDisable(GL_SCISSOR_TEST);
             return;
         }
+        const size_t n = std::min(clips_.size(), kMaxClips), first = clips_.size() - n;
+        float rects[4 * kMaxClips], radii[4 * kMaxClips];
+        for (size_t i = 0; i < n; ++i) {
+            const Clip& c = clips_[first + i];
+            const double most = std::max(0.0, std::min(c.box.w, c.box.h) / 2);
+            auto r = [&](double v) { return float(std::clamp(v, 0.0, most) * scale_); };
+            const float rect[4] = {float(c.x), float(c.y), float(c.w), float(c.h)}, rad[4] = {r(c.corners.tl), r(c.corners.tr), r(c.corners.br), r(c.corners.bl)};
+            std::copy(rect, rect + 4, rects + 4 * i);
+            std::copy(rad, rad + 4, radii + 4 * i);
+        }
+        glUniform1i(d.uClipCount, GLint(n));
+        glUniform4fv(d.uClipRects, GLsizei(n), rects);
+        glUniform4fv(d.uClipRadii, GLsizei(n), radii);
         const Clip& c = clips_.back();
-        glUniform1i(d.uClipOn, 1);
-        setRect(d.uClipRect, c.box);
-        setRadii(d.uClipRadii, c.box, c.corners);
         const int x0 = std::max(0, int(std::floor(c.sx0))), y0 = std::max(0, int(std::floor(c.sy0)));
         const int x1 = std::min(pw_, int(std::ceil(c.sx1))), y1 = std::min(ph_, int(std::ceil(c.sy1)));
         glEnable(GL_SCISSOR_TEST);
@@ -837,7 +859,7 @@ private:
         glPixelStorei(GL_UNPACK_ROW_LENGTH, cairo_image_surface_get_stride(escape_) / 4);
         glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, pw_, ph_, GL_RGBA, GL_UNSIGNED_BYTE, cairo_image_surface_get_data(escape_));
         glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
-        glUniform1i(device().uClipOn, 0);
+        glUniform1i(device().uClipCount, 0);
         glDisable(GL_SCISSOR_TEST);
         composite(2, 1);
         applyClip();
