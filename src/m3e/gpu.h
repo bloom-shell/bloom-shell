@@ -1,0 +1,615 @@
+// The GPU backend of m3e::Canvas: OpenGL ES 3 on an EGL device display, frames handed to the compositor as dmabufs.
+//
+// The driver never touches the shell's Wayland connection: the EGL display is made on the graphics card itself (EGL_EXT_platform_device),
+// not on the wl_display, and each frame is rendered into a texture of ours that is exported as a dmabuf (EGL_MESA_image_dma_buf_export)
+// and attached through zwp_linux_dmabuf_v1 by this code. An EGL window surface would not do: NVIDIA's EGL makes Wayland roundtrips
+// inside eglSwapBuffers, and the shell draws between wl_display_prepare_read and wl_display_read_events (src/main.cpp), so such a
+// roundtrip waits on the main thread itself forever.
+//
+// Video memory is held only while it is used: the display and context exist while at least one surface draws on the GPU, and each
+// surface's buffers, layers and upload texture exist while that surface does (m3e::Target::release). The display is our own (not the
+// one upstream's wallpaper transitions use), so the last user terminates it and the driver lets go of everything.
+//
+// The picture aims at CairoCanvas's: rounded rectangles get analytic coverage (pixel centres against the exact outline, which is what
+// cairo's scan converter approximates), colours are premultiplied and blended in the same non-linear space as cairo. Drawing that goes
+// through cairo() is rasterized by cairo into a frame-sized CPU layer and composited at its place in the paint order. Every texture
+// here keeps row 0 at the top of the picture, like cairo and like the buffers the compositor reads.
+#pragma once
+
+#include "../cairoutil.h"
+#include "canvas.h"
+#include "linux-dmabuf-v1-client-protocol.h"
+
+#include <EGL/egl.h>
+#include <EGL/eglext.h>
+#include <GLES3/gl3.h>
+
+#include <cstdio>
+#include <cstring>
+#include <unistd.h>
+#include <vector>
+
+namespace m3e::gpu {
+
+constexpr const char* kVertex = R"(#version 300 es
+uniform vec4 bounds;   // the quad to cover, in device pixels (x, y, w, h), y down
+uniform vec2 target;   // the size of what is drawn into, in device pixels
+void main() {
+    vec2 corner = vec2(float(gl_VertexID & 1), float((gl_VertexID >> 1) & 1));
+    vec2 p = bounds.xy + corner * bounds.zw;
+    gl_Position = vec4(p / target * 2.0 - 1.0, 0.0, 1.0);  // (row 0 of the target is the top of the picture)
+}
+)";
+
+constexpr const char* kFragment = R"(#version 300 es
+precision highp float;
+uniform vec2 target;
+uniform int mode;          // 0: rounded rectangle in `color`; 1: a layer texture; 2: a cairo upload (BGRA)
+uniform vec4 rect;         // mode 0: the rectangle (x, y, w, h), device pixels, y down
+uniform float radius;      // mode 0: its corner radius, device pixels, already clamped
+uniform vec4 color;        // mode 0: premultiplied colour
+uniform sampler2D picture; // modes 1, 2
+uniform float alpha;       // modes 1, 2
+uniform int clipOn;
+uniform vec4 clipRect;
+uniform float clipRadius;
+out vec4 pixel;
+
+// Signed distance from `p` to the outline of a rounded rectangle (negative inside).
+float roundedBox(vec2 p, vec4 r, float rad) {
+    vec2 halfSize = r.zw * 0.5;
+    vec2 q = abs(p - (r.xy + halfSize)) - halfSize + rad;
+    return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - rad;
+}
+float coverage(vec2 p, vec4 r, float rad) { return clamp(0.5 - roundedBox(p, r, rad), 0.0, 1.0); }
+
+void main() {
+    vec2 p = gl_FragCoord.xy;  // pixel centre, y down
+    float clip = clipOn != 0 ? coverage(p, clipRect, clipRadius) : 1.0;
+    if (mode == 0) {
+        pixel = color * (coverage(p, rect, radius) * clip);
+    } else if (mode == 1) {
+        pixel = texture(picture, p / target) * (alpha * clip);
+    } else {
+        pixel = texture(picture, p / target).bgra * (alpha * clip);
+    }
+}
+)";
+
+// The compositor's dmabuf global (bound by the shell's registry hook, bloomRegistryGlobal). Without it the GPU path is off.
+inline zwp_linux_dmabuf_v1*& dmabuf() {
+    static zwp_linux_dmabuf_v1* d = nullptr;
+    return d;
+}
+
+// Binds the compositor's dmabuf global when the registry announces it (called from the shell's registry hook).
+inline void registryGlobal(wl_registry* registry, uint32_t name, const char* interface, uint32_t version) {
+    if (std::strcmp(interface, zwp_linux_dmabuf_v1_interface.name) == 0 && version >= 3)
+        dmabuf() = static_cast<zwp_linux_dmabuf_v1*>(wl_registry_bind(registry, name, &zwp_linux_dmabuf_v1_interface, 3));
+}
+
+// The process-wide part: display, context, program. Alive while `users` > 0.
+struct Device {
+    EGLDisplay display = EGL_NO_DISPLAY;
+    EGLContext context = EGL_NO_CONTEXT;
+    GLuint program = 0, vao = 0;
+    GLint uBounds = -1, uTarget = -1, uMode = -1, uRect = -1, uRadius = -1, uColor = -1, uPicture = -1, uAlpha = -1, uClipOn = -1,
+          uClipRect = -1, uClipRadius = -1;
+    PFNEGLCREATEIMAGEKHRPROC createImage = nullptr;
+    PFNEGLDESTROYIMAGEKHRPROC destroyImage = nullptr;
+    PFNEGLEXPORTDMABUFIMAGEQUERYMESAPROC exportQuery = nullptr;
+    PFNEGLEXPORTDMABUFIMAGEMESAPROC exportImage = nullptr;
+    int users = 0;
+    bool failed = false;  // once the GPU path failed, the surfaces stay on the CPU for the rest of the session
+};
+
+inline Device& device() {
+    static Device d;
+    return d;
+}
+
+// Destroys the context and terminates the display: the driver gives back what it held for this process.
+inline void teardown() {
+    Device& d = device();
+    if (d.display == EGL_NO_DISPLAY) return;
+    if (d.context != EGL_NO_CONTEXT && eglMakeCurrent(d.display, EGL_NO_SURFACE, EGL_NO_SURFACE, d.context)) {
+        if (d.program) glDeleteProgram(d.program);
+        if (d.vao) glDeleteVertexArrays(1, &d.vao);
+    }
+    eglMakeCurrent(d.display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
+    if (d.context != EGL_NO_CONTEXT) eglDestroyContext(d.display, d.context);
+    eglTerminate(d.display);
+    eglReleaseThread();
+    d.display = EGL_NO_DISPLAY;
+    d.context = EGL_NO_CONTEXT;
+    d.program = d.vao = 0;
+}
+
+// Turns the GPU path off for the session and gives back what it took.
+inline bool fail(const char* what) {
+    std::fprintf(stderr, "bloom: GPU rendering off, %s failed (EGL 0x%x)\n", what, eglGetError());
+    Device& d = device();
+    d.failed = true;
+    if (d.users == 0) teardown();
+    return false;
+}
+
+inline GLuint compile(GLenum kind, const char* source) {
+    GLuint s = glCreateShader(kind);
+    glShaderSource(s, 1, &source, nullptr);
+    glCompileShader(s);
+    GLint ok = 0;
+    glGetShaderiv(s, GL_COMPILE_STATUS, &ok);
+    if (!ok) {
+        char log[1024] = {};
+        glGetShaderInfoLog(s, sizeof log, nullptr, log);
+        std::fprintf(stderr, "bloom: shader: %s\n", log);
+        glDeleteShader(s);
+        return 0;
+    }
+    return s;
+}
+
+inline bool hasExtension(const char* list, const char* name) {
+    if (!list) return false;
+    const size_t n = std::strlen(name);
+    for (const char* p = list; (p = std::strstr(p, name)); p += n)
+        if ((p == list || p[-1] == ' ') && (p[n] == ' ' || p[n] == '\0')) return true;
+    return false;
+}
+
+// The display of the first hardware graphics card that can export its textures as dmabufs (not Mesa's software device).
+inline EGLDisplay openDisplay() {
+    auto queryDevices = reinterpret_cast<PFNEGLQUERYDEVICESEXTPROC>(eglGetProcAddress("eglQueryDevicesEXT"));
+    auto queryDeviceString = reinterpret_cast<PFNEGLQUERYDEVICESTRINGEXTPROC>(eglGetProcAddress("eglQueryDeviceStringEXT"));
+    if (!queryDevices || !queryDeviceString) return EGL_NO_DISPLAY;
+    EGLDeviceEXT devices[16];
+    EGLint count = 0;
+    if (!queryDevices(16, devices, &count)) return EGL_NO_DISPLAY;
+    for (EGLint i = 0; i < count; ++i) {
+        if (hasExtension(queryDeviceString(devices[i], EGL_EXTENSIONS), "EGL_MESA_device_software")) continue;
+        EGLDisplay d = eglGetPlatformDisplay(EGL_PLATFORM_DEVICE_EXT, devices[i], nullptr);
+        if (d == EGL_NO_DISPLAY || !eglInitialize(d, nullptr, nullptr)) continue;
+        const char* ext = eglQueryString(d, EGL_EXTENSIONS);
+        if (hasExtension(ext, "EGL_MESA_image_dma_buf_export") && hasExtension(ext, "EGL_KHR_gl_texture_2D_image") &&
+            hasExtension(ext, "EGL_KHR_surfaceless_context"))
+            return d;
+        eglTerminate(d);
+    }
+    return EGL_NO_DISPLAY;
+}
+
+// Takes a user of the device, creating it on the first one. The context is current on success.
+inline bool acquire() {
+    Device& d = device();
+    if (d.failed || !dmabuf()) return false;
+    if (d.display == EGL_NO_DISPLAY) {
+        d.display = openDisplay();
+        if (d.display == EGL_NO_DISPLAY) return fail("finding a graphics card with dmabuf export");
+        d.createImage = reinterpret_cast<PFNEGLCREATEIMAGEKHRPROC>(eglGetProcAddress("eglCreateImageKHR"));
+        d.destroyImage = reinterpret_cast<PFNEGLDESTROYIMAGEKHRPROC>(eglGetProcAddress("eglDestroyImageKHR"));
+        d.exportQuery = reinterpret_cast<PFNEGLEXPORTDMABUFIMAGEQUERYMESAPROC>(eglGetProcAddress("eglExportDMABUFImageQueryMESA"));
+        d.exportImage = reinterpret_cast<PFNEGLEXPORTDMABUFIMAGEMESAPROC>(eglGetProcAddress("eglExportDMABUFImageMESA"));
+        if (!d.createImage || !d.destroyImage || !d.exportQuery || !d.exportImage) return fail("loading the dmabuf export functions");
+        const EGLint contextAttribs[] = {EGL_CONTEXT_MAJOR_VERSION, 3, EGL_NONE};
+        if (!eglBindAPI(EGL_OPENGL_ES_API)) return fail("eglBindAPI");
+        EGLConfig config = EGL_NO_CONFIG_KHR;  // (no surfaces: any config does, none at all where EGL_KHR_no_config_context is there)
+        if (!hasExtension(eglQueryString(d.display, EGL_EXTENSIONS), "EGL_KHR_no_config_context")) {
+            const EGLint configAttribs[] = {EGL_SURFACE_TYPE, EGL_DONT_CARE, EGL_RENDERABLE_TYPE, EGL_OPENGL_ES3_BIT, EGL_NONE};
+            EGLint count = 0;
+            if (!eglChooseConfig(d.display, configAttribs, &config, 1, &count) || count != 1) return fail("eglChooseConfig");
+        }
+        d.context = eglCreateContext(d.display, config, EGL_NO_CONTEXT, contextAttribs);
+        if (d.context == EGL_NO_CONTEXT) return fail("eglCreateContext");
+        if (!eglMakeCurrent(d.display, EGL_NO_SURFACE, EGL_NO_SURFACE, d.context)) return fail("eglMakeCurrent");
+        GLuint vs = compile(GL_VERTEX_SHADER, kVertex), fs = compile(GL_FRAGMENT_SHADER, kFragment);
+        if (!vs || !fs) {
+            if (vs) glDeleteShader(vs);
+            if (fs) glDeleteShader(fs);
+            return fail("compiling the shaders");
+        }
+        d.program = glCreateProgram();
+        glAttachShader(d.program, vs);
+        glAttachShader(d.program, fs);
+        glLinkProgram(d.program);
+        glDeleteShader(vs);
+        glDeleteShader(fs);
+        GLint linked = 0;
+        glGetProgramiv(d.program, GL_LINK_STATUS, &linked);
+        if (!linked) return fail("linking the shaders");
+        glGenVertexArrays(1, &d.vao);
+        auto at = [&](const char* n) { return glGetUniformLocation(d.program, n); };
+        d.uBounds = at("bounds"), d.uTarget = at("target"), d.uMode = at("mode"), d.uRect = at("rect"), d.uRadius = at("radius");
+        d.uColor = at("color"), d.uPicture = at("picture"), d.uAlpha = at("alpha"), d.uClipOn = at("clipOn");
+        d.uClipRect = at("clipRect"), d.uClipRadius = at("clipRadius");
+    } else if (!eglMakeCurrent(d.display, EGL_NO_SURFACE, EGL_NO_SURFACE, d.context)) {
+        return fail("eglMakeCurrent");
+    }
+    ++d.users;
+    return true;
+}
+
+// Gives a user back; the last one tears the device down.
+inline void releaseDevice() {
+    Device& d = device();
+    if (d.users <= 0 || --d.users > 0) return;
+    teardown();
+}
+
+// A frame-sized offscreen colour buffer: a group (pushLayer) draws into one.
+struct Layer {
+    GLuint fbo = 0, texture = 0;
+    int w = 0, h = 0;
+};
+
+// A texture the compositor shows: exported as a dmabuf, wrapped in a wl_buffer once the compositor accepted it.
+struct ScreenBuffer {
+    GLuint texture = 0, fbo = 0;
+    EGLImageKHR image = EGL_NO_IMAGE_KHR;
+    zwp_linux_buffer_params_v1* params = nullptr;  // while the compositor has not answered yet
+    wl_buffer* buffer = nullptr;
+    int w = 0, h = 0;
+    bool busy = false;    // attached and not released by the compositor yet
+    bool failed = false;  // the compositor refused it
+};
+
+class GlCanvas final : public Canvas {
+public:
+    GlCanvas() = default;
+    GlCanvas(const GlCanvas&) = delete;
+    GlCanvas& operator=(const GlCanvas&) = delete;
+    ~GlCanvas() { detach(); }
+
+    // Makes the GPU state ready for a frame of pw x ph and starts it. false when this frame cannot be drawn on the GPU (no device, or
+    // no buffer the compositor has accepted and released yet): it goes to the CPU then, which the surface may mix freely.
+    bool beginFrame(int pw, int ph, double scale) {
+        if (!attached_) {
+            if (!acquire()) return false;
+            attached_ = true;
+        } else if (!eglMakeCurrent(device().display, EGL_NO_SURFACE, EGL_NO_SURFACE, device().context)) {
+            return false;
+        }
+        current_ = freeBuffer(pw, ph);
+        if (!current_) return false;
+        pw_ = pw, ph_ = ph, scale_ = scale;
+        clips_.clear();
+        depth_ = 0;
+        Device& d = device();
+        glBindFramebuffer(GL_FRAMEBUFFER, current_->fbo);
+        glViewport(0, 0, pw, ph);
+        glDisable(GL_SCISSOR_TEST);
+        glEnable(GL_BLEND);
+        glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+        glUseProgram(d.program);
+        glBindVertexArray(d.vao);
+        glUniform2f(d.uTarget, float(pw), float(ph));
+        glUniform1i(d.uPicture, 0);
+        glUniform1i(d.uClipOn, 0);
+        return true;
+    }
+
+    // Ends the frame and shows it on `surface`: waits for the GPU to finish it (the buffer carries no fence), then attaches and commits.
+    bool present(wl_surface* surface, wp_viewport* viewport, int lw, int lh) {
+        if (!current_) return false;
+        flushEscape();
+        while (depth_ > 0) popLayer(1);
+        glFinish();
+        ScreenBuffer* b = current_;
+        current_ = nullptr;
+        b->busy = true;
+        wl_surface_attach(surface, b->buffer, 0, 0);
+        wl_surface_damage_buffer(surface, 0, 0, b->w, b->h);
+        if (viewport) wp_viewport_set_destination(viewport, lw, lh);
+        wl_surface_commit(surface);
+        return true;
+    }
+
+    // Gives everything back (before the surface goes, or when it moves to the CPU).
+    void detach() {
+        if (!attached_) return;
+        Device& d = device();
+        const bool current = eglMakeCurrent(d.display, EGL_NO_SURFACE, EGL_NO_SURFACE, d.context);
+        for (ScreenBuffer* b : buffers_) destroyBuffer(b, current);
+        buffers_.clear();
+        if (current) {
+            for (Layer& l : layers_) deleteLayer(l);
+            if (upload_) glDeleteTextures(1, &upload_);
+        }
+        layers_.clear();
+        upload_ = 0;
+        uploadW_ = uploadH_ = 0;
+        current_ = nullptr;
+        dropEscape();
+        attached_ = false;
+        releaseDevice();
+    }
+
+    void clear() override {
+        flushEscape();
+        glClearColor(0, 0, 0, 0);
+        glClear(GL_COLOR_BUFFER_BIT);
+    }
+
+    void fill(const Box& b, double radius, const Rgb& c, double alpha) override {
+        if (alpha <= 0 || b.w <= 0 || b.h <= 0) return;
+        flushEscape();
+        Device& d = device();
+        const double r = std::clamp(radius, 0.0, std::min(b.w, b.h) / 2) * scale_;
+        const float a = float(std::min(alpha, 1.0));
+        glUniform1i(d.uMode, 0);
+        glUniform4f(d.uRect, float(b.x * scale_), float(b.y * scale_), float(b.w * scale_), float(b.h * scale_));
+        glUniform1f(d.uRadius, float(r));
+        glUniform4f(d.uColor, float(c.r) * a, float(c.g) * a, float(c.b) * a, a);
+        quad(b.x * scale_ - 1, b.y * scale_ - 1, b.w * scale_ + 2, b.h * scale_ + 2);
+    }
+
+    // Only the innermost clip shapes the edge; the outer ones still bound it through the scissor box.
+    void pushClip(const Box& b, double radius) override {
+        flushEscape();
+        Clip c{b.x * scale_, b.y * scale_, b.w * scale_, b.h * scale_, std::clamp(radius, 0.0, std::min(b.w, b.h) / 2) * scale_};
+        if (!clips_.empty()) {
+            const Clip& o = clips_.back();
+            c.sx0 = std::max(o.sx0, c.x), c.sy0 = std::max(o.sy0, c.y);
+            c.sx1 = std::min(o.sx1, c.x + c.w), c.sy1 = std::min(o.sy1, c.y + c.h);
+        } else {
+            c.sx0 = c.x, c.sy0 = c.y, c.sx1 = c.x + c.w, c.sy1 = c.y + c.h;
+        }
+        clips_.push_back(c);
+        applyClip();
+        if (escapeCr_) {
+            cairo_save(escapeCr_);
+            path(escapeCr_, b, radius);
+            cairo_clip(escapeCr_);
+        }
+    }
+
+    void popClip() override {
+        flushEscape();
+        if (clips_.empty()) return;
+        clips_.pop_back();
+        applyClip();
+        if (escapeCr_) cairo_restore(escapeCr_);
+    }
+
+    void pushLayer() override {
+        flushEscape();
+        if (layers_.size() <= size_t(depth_)) layers_.emplace_back();
+        Layer& l = layers_[depth_];
+        if (l.w != pw_ || l.h != ph_) {
+            deleteLayer(l);
+            l.w = pw_, l.h = ph_;
+            l.texture = makeTexture(pw_, ph_);
+            glGenFramebuffers(1, &l.fbo);
+            glBindFramebuffer(GL_FRAMEBUFFER, l.fbo);
+            glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, l.texture, 0);
+        }
+        ++depth_;
+        glBindFramebuffer(GL_FRAMEBUFFER, l.fbo);
+        glDisable(GL_SCISSOR_TEST);
+        glClearColor(0, 0, 0, 0);
+        glClear(GL_COLOR_BUFFER_BIT);
+        applyClip();
+    }
+
+    void popLayer(double alpha) override {
+        flushEscape();
+        if (depth_ <= 0) return;
+        --depth_;
+        glBindFramebuffer(GL_FRAMEBUFFER, depth_ > 0 ? layers_[depth_ - 1].fbo : current_->fbo);
+        if (alpha <= 0) return;
+        glBindTexture(GL_TEXTURE_2D, layers_[depth_].texture);
+        composite(1, alpha);
+    }
+
+    cairo_t* cairo() override {
+        if (!escape_ || cairo_image_surface_get_width(escape_) != pw_ || cairo_image_surface_get_height(escape_) != ph_) {
+            dropEscape();
+            escape_ = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, pw_, ph_);
+            cairo_surface_set_device_scale(escape_, scale_, scale_);
+            escapeCr_ = mkcr(escape_);
+            for (const Clip& c : clips_) {  // (the clips pushed before it existed)
+                cairo_save(escapeCr_);
+                path(escapeCr_, {c.x / scale_, c.y / scale_, c.w / scale_, c.h / scale_}, c.r / scale_);
+                cairo_clip(escapeCr_);
+            }
+        }
+        escapeUsed_ = true;
+        return escapeCr_;
+    }
+
+private:
+    struct Clip {
+        double x, y, w, h, r;
+        double sx0 = 0, sy0 = 0, sx1 = 0, sy1 = 0;  // the scissor box: this clip's bounds within the outer ones
+    };
+
+    static GLuint makeTexture(int w, int h) {
+        GLuint t = 0;
+        glGenTextures(1, &t);
+        glBindTexture(GL_TEXTURE_2D, t);
+        glTexStorage2D(GL_TEXTURE_2D, 1, GL_RGBA8, w, h);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        return t;
+    }
+
+    static void deleteLayer(Layer& l) {
+        if (l.fbo) glDeleteFramebuffers(1, &l.fbo);
+        if (l.texture) glDeleteTextures(1, &l.texture);
+        l = {};
+    }
+
+    // ---- Screen buffers
+
+    static void onCreated(void* data, zwp_linux_buffer_params_v1* params, wl_buffer* buffer) {
+        auto* b = static_cast<ScreenBuffer*>(data);
+        zwp_linux_buffer_params_v1_destroy(params);
+        b->params = nullptr;
+        b->buffer = buffer;
+        static const wl_buffer_listener release = {[](void* d, wl_buffer*) { static_cast<ScreenBuffer*>(d)->busy = false; }};
+        wl_buffer_add_listener(buffer, &release, b);
+    }
+    static void onFailed(void* data, zwp_linux_buffer_params_v1* params) {
+        auto* b = static_cast<ScreenBuffer*>(data);
+        zwp_linux_buffer_params_v1_destroy(params);
+        b->params = nullptr;
+        b->failed = true;
+        std::fprintf(stderr, "bloom: the compositor refused a GPU buffer; drawing on the CPU\n");
+        device().failed = true;  // (it would refuse the next ones as well)
+    }
+    static constexpr zwp_linux_buffer_params_v1_listener kParams = {onCreated, onFailed};
+
+    // A buffer of pw x ph the compositor accepted and is not showing: one of ours, or a new one (asked for now, usable once the
+    // compositor answers; until then the frames go to the CPU).
+    ScreenBuffer* freeBuffer(int pw, int ph) {
+        for (auto it = buffers_.begin(); it != buffers_.end();) {  // buffers of another size go once the compositor let them go
+            ScreenBuffer* b = *it;
+            if ((b->w != pw || b->h != ph || b->failed) && !b->busy && !b->params) {
+                destroyBuffer(b, true);
+                it = buffers_.erase(it);
+            } else {
+                ++it;
+            }
+        }
+        bool asked = false;
+        for (ScreenBuffer* b : buffers_) {
+            if (b->w != pw || b->h != ph) continue;
+            if (b->buffer && !b->busy) return b;
+            if (b->params) asked = true;
+        }
+        if (asked || buffers_.size() >= 4 || device().failed) return nullptr;
+        if (ScreenBuffer* b = makeBuffer(pw, ph)) buffers_.push_back(b);
+        return nullptr;
+    }
+
+    ScreenBuffer* makeBuffer(int pw, int ph) {
+        Device& d = device();
+        auto* b = new ScreenBuffer;
+        b->w = pw, b->h = ph;
+        b->texture = makeTexture(pw, ph);
+        glGenFramebuffers(1, &b->fbo);
+        glBindFramebuffer(GL_FRAMEBUFFER, b->fbo);
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, b->texture, 0);
+        b->image = d.createImage(d.display, d.context, EGL_GL_TEXTURE_2D_KHR, reinterpret_cast<EGLClientBuffer>(uintptr_t(b->texture)), nullptr);
+        int fourcc = 0, planes = 0;
+        EGLuint64KHR modifier = 0;
+        int fds[4] = {-1, -1, -1, -1};
+        EGLint strides[4] = {}, offsets[4] = {};
+        if (b->image == EGL_NO_IMAGE_KHR || !d.exportQuery(d.display, b->image, &fourcc, &planes, &modifier) || planes < 1 || planes > 4 ||
+            !d.exportImage(d.display, b->image, fds, strides, offsets)) {
+            fail("exporting a texture as a dmabuf");
+            destroyBuffer(b, true);
+            return nullptr;
+        }
+        b->params = zwp_linux_dmabuf_v1_create_params(dmabuf());
+        for (int i = 0; i < planes; ++i) {
+            const int fd = fds[i] >= 0 ? fds[i] : fds[0];
+            zwp_linux_buffer_params_v1_add(b->params, fd, i, offsets[i], strides[i], uint32_t(modifier >> 32), uint32_t(modifier & 0xffffffff));
+        }
+        zwp_linux_buffer_params_v1_add_listener(b->params, &kParams, b);
+        zwp_linux_buffer_params_v1_create(b->params, pw, ph, uint32_t(fourcc), 0);
+        for (int fd : fds)
+            if (fd >= 0) close(fd);  // (the request has been queued with its own copies)
+        return b;
+    }
+
+    static void destroyBuffer(ScreenBuffer* b, bool glCurrent) {
+        Device& d = device();
+        if (b->params) {  // the compositor's answer would come to a freed object: let the proxy go without a listener
+            zwp_linux_buffer_params_v1_destroy(b->params);
+            b->params = nullptr;
+        }
+        if (b->buffer) wl_buffer_destroy(b->buffer);
+        if (b->image != EGL_NO_IMAGE_KHR) d.destroyImage(d.display, b->image);
+        if (glCurrent) {
+            if (b->fbo) glDeleteFramebuffers(1, &b->fbo);
+            if (b->texture) glDeleteTextures(1, &b->texture);
+        }
+        delete b;
+    }
+
+    // ---- Drawing
+
+    void quad(double x, double y, double w, double h) {
+        glUniform4f(device().uBounds, float(x), float(y), float(w), float(h));
+        glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+    }
+
+    void composite(int mode, double alpha) {
+        Device& d = device();
+        glActiveTexture(GL_TEXTURE0);
+        glUniform1i(d.uMode, mode);
+        glUniform1f(d.uAlpha, float(alpha));
+        quad(0, 0, pw_, ph_);
+    }
+
+    void applyClip() {
+        Device& d = device();
+        if (clips_.empty()) {
+            glUniform1i(d.uClipOn, 0);
+            glDisable(GL_SCISSOR_TEST);
+            return;
+        }
+        const Clip& c = clips_.back();
+        glUniform1i(d.uClipOn, 1);
+        glUniform4f(d.uClipRect, float(c.x), float(c.y), float(c.w), float(c.h));
+        glUniform1f(d.uClipRadius, float(c.r));
+        const int x0 = std::max(0, int(std::floor(c.sx0))), y0 = std::max(0, int(std::floor(c.sy0)));
+        const int x1 = std::min(pw_, int(std::ceil(c.sx1))), y1 = std::min(ph_, int(std::ceil(c.sy1)));
+        glEnable(GL_SCISSOR_TEST);
+        glScissor(x0, y0, std::max(0, x1 - x0), std::max(0, y1 - y0));  // (row 0 is the top here)
+    }
+
+    // Puts what was drawn through cairo() down at this point of the paint order. Its own clip already shaped it, so the GL clip is
+    // left out (it would cut the edge a second time).
+    void flushEscape() {
+        if (!escapeUsed_) return;
+        escapeUsed_ = false;
+        cairo_surface_flush(escape_);
+        if (!upload_ || uploadW_ != pw_ || uploadH_ != ph_) {
+            if (upload_) glDeleteTextures(1, &upload_);
+            upload_ = makeTexture(pw_, ph_);
+            uploadW_ = pw_, uploadH_ = ph_;
+        }
+        glBindTexture(GL_TEXTURE_2D, upload_);
+        glPixelStorei(GL_UNPACK_ROW_LENGTH, cairo_image_surface_get_stride(escape_) / 4);
+        glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, pw_, ph_, GL_RGBA, GL_UNSIGNED_BYTE, cairo_image_surface_get_data(escape_));
+        glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
+        glUniform1i(device().uClipOn, 0);
+        glDisable(GL_SCISSOR_TEST);
+        composite(2, 1);
+        applyClip();
+        // Transparent again for the next run of cairo drawing (the clip state of escapeCr_ stays).
+        cairo_save(escapeCr_);
+        cairo_reset_clip(escapeCr_);
+        cairo_set_operator(escapeCr_, CAIRO_OPERATOR_CLEAR);
+        cairo_paint(escapeCr_);
+        cairo_restore(escapeCr_);
+    }
+
+    void dropEscape() {
+        if (escapeCr_) cairo_destroy(escapeCr_);
+        if (escape_) cairo_surface_destroy(escape_);
+        escapeCr_ = nullptr;
+        escape_ = nullptr;
+        escapeUsed_ = false;
+    }
+
+    bool attached_ = false;
+    std::vector<ScreenBuffer*> buffers_;
+    ScreenBuffer* current_ = nullptr;
+    std::vector<Layer> layers_;
+    int depth_ = 0;
+    std::vector<Clip> clips_;
+    GLuint upload_ = 0;
+    int uploadW_ = 0, uploadH_ = 0;
+    cairo_surface_t* escape_ = nullptr;
+    cairo_t* escapeCr_ = nullptr;
+    bool escapeUsed_ = false;
+    int pw_ = 0, ph_ = 0;
+    double scale_ = 1;
+};
+
+}  // namespace m3e::gpu

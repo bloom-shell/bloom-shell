@@ -51,6 +51,12 @@ foreach xml : [xdg_xml, layer_xml, cursor_xml, tablet_xml, lock_xml, idle_xml, b
     output: name + '-protocol.c',
     command: [scanner, 'private-code', '@INPUT@', '@OUTPUT@'])
 endforeach
+# bloom-shell: the GPU backend of m3e::Canvas hands its frames over as dmabufs (src/m3e/gpu.h)
+dmabuf_xml = wp_dir + '/stable/linux-dmabuf/linux-dmabuf-v1.xml'
+generated += custom_target('linux-dmabuf-v1-header', input: dmabuf_xml, output: 'linux-dmabuf-v1-client-protocol.h',
+  command: [scanner, 'client-header', '@INPUT@', '@OUTPUT@'])
+generated += custom_target('linux-dmabuf-v1-code', input: dmabuf_xml, output: 'linux-dmabuf-v1-protocol.c',
+  command: [scanner, 'private-code', '@INPUT@', '@OUTPUT@'])
 
 wallpaper_egl_deps = [dependency('egl', version: '>=1.5', required: false), dependency('glesv2', required: false),
                       dependency('wayland-egl', required: false)]

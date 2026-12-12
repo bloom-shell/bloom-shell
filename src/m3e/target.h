@@ -1,35 +1,75 @@
-// One frame of a shell surface drawn through m3e::Canvas: begin() gives the canvas, present() hands the pixels to the compositor.
-// The surface code does not see which backend drew them. Today there is the CPU backend (cairo into a shared-memory buffer,
-// src/hidpi.h); the GPU backend (EGL/GLES, its context created only while a surface draws through it) comes in behind the same calls.
+// The frames of one shell surface drawn through m3e::Canvas: begin() gives the canvas, present() hands the pixels to the compositor.
+// The surface code does not see which backend drew them:
+//  - Cpu: cairo into a shared-memory buffer (src/hidpi.h);
+//  - Gpu: OpenGL ES into dmabufs the compositor shows (src/m3e/gpu.h), when the shell is built with EGL. A frame the GPU cannot take
+//    (no free buffer yet, no device) is drawn on the CPU instead; a surface may mix both kinds of buffer.
+// A Target lives as long as its surface: release() before wl_surface_destroy gives the GPU state back (the last surface to let go
+// destroys the context, so no video memory stays taken while nothing draws on the GPU).
 #pragma once
 
 #include "../cairoutil.h"
 #include "../hidpi.h"
 #include "canvas.h"
+#ifdef BLOOM_HAVE_WALLPAPER_EGL  // (the EGL and GLES dependencies of the wallpaper transitions)
+#define M3E_HAVE_GPU 1
+#include "gpu.h"
+#endif
 
 #include <optional>
 
 namespace m3e {
+
+enum class Backend { Cpu, Gpu };
+
+// The registry hook's part: the GPU backend needs the compositor's dmabuf global.
+inline void registryGlobal(wl_registry* registry, uint32_t name, const char* interface, uint32_t version) {
+#ifdef M3E_HAVE_GPU
+    gpu::registryGlobal(registry, name, interface, version);
+#else
+    (void)registry, (void)name, (void)interface, (void)version;
+#endif
+}
 
 class Target {
 public:
     Target() = default;
     Target(const Target&) = delete;
     Target& operator=(const Target&) = delete;
-    ~Target() { abandon(); }
+    ~Target() { release(); }
 
-    // Starts a frame of `logicalW` x `logicalH` at `scale`; the canvas draws in logical units and starts transparent.
-    // nullptr when no buffer could be made (nothing to present then).
-    Canvas* begin(int logicalW, int logicalH, double scale, const char* name) {
+    // Starts a frame of `logicalW` x `logicalH` at `scale` on `surface`, drawn by `want` when it can be (the GPU falls back to the
+    // CPU). The canvas draws in logical units and starts transparent. nullptr when no frame could be made.
+    Canvas* begin(Backend want, int logicalW, int logicalH, double scale, const char* name) {
         abandon();
+        lw_ = logicalW, lh_ = logicalH;
+#ifdef M3E_HAVE_GPU
+        if (want == Backend::Gpu) {
+            const double s = scale > 0 ? scale : 1;
+            if (gl_.beginFrame(hidpi::bufferExtent(logicalW, s), hidpi::bufferExtent(logicalH, s), s)) {
+                gpuFrame_ = true;
+                return &gl_;
+            }
+            if (gpu::device().failed) gl_.detach();
+        } else {
+            gl_.detach();  // (the CPU draws this surface now: the GPU state goes)
+        }
+#else
+        (void)want;
+#endif
         if (!hidpi::begin(frame_, logicalW, logicalH, scale, name)) return nullptr;
         cr_ = mkcr(frame_.surface);
         canvas_.emplace(cr_);
         return &*canvas_;
     }
 
-    // Shows the frame on `surface` (attach, damage, viewport, commit). `release` frees the buffer once the compositor is done with it.
+    // Shows the frame on `surface` (attach, damage, viewport, commit). `release` frees a CPU buffer once the compositor is done with it.
     bool present(wl_surface* surface, const hidpi::SurfaceScale& scale, wl_shm* shm, const wl_buffer_listener* release) {
+#ifdef M3E_HAVE_GPU
+        if (gpuFrame_) {
+            gpuFrame_ = false;
+            return gl_.present(surface, scale.viewport, lw_, lh_);
+        }
+#endif
         if (!cr_) return false;
         finishDrawing();
         wl_buffer* buffer = hidpi::buffer(frame_, shm);
@@ -39,10 +79,19 @@ public:
         return true;
     }
 
-    // Drops a frame that will not be shown.
+    // Drops a CPU frame that will not be shown.
     void abandon() {
         finishDrawing();
         hidpi::abandon(frame_);
+    }
+
+    // Before the surface is destroyed: gives the GPU state back.
+    void release() {
+        abandon();
+#ifdef M3E_HAVE_GPU
+        gpuFrame_ = false;
+        gl_.detach();
+#endif
     }
 
 private:
@@ -55,6 +104,11 @@ private:
     hidpi::Frame frame_;
     cairo_t* cr_ = nullptr;
     std::optional<CairoCanvas> canvas_;
+    int lw_ = 0, lh_ = 0;
+#ifdef M3E_HAVE_GPU
+    gpu::GlCanvas gl_;
+    bool gpuFrame_ = false;
+#endif
 };
 
 }  // namespace m3e

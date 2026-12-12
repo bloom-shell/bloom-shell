@@ -2,6 +2,16 @@
 // line in an upstream file, so merges from upstream stay cheap: the code lives in our files, upstream only gets the call.
 // Part of main.cpp: included right after 01_types.inc, inside its anonymous namespace.
 
+// The GPU backend's system headers belong at file scope (the parts are inside an anonymous namespace).
+}  // namespace
+#ifdef BLOOM_HAVE_WALLPAPER_EGL
+#include <EGL/egl.h>
+#include <EGL/eglext.h>
+#include <GLES3/gl3.h>
+#include "linux-dmabuf-v1-client-protocol.h"
+#endif
+namespace {
+
 #include "../m3e/m3e.h"
 #include "../m3e/target.h"
 

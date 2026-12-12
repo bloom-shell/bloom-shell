@@ -526,6 +526,7 @@ std::vector<Page> makePages() {
         {Slider, "animSpeed", "Animation speed", "How fast the animations run. 100 % is the default.", {}, 50, 200, 10, "%"},
         {Toggle, "hideCloseButtons", "Hide close buttons", "Leave the close button out of the shell's windows and programs (Settings, Tools, Fil3s, Play3r...). They still close with your compositor's close key, Esc, or a click outside.", {}},
         {Toggle, "wallpaperGpuTransitions", "Rendering optimizations", "Reuse buffers in Launcher, menus and panels, and cache Launcher and Control Center during animations. Use the GPU for Control Center and wallpaper transitions when supported."},
+        {Choice, "renderer", "Renderer", "What draws the rebuilt Material 3 Expressive surfaces, such as the sidebar. Graphics card: smoother animations; it takes video memory only while such a surface is open.", {{"cpu", "Processor"}, {"gpu", "Graphics card"}}},
         {Toggle, "hotCorners", "Hot corners", "Act when the pointer is in a screen corner. Scrolling always works: brightness in the top-left, volume in the top-right. A click opens what you choose below.", {}},
         {Choice, "hotCornerScreen", "Edit corner actions for", "Set default actions or override them for a monitor.", {}},
         {Toggle, "hotCornerHover", "Open on hover", "Open what a corner holds as soon as the pointer enters it, with no click. Off by default.", {}},
@@ -1168,6 +1169,7 @@ void loadConfig() {
     g.val.insert({"wallVolume", "100"});
     g.val.insert({"wallMature", "0"});
     g.val.insert({"steamUser", ""});
+    g.val.insert({"renderer", "cpu"});
     g.val.insert({"sidebarRightClickMenus", "0"});
     g.val.insert({"recordBackend", "wf-recorder"});
     g.val.insert({"recordCodec", "auto"});

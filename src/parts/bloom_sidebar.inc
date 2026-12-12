@@ -65,6 +65,7 @@ struct Sidebar {
     wl_surface* surface = nullptr;
     zwlr_layer_surface_v1* layer = nullptr;
     hidpi::SurfaceScale scale;
+    m3e::Target target;  // its frames, on the CPU or the GPU (bloomRenderer)
     bool configured = false, wanted = false, onPanel = false;
     int surfW = 0, surfH = 0;
     std::string connector;
@@ -812,8 +813,7 @@ m3e::Box sbPanelBox() {
 void drawSidebar(App& app) {
     Sidebar& S = g_sb;
     if (!S.surface || !S.configured || S.surfH <= 0) return;
-    m3e::Target frame;
-    m3e::Canvas* c = frame.begin(S.surfW, S.surfH, S.scale.factor(), "bloom-sidebar");
+    m3e::Canvas* c = S.target.begin(bloomRenderer(), S.surfW, S.surfH, S.scale.factor(), "bloom-sidebar");
     if (!c) return;
     c->clear();
     const double fade = std::clamp(S.fade.value, 0.0, 1.0);
@@ -844,7 +844,7 @@ void drawSidebar(App& app) {
     if (S.wanted) wl_region_add(region, static_cast<int>(P.x), static_cast<int>(P.y), static_cast<int>(P.w), static_cast<int>(P.h));
     wl_surface_set_input_region(S.surface, region);
     wl_region_destroy(region);
-    frame.present(S.surface, S.scale, app.shm, &kSbBuffer);
+    S.target.present(S.surface, S.scale, app.shm, &kSbBuffer);
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------------------
@@ -857,6 +857,7 @@ void destroySidebar(App& app) {
     inputSurfaceDestroyed(app, S.surface);
     if (S.layer) zwlr_layer_surface_v1_destroy(S.layer);
     hidpi::detach(S.scale);
+    S.target.release();
     wl_surface_destroy(S.surface);
     if (S.banner) cairo_surface_destroy(S.banner);
     S.banner = nullptr;
