@@ -168,6 +168,10 @@ void bloomHeroNames(const std::string& wallpaper, std::string& title, std::strin
 void bloomSelectorCats(App& app);
 bool bloomSelectCategory(App& app, const std::string& key);
 void bloomSelectorFrame(App& app, cairo_surface_t* frame);  // each finished frame of the selector (the Wallpaper Engine panel grows out of it)
+// The selector drawn through m3e::Canvas, on the CPU or the graphics card (bloom_selector.inc): every frame (true: drawn, upstream's
+// body does not run), and its surface going.
+bool bloomDrawSelector(App& app);
+void bloomSelectorClosed();
 bool bloomKeyboard(App& app, uint32_t key);
 
 // Desktop layers Hyprland left invisible (bloom_layer_fade.inc): a line of its event socket, and the check it may ask for (main loop).

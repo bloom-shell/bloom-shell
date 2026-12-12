@@ -805,6 +805,7 @@ void refreshWallpaperTargets(App& app) {
 }
 
 void drawSelector(App& app) {
+    if (bloomDrawSelector(app)) return;  // (bloom-shell: drawn through m3e::Canvas, bloom_selector.inc)
     Selector& sel = app.sel;
     if (!sel.open() || !sel.configured) return;
     if (sel.rendering.defer([&app] { drawSelector(app); })) return;
@@ -1454,6 +1455,7 @@ void closeSelector(App& app) {
     releaseBlurSurface(sel.blur);
     hidpi::detach(sel.scale);
     sel.rendering.clear();
+    bloomSelectorClosed();
     wl_surface_destroy(sel.surface);
     for (auto& [path, surf] : sel.thumbs)
         if (surf) cairo_surface_destroy(surf);

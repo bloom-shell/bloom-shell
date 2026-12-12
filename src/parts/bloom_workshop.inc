@@ -1669,7 +1669,7 @@ void bloomWorkshopFromSelector(App& app) { ws::openFromSelector(app); }
 // of the panel (the back arrow), the panel goes.
 void bloomSelectorFrame(App& app, cairo_surface_t* frame) {
     ws::Morph& M = ws::M;
-    if (M.wanted) {
+    if (M.wanted && frame) {
         M.wanted = false;
         double sx = 1, sy = 1;
         cairo_surface_get_device_scale(frame, &sx, &sy);
@@ -1685,6 +1685,9 @@ void bloomSelectorFrame(App& app, cairo_surface_t* frame) {
         ws::open(app, M.connector, true);
     } else if (M.back && ws::P.surface) ws::destroy(app);
 }
+
+// The selector's next frame is wanted as a picture (so it is drawn on the CPU, bloom_selector.inc).
+bool bloomSelectorWantsFrame() { return ws::M.wanted; }
 
 bool bloomKeyboard(App& app, uint32_t key) { return ws::key(app, key); }
 

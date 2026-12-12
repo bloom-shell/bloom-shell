@@ -187,6 +187,7 @@ namespace {
 #include "parts/bloom_config.inc"
 #include "parts/bloom_m3e_bar.inc"
 #include "parts/bloom_sidebar.inc"
+#include "parts/bloom_selector.inc"
 #include "parts/bloom_wall.inc"
 #include "parts/bloom_workshop.inc"
 #include "parts/bloom_agents.inc"
