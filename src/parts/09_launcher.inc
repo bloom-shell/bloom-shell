@@ -1610,6 +1610,7 @@ void presentLauncher(App& app) {
     }
     const LaunLayout g = launcherLayout(app);
     const double rev = std::max(0.0, L.anim.reveal), ox = W / 2.0, oy = bloomLauncherOriginY(app, g);
+    if (rev < 1 && bloomLauncherPopFrame(app, g, rev, ox, oy)) { hidpi::abandon(temporary); return; }  // (bloom-shell: the pop on the GPU)
     if (rev == 1) {
         paintLauncher(app, frame.surface, g);
         if (L.animatedContent) {
@@ -1668,6 +1669,7 @@ void closeLauncher(App& app) {
     if (L.filePid > 0) kill(L.filePid, SIGKILL);
     if (L.fileFd >= 0) close(L.fileFd);
     if (L.frameCallback) wl_callback_destroy(L.frameCallback);
+    bloomLauncherClosed();  // (bloom-shell: the GPU frames' state goes)
     for (auto& slot : L.frames) slot.clear();
     if (L.animatedContent) cairo_surface_destroy(L.animatedContent);
     if (L.layer) zwlr_layer_surface_v1_destroy(L.layer);
