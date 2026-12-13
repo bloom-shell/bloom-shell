@@ -68,8 +68,9 @@ double bloomSectionGap(int pi, const Row& r, double y) {
     const Page& pg = g.pages[pi];
     const int index = static_cast<int>(&r - pg.rows.data());
     auto& heads = g_secHeads[pi];
-    if (index == 0) heads.clear();
-    if (!hasChips(pg) || r.section.empty() || !rowAvailable(r)) return 0;
+    static bool chips = false;  // (asked once per layout, at its first row: hasChips walks every row)
+    if (index == 0) heads.clear(), chips = hasChips(pg);
+    if (!chips || r.section.empty() || !rowAvailable(r)) return 0;
     if (!heads.empty() && heads.back().name == r.section) return 0;
     heads.push_back({r.section, y, index});
     return heads.size() == 1 ? 0 : kSecHeadH;
@@ -82,7 +83,7 @@ bool bloomSectionStarts(int pi, int row) {
     return false;
 }
 
-void bloomDrawSectionHeads(cairo_t* cr, int pi, double scroll, const Layout& L) {
+void bloomDrawSectionHeads(Pen* cr, int pi, double scroll, const Layout& L) {
     g_secMaxScroll[pi] = maxScroll(L);
     const auto it = g_secHeads.find(pi);
     if (it == g_secHeads.end() || !hasChips(g.pages[pi])) return;

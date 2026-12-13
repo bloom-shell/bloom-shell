@@ -44,6 +44,8 @@ std::vector<BloomKey>& bloomKeys() {
         {"recordBackend", "wf-recorder", {"wf-recorder", "gpu-screen-recorder"}, nullptr, "value must be wf-recorder or gpu-screen-recorder"},
         {"recordCodec", "auto", {"auto", "av1", "hevc", "h264", "cpu"}, nullptr, "value must be auto, av1, hevc, h264 or cpu"},
         {"recordContainer", "mp4", {"mp4", "mkv", "webm"}, nullptr, "value must be mp4, mkv or webm"},
+        // What draws the surfaces built on m3e::Canvas (src/m3e/target.h): cpu (cairo) or gpu (OpenGL ES, video memory only while one is open).
+        {"renderer", "cpu", {"cpu", "gpu"}, nullptr, "value must be cpu or gpu"},
     };
     return keys;
 }
@@ -58,6 +60,7 @@ const std::string& bloomGet(const char* key) {
     const BloomKey* k = bloomKey(key);
     return k ? k->value : none;
 }
+m3e::Backend bloomRenderer() { return bloomGet("renderer") == "gpu" ? m3e::Backend::Gpu : m3e::Backend::Cpu; }
 bool bloomValid(const BloomKey& k, const std::string& v) {
     if (!k.allowed.empty()) return std::find(k.allowed.begin(), k.allowed.end(), v) != k.allowed.end();
     return k.valid ? k.valid(v) : true;

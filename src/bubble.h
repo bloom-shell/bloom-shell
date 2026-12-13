@@ -28,7 +28,8 @@ inline void bubbleHide(Bubble& b) { b.key.clear(); }
 
 inline double bubbleSpring(double t) { return t <= 0 ? 0 : 1 - std::exp(-7.5 * t) * std::cos(15.0 * t); }
 
-inline bool bubbleDraw(cairo_t* cr, const Bubble& b, BubbleColor bg, BubbleColor fg,
+template <class Cr>  // (cairo_t, or bloom's m3e::Pen: src/m3e/pen.h)
+inline bool bubbleDraw(Cr* cr, const Bubble& b, BubbleColor bg, BubbleColor fg,
                        BubbleBounds* animationBounds = nullptr, double duration = 0.7, bool grow = true) {
     if (animationBounds) *animationBounds = {};
     if (b.key.empty()) return false;

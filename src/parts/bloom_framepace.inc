@@ -23,3 +23,21 @@ void bloomFramePace(int& timeoutMs) {
     const int wait = static_cast<int>(std::ceil(duration<double, std::milli>(next - now).count()));
     timeoutMs = std::min(timeoutMs, std::max(1, wait));
 }
+
+// The frame period of the fastest screen.
+std::chrono::steady_clock::duration bloomFramePeriod() {
+    int32_t mHz = 60000;
+    for (const auto& [output, hz] : g_bloomRefresh) mHz = std::max(mHz, hz);
+    return std::chrono::duration_cast<std::chrono::steady_clock::duration>(std::chrono::duration<double>(1000.0 / mHz));
+}
+
+// How often the media panel draws while it moves. Upstream draws it every 33 ms (30 fps), which made its lyrics and equalizer morphs,
+// the volume dial and the seek drag step visibly, and showed every other frame of the 60 fps visualizer. A morph or a drag draws at
+// the screen's rate now; while the music only plays (the visualizer, the wave of the seek bar) at the visualizer's rate.
+std::chrono::steady_clock::duration bloomMediaFrameInterval(const App& app) {
+    const MediaPanel& M = app.media;
+    const auto screen = bloomFramePeriod();
+    if (M.drag != 0 || M.eqDrag >= 0 || M.lyricMoving || M.eqMoving || M.anim.phase == kPopIn || M.anim.phase == kPopOut) return screen;
+    const auto visualizer = std::chrono::duration_cast<std::chrono::steady_clock::duration>(std::chrono::duration<double>(1.0 / std::max(30, app.cfg.visualizerFps)));
+    return std::max(screen, visualizer);
+}

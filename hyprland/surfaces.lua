@@ -40,6 +40,10 @@ hl.layer_rule({match = {namespace = "bloom-notifications"}, no_anim = true})
 hl.layer_rule({match = {namespace = "bloom-notif-panel"}, blur = true, xray = false, ignore_alpha = 0.35})
 hl.layer_rule({match = {namespace = "bloom-notif-panel"}, no_anim = true})
 
+-- Sidebar (bloom_sidebar.inc). It slides and fades itself in step with the screen's refresh; a compositor animation on top
+-- of that doubles the motion and slows its frame callbacks down.
+hl.layer_rule({match = {namespace = "bloom-sidebar"}, no_anim = true})
+
 -- Player card (opens from the media widget). It animates itself like the clock popup. The card is opaque (its own blurred cover), so no compositor blur.
 hl.layer_rule({match = {namespace = "bloom-media"}, no_anim = true})
 

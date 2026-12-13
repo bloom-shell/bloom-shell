@@ -54,7 +54,8 @@ void onFocusGrabMapped(void* data, wl_callback* cb, uint32_t) {
 }
 const wl_callback_listener kFocusGrabMapped = {onFocusGrabMapped};
 
-void bloomRegistryGlobal(App&, wl_registry* registry, uint32_t name, const char* interface, uint32_t) {
+void bloomRegistryGlobal(App&, wl_registry* registry, uint32_t name, const char* interface, uint32_t version) {
+    m3e::registryGlobal(registry, name, interface, version);
     if (std::strcmp(interface, hyprland_focus_grab_manager_v1_interface.name) == 0)
         g_focusGrabMgr = static_cast<hyprland_focus_grab_manager_v1*>(wl_registry_bind(registry, name, &hyprland_focus_grab_manager_v1_interface, 1));
 }
@@ -83,7 +84,9 @@ void bloomFocusGrab(App& app, wl_surface* surface, std::function<void(App&)> cle
 
 #else
 
-void bloomRegistryGlobal(App&, wl_registry*, uint32_t, const char*, uint32_t) {}
+void bloomRegistryGlobal(App&, wl_registry* registry, uint32_t name, const char* interface, uint32_t version) {
+    m3e::registryGlobal(registry, name, interface, version);
+}
 bool bloomFocusGrabs() { return false; }
 void bloomFocusRelease(wl_surface*) {}
 void bloomFocusGrab(App&, wl_surface*, std::function<void(App&)>, std::vector<wl_surface*>) {}

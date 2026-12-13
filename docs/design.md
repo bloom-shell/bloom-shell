@@ -83,3 +83,35 @@ The AI usage widget (`src/parts/bloom_agents.inc`) is the reference. The pattern
 4. Settings: keys declared in `bloomKeys()` (`src/parts/bloom_config.inc`), rows in `src/settings.cpp`.
 
 Upstream code only gets one-line calls into our parts (`src/parts/bloom_hooks.inc` lists them), so merges stay cheap.
+
+## Drawing: Canvas, CPU and GPU
+
+New surfaces draw through `m3e::Canvas` (`src/m3e/canvas.h`), never through a raw `cairo_t`. The `renderer` key (Settings > Interface >
+Rendering) chooses who rasterizes: `cpu` is cairo into shared memory, `gpu` is OpenGL ES into dmabufs (`src/m3e/gpu.h`). Both aim at the
+same picture; the sidebar (`src/parts/bloom_sidebar.inc`) is the reference port.
+
+A surface:
+
+1. keeps an `m3e::Target` beside its `wl_surface`, calls `target.release()` before `wl_surface_destroy`;
+2. draws a frame with `Canvas* c = target.begin(bloomRenderer(), w, h, scale, name)` ... `target.present(surface, scale, shm, &release)`;
+3. draws only when `target.ready()` (the compositor's frame callback came), so motion follows the screen's refresh. No fixed
+   "at most every N ms" throttles;
+4. gets a `no_anim` layer rule in `hyprland/surfaces.lua` when it animates itself (a compositor animation on top doubles the motion and
+   delays the frame callbacks).
+
+Canvas calls: `fill` (rounded rect, per-corner radii, circles), `gradientH`, `image` (cairo surface scaled into a box), `mask` (icons:
+`iconMaskPx` + tint; see `sbIcon`), `layout` / `m3e::text(Canvas&, ...)` (pango text), `pushClip`/`popClip` (rounded, nest freely),
+`pushLayer`/`popLayer(alpha)` (group fade), `createLayout` (use it, not `pango_cairo_create_layout`). `cairo()` is the escape hatch for
+what has no call yet: on the GPU it rasterizes a whole frame-sized layer on the CPU and uploads it, so a ported surface should not need it.
+
+What to know when porting:
+
+- Pictures and masks are cairo surfaces; the GPU keeps a texture per surface until the surface is destroyed. Never change a surface's
+  pixels in place: make a new surface.
+- Text and icons are rasterized by cairo on both backends (into cached masks on the GPU), so glyphs are identical. That is on purpose:
+  small text keeps FreeType's hinting, which GPU text rendering (SDF, curves in shaders) does not do.
+- Group fades (`pushLayer`) cost a frame-sized offscreen buffer on the GPU; for a single icon or text pass the alpha to the call instead.
+- The GPU never makes Wayland calls through the driver (no EGL window surfaces): NVIDIA's EGL makes roundtrips inside eglSwapBuffers,
+  and the shell draws between `wl_display_prepare_read` and `wl_display_read_events`, which deadlocks the main thread.
+- Check a port by comparing both backends pixel for pixel (screenshots of the surface with `renderer` cpu and gpu): edges of shapes
+  differ by a few levels, text and icons should match. Check at a fractional scale (1.25, 1.5) and in the light theme too.

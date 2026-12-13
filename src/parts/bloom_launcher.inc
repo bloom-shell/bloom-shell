@@ -66,3 +66,61 @@ double bloomLauncherPy(const App& app) {
 }
 
 std::string bloomLauncherDescription(const LauncherResult& r) { return bloomLauncherLarge() && r.kind == ResApp ? r.comment : std::string(); }
+
+// The pill's shadow (bloom_shadow.inc: not blurred again on every frame while the pill grows or shrinks).
+void bloomLauncherShadow(cairo_t* cr, App& app, const LaunLayout& g) {
+    setSource(cr, app.color("shadow"), 0.3);
+    bloomShadow(cr, &app.launcher, g.pw, g.ph, kLaunRadius, g.px, bloomLauncherPillTop(app, g));
+}
+
+// ---- The pop (open, close) on the graphics card
+// Upstream paints the launcher once into a picture and scales that picture on every frame of the pop: 2-4.5 ms of cairo per frame at
+// the launcher's size. With the GPU renderer (Settings: renderer) those frames put the picture down through m3e::Target instead (one
+// textured quad); the frames at rest stay upstream's CPU frames. The surface takes both kinds of buffer.
+m3e::Target g_launTarget;
+
+bool bloomLauncherPopFrame(App& app, const LaunLayout& g, double rev, double ox, double oy) {
+    if (bloomRenderer() != m3e::Backend::Gpu) return false;
+    Launcher& L = app.launcher;
+    const int W = kLaunW, H = kLaunH;
+    const double scale = L.scale.factor();
+    m3e::Canvas* cv = g_launTarget.begin(m3e::Backend::Gpu, W, H, scale, "bloom-launcher");
+    if (!cv) return false;
+    if (!g_launTarget.onGpu()) {  // (no GPU frame yet: upstream's CPU frame)
+        g_launTarget.abandon();
+        return false;
+    }
+    cv->clear();
+    // A new picture whenever it is painted again: the GPU keeps one texture per picture.
+    if (!L.animatedContent || L.animatedScale != scale || L.contentDirty || L.sliding || !app.cfg.renderOptimizations) {
+        if (L.animatedContent) cairo_surface_destroy(L.animatedContent);
+        L.animatedContent = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, hidpi::bufferExtent(W, scale), hidpi::bufferExtent(H, scale));
+        cairo_surface_set_device_scale(L.animatedContent, scale, scale);
+        L.animatedScale = scale;
+        paintLauncher(app, L.animatedContent, g);
+        cairo_surface_flush(L.animatedContent);
+    }
+    if (rev > 0.001) {
+        // popPaintSource's motion: its pattern matrix maps the frame back into the picture.
+        const cairo_matrix_t m = popSourceMatrix(rev, ox, oy, W / 2.0, H / 2.0);
+        double alpha = L.anim.phase == kPopOut ? 1.0 : std::min(1.0, rev * 8);
+        if (g_animStyle != "boing") alpha *= std::clamp(rev, 0.0, 1.0);
+        const double s = 1 / m.xx;
+        cv->image(L.animatedContent, {-m.x0 * s, -m.y0 * s, W * s, H * s}, alpha, true);
+    }
+    L.contentDirty = L.redrawPending = false;
+    updateBlurRegion(app, L.surface, L.blur, W, H, [&](cairo_t* m) {
+        if (rev <= 0.001) return;
+        popPaintGrown(m, rev, ox, oy, 1.0, [&] {
+            cairo_translate(m, 0, bloomLauncherPillTop(app, g));
+            roundedRect(m, g.px, 0, g.pw, g.ph, kLaunRadius);
+            cairo_fill(m);
+        });
+    });
+    L.frameCallback = wl_surface_frame(L.surface);
+    if (L.frameCallback) wl_callback_add_listener(L.frameCallback, &kLauncherFrameListener, &L);
+    g_launTarget.present(L.surface, L.scale, app.shm, &kBufferListener);
+    return true;
+}
+
+void bloomLauncherClosed() { g_launTarget.release(); }

@@ -30,7 +30,7 @@ struct Panel {
     wl_surface* surface = nullptr;
     zwlr_layer_surface_v1* layer = nullptr;
     hidpi::SurfaceScale scale;
-    hidpi::PopupRender rendering;  // (three buffers painted again in turn, one frame at a time as the compositor asks)
+    m3e::Target target;  // (drawn on the CPU or the graphics card, Settings: renderer; one frame at a time as the compositor asks)
     bool configured = false, wanted = false, onPanel = false, grabbed = false;
     int surfW = 0, surfH = 0;
     std::string connector;
@@ -96,7 +96,8 @@ struct Morph {
     m3e::Spring part[4] = {m3e::Spring{m3e::springs::defaultSpatial}, m3e::Spring{m3e::springs::defaultSpatial},
                            m3e::Spring{m3e::springs::defaultSpatial}, m3e::Spring{m3e::springs::defaultSpatial}};
     m3e::Box dst[4];                  // the panel's parts as last painted: side column, header, details, grid
-    cairo_surface_t* content = nullptr;  // the panel's content, painted once for the way (paintContent)
+    cairo_surface_t* content = nullptr;  // the panel's content, painted once for the way (paintContent; on the CPU)
+    bool primed = false;                 // its controls were put where they go (on the GPU it is painted every frame)
     size_t contentImages = 0;            // the pictures it had (painted again, at most every 0.1 s, as more arrive)
     double contentAt = 0;
 } M;
@@ -105,6 +106,7 @@ constexpr double kMorphDelay[4] = {0.03, 0.0, 0.09, 0.06};  // (header first, th
 void morphContentDrop() {
     if (M.content) cairo_surface_destroy(M.content);
     M.content = nullptr;
+    M.primed = false;
 }
 void morphDrop() {
     if (M.snap) cairo_surface_destroy(M.snap);
@@ -258,8 +260,15 @@ std::string typeName(const std::string& t) {
 
 m3e::Rgb R(const App& app, const char* name) { return role(app, name); }
 
+// drawIcon on the canvas: the same masks, one mask pixel per buffer pixel.
+void wsIcon(m3e::Canvas& cv, const std::string& name, double x, double y, int size, const Color& c, bool filled = false) {
+    const int scaled = g_iconScale == 100 ? size : std::max(8, static_cast<int>(std::lround(size * g_iconScale / 100.0)));
+    if (cairo_surface_t* mask = iconMaskPx(name, filled, scaled, hidpi::bufferExtent(scaled, std::max(1.0, P.scale.factor()))))
+        cv.mask(mask, x + (size - scaled) / 2.0, y + (size - scaled) / 2.0, m3e::rgb(c));
+}
+
 // One line of text, cut with an ellipsis at maxW. Returns the width drawn.
-double line(cairo_t* cr, PangoLayout* L, const std::string& s, const m3e::TypeRole& role, double x, double cy, double maxW, const m3e::Rgb& c, double alpha = 1) {
+double line(m3e::Canvas& cv, PangoLayout* L, const std::string& s, const m3e::TypeRole& role, double x, double cy, double maxW, const m3e::Rgb& c, double alpha = 1) {
     m3e::setText(L, s, {role});
     if (maxW > 0) {
         pango_layout_set_width(L, static_cast<int>(maxW * PANGO_SCALE));
@@ -267,8 +276,7 @@ double line(cairo_t* cr, PangoLayout* L, const std::string& s, const m3e::TypeRo
     }
     int w = 0, h = 0;
     pango_layout_get_pixel_size(L, &w, &h);
-    m3e::source(cr, c, alpha);
-    m3e::showLayout(cr, L, x, cy - h / 2.0);
+    cv.layout(L, x, cy - h / 2.0, c, alpha);
     pango_layout_set_width(L, -1);
     pango_layout_set_ellipsize(L, PANGO_ELLIPSIZE_NONE);
     pango_layout_set_attributes(L, nullptr);
@@ -276,7 +284,7 @@ double line(cairo_t* cr, PangoLayout* L, const std::string& s, const m3e::TypeRo
 }
 
 // Wrapped text (`lines` < 0: all of it); its height.
-double wrapped(cairo_t* cr, PangoLayout* L, const std::string& s, const m3e::TypeRole& role, double x, double y, double w, int lines, const m3e::Rgb& c, bool paint) {
+double wrapped(m3e::Canvas& cv, PangoLayout* L, const std::string& s, const m3e::TypeRole& role, double x, double y, double w, int lines, const m3e::Rgb& c, bool paint) {
     m3e::setText(L, s, {role});
     pango_layout_set_width(L, static_cast<int>(std::max(1.0, w) * PANGO_SCALE));
     pango_layout_set_wrap(L, PANGO_WRAP_WORD_CHAR);
@@ -286,10 +294,7 @@ double wrapped(cairo_t* cr, PangoLayout* L, const std::string& s, const m3e::Typ
     }
     int pw = 0, ph = 0;
     pango_layout_get_pixel_size(L, &pw, &ph);
-    if (paint) {
-        m3e::source(cr, c);
-        m3e::showLayout(cr, L, x, y);
-    }
+    if (paint) cv.layout(L, x, y, c);
     pango_layout_set_width(L, -1);
     pango_layout_set_height(L, -1);
     pango_layout_set_ellipsize(L, PANGO_ELLIPSIZE_NONE);
@@ -300,41 +305,32 @@ double wrapped(cairo_t* cr, PangoLayout* L, const std::string& s, const m3e::Typ
 double labelWidth(PangoLayout* L, const std::string& s, const m3e::TypeRole& role) { return m3e::textWidth(L, s, {role}); }
 
 // A picture covering `b` with rounded corners (a placeholder tone while it is being read).
-void cover(cairo_t* cr, const App& app, cairo_surface_t* img, const m3e::Box& b, double radius, double alpha = 1) {
+void cover(m3e::Canvas& cv, const App& app, cairo_surface_t* img, const m3e::Box& b, double radius, double alpha = 1) {
     if (!img) {
-        m3e::fill(cr, b, radius, R(app, "surface_container_highest"), alpha);
+        m3e::fill(cv, b, radius, R(app, "surface_container_highest"), alpha);
         return;
     }
-    const double iw = cairo_image_surface_get_width(img), ih = cairo_image_surface_get_height(img);
+    double sx = 1, sy = 1;
+    cairo_surface_get_device_scale(img, &sx, &sy);
+    const double iw = cairo_image_surface_get_width(img) / sx, ih = cairo_image_surface_get_height(img) / sy;
     if (iw <= 0 || ih <= 0) return;
     const double s = std::max(b.w / iw, b.h / ih);
-    cairo_save(cr);
-    m3e::path(cr, b, radius);
-    cairo_clip(cr);
-    cairo_translate(cr, b.x + (b.w - iw * s) / 2, b.y + (b.h - ih * s) / 2);
-    cairo_scale(cr, s, s);
-    cairo_set_source_surface(cr, img, 0, 0);
-    cairo_pattern_set_filter(cairo_get_source(cr), CAIRO_FILTER_GOOD);
-    cairo_paint_with_alpha(cr, alpha);
-    cairo_restore(cr);
+    cv.pushClip(b, radius);
+    cv.image(img, {b.x + (b.w - iw * s) / 2, b.y + (b.h - ih * s) / 2, iw * s, ih * s}, alpha, true);
+    cv.popClip();
 }
 
 // M3's circular indeterminate indicator: an arc that grows and shrinks while it turns.
-void spinner(cairo_t* cr, double cx, double cy, double r, const m3e::Rgb& c, double width = 4) {
+void spinner(m3e::Canvas& cv, double cx, double cy, double r, const m3e::Rgb& c, double width = 4) {
     const double t = bloomSeconds(std::chrono::steady_clock::now());
     const double head = std::fmod(t * 1.4, 1.0), sweep = 0.1 + 0.6 * (0.5 - 0.5 * std::cos(t * 2.4));
     const double a0 = t * 4.2 + head * 2 * M_PI;
-    cairo_new_sub_path(cr);
-    cairo_arc(cr, cx, cy, r, a0, a0 + sweep * 2 * M_PI);
-    cairo_set_line_width(cr, width);
-    cairo_set_line_cap(cr, CAIRO_LINE_CAP_ROUND);
-    m3e::source(cr, c);
-    cairo_stroke(cr);
+    cv.arc(cx, cy, r, a0, a0 + sweep * 2 * M_PI, width, c);
     P.animating = true;
 }
 
 // Buttons (M3 Expressive, size S: 40 high, corners full, squarer while pressed). kind: 0 filled, 1 tonal, 2 outlined, 3 text.
-double button(cairo_t* cr, PangoLayout* L, const App& app, const std::string& id, double x, double y, const std::string& text, const char* icon, int kind, bool enabled = true) {
+double button(m3e::Canvas& cv, PangoLayout* L, const App& app, const std::string& id, double x, double y, const std::string& text, const char* icon, int kind, bool enabled = true) {
     const double h = m3e::size::buttonS, iconW = icon ? 20 + 8 : 0;
     const double w = 16 + iconW + labelWidth(L, text, m3e::type::labelLarge) + 16;
     Control& c = ctl(enabled ? id : "", {x, y, w, h});
@@ -342,34 +338,31 @@ double button(cairo_t* cr, PangoLayout* L, const App& app, const std::string& id
     const char* fillRole = kind == 0 ? "primary" : kind == 1 ? "secondary_container" : "surface";
     const char* inkRole = kind == 0 ? "on_primary" : kind == 1 ? "on_secondary_container" : kind == 2 ? "on_surface_variant" : "primary";
     const double alpha = enabled ? 1 : m3e::state::disabledContent;
-    if (kind <= 1) m3e::fill(cr, {x, y, w, h}, radius, enabled ? R(app, fillRole) : R(app, "on_surface"), enabled ? 1 : m3e::state::disabledContainer);
+    if (kind <= 1) m3e::fill(cv, {x, y, w, h}, radius, enabled ? R(app, fillRole) : R(app, "on_surface"), enabled ? 1 : m3e::state::disabledContainer);
     if (kind == 2) {
-        m3e::path(cr, {x + 0.5, y + 0.5, w - 1, h - 1}, radius);
-        m3e::source(cr, R(app, "outline_variant"));
-        cairo_set_line_width(cr, 1);
-        cairo_stroke(cr);
+        cv.stroke({x + 0.5, y + 0.5, w - 1, h - 1}, radius, 1, R(app, "outline_variant"));
     }
     const m3e::Rgb ink = enabled ? R(app, inkRole) : R(app, "on_surface");
-    if (enabled) m3e::fill(cr, {x, y, w, h}, radius, ink, c.ia.layer());
+    if (enabled) m3e::fill(cv, {x, y, w, h}, radius, ink, c.ia.layer());
     double tx = x + 16;
     if (icon) {
-        drawIcon(cr, icon, tx, y + (h - 20) / 2, 20, toColor(ink), kind == 0);
+        wsIcon(cv, icon, tx, y + (h - 20) / 2, 20, toColor(ink), kind == 0);
         tx += iconW;
     }
-    m3e::text(cr, L, text, {m3e::type::labelLarge}, tx, y + h / 2, ink, alpha);
+    m3e::text(cv, L, text, {m3e::type::labelLarge}, tx, y + h / 2, ink, alpha);
     return w;
 }
 
-void iconButton(cairo_t* cr, const App& app, const std::string& id, const m3e::Box& b, const char* icon, const char* inkRole = "on_surface_variant", const char* fillRole = nullptr) {
+void iconButton(m3e::Canvas& cv, const App& app, const std::string& id, const m3e::Box& b, const char* icon, const char* inkRole = "on_surface_variant", const char* fillRole = nullptr) {
     Control& c = ctl(id, b);
     const double radius = c.ia.corner(b.h, 8);
-    if (fillRole) m3e::fill(cr, b, radius, R(app, fillRole));
-    m3e::fill(cr, b, radius, R(app, inkRole), c.ia.layer());
-    drawIcon(cr, icon, b.x + (b.w - 20) / 2, b.y + (b.h - 20) / 2, 20, toColor(R(app, inkRole)));
+    if (fillRole) m3e::fill(cv, b, radius, R(app, fillRole));
+    m3e::fill(cv, b, radius, R(app, inkRole), c.ia.layer());
+    wsIcon(cv, icon, b.x + (b.w - 20) / 2, b.y + (b.h - 20) / 2, 20, toColor(R(app, inkRole)));
 }
 
 // A filter chip: 32 high, small corners; selected it is filled and shows a check.
-double chip(cairo_t* cr, PangoLayout* L, const App& app, const std::string& id, double x, double y, const std::string& text, bool selected, bool measureOnly = false) {
+double chip(m3e::Canvas& cv, PangoLayout* L, const App& app, const std::string& id, double x, double y, const std::string& text, bool selected, bool measureOnly = false) {
     const double tw = labelWidth(L, text, m3e::type::labelLarge);
     const double w = (selected ? 8 + 18 + 8 : 16) + tw + 16;
     if (measureOnly) return w;
@@ -378,46 +371,40 @@ double chip(cairo_t* cr, PangoLayout* L, const App& app, const std::string& id, 
     const double sel = std::clamp(c.ia.select.value, 0.0, 1.0);
     const m3e::Box b{x, y, w, kChipH};
     const double radius = m3e::corner::s + (m3e::corner::m - m3e::corner::s) * c.ia.morph.value;
-    if (sel > 0) m3e::fill(cr, b, radius, R(app, "secondary_container"), sel);
+    if (sel > 0) m3e::fill(cv, b, radius, R(app, "secondary_container"), sel);
     if (sel < 1) {
-        m3e::path(cr, {x + 0.5, y + 0.5, w - 1, kChipH - 1}, radius);
-        m3e::source(cr, R(app, "outline_variant"), 1 - sel);
-        cairo_set_line_width(cr, 1);
-        cairo_stroke(cr);
+        cv.stroke({x + 0.5, y + 0.5, w - 1, kChipH - 1}, radius, 1, R(app, "outline_variant"), 1 - sel);
     }
     const m3e::Rgb ink = m3e::mix(R(app, "on_surface_variant"), R(app, "on_secondary_container"), sel);
-    m3e::fill(cr, b, radius, ink, c.ia.layer());
+    m3e::fill(cv, b, radius, ink, c.ia.layer());
     double tx = x + 16;
     if (selected) {
-        drawIcon(cr, "check", x + 8, y + (kChipH - 18) / 2, 18, toColor(ink));
+        wsIcon(cv, "check", x + 8, y + (kChipH - 18) / 2, 18, toColor(ink));
         tx = x + 8 + 18 + 8;
     }
-    m3e::text(cr, L, text, {m3e::type::labelLarge}, tx, y + kChipH / 2, ink);
+    m3e::text(cv, L, text, {m3e::type::labelLarge}, tx, y + kChipH / 2, ink);
     return w;
 }
 
 // M3's switch: 52 x 32; the handle grows from 16 to 24 when on, to 28 while pressed.
-void toggleSwitch(cairo_t* cr, const App& app, const std::string& id, double x, double y, bool on) {
+void toggleSwitch(m3e::Canvas& cv, const App& app, const std::string& id, double x, double y, bool on) {
     constexpr double w = 52, h = 32;
     Control& c = ctl(id, {x - 4, y - 4, w + 8, h + 8});
     c.ia.select.to(on ? 1 : 0);
     const double t = std::clamp(c.ia.select.value, 0.0, 1.0);
     const m3e::Box track{x, y, w, h};
-    m3e::fill(cr, track, h / 2, m3e::mix(R(app, "surface_container_highest"), R(app, "primary"), t));
+    m3e::fill(cv, track, h / 2, m3e::mix(R(app, "surface_container_highest"), R(app, "primary"), t));
     if (t < 1) {
-        m3e::path(cr, {x + 1, y + 1, w - 2, h - 2}, h / 2 - 1);
-        m3e::source(cr, R(app, "outline"), 1 - t);
-        cairo_set_line_width(cr, 2);
-        cairo_stroke(cr);
+        cv.stroke({x + 1, y + 1, w - 2, h - 2}, h / 2 - 1, 2, R(app, "outline"), 1 - t);
     }
     const double d = c.ia.press.value > 0.01 ? 16 + (28 - 16) * std::max(t, c.ia.press.value) : 16 + 8 * t;
     const double cx = x + 16 + (w - 32) * t, cy = y + h / 2;
-    m3e::fill(cr, {cx - 20, cy - 20, 40, 40}, 20, R(app, on ? "primary" : "on_surface"), c.ia.layer());
-    m3e::fill(cr, {cx - d / 2, cy - d / 2, d, d}, d / 2, m3e::mix(R(app, "outline"), R(app, "on_primary"), t));
+    m3e::fill(cv, {cx - 20, cy - 20, 40, 40}, 20, R(app, on ? "primary" : "on_surface"), c.ia.layer());
+    m3e::fill(cv, {cx - d / 2, cy - d / 2, d, d}, d / 2, m3e::mix(R(app, "outline"), R(app, "on_primary"), t));
 }
 
 // M3 Expressive's slider (size XS): a 16 px track split by the 4 px handle, a gap on each side of it.
-void slider(cairo_t* cr, const App& app, const std::string& id, const m3e::Box& b, double frac) {
+void slider(m3e::Canvas& cv, const App& app, const std::string& id, const m3e::Box& b, double frac) {
     constexpr double track = 16, handleH = 44, gap = 6;
     Control& c = ctl(id, {b.x, b.y + (b.h - handleH) / 2, b.w, handleH});
     frac = std::clamp(frac, 0.0, 1.0);
@@ -425,18 +412,14 @@ void slider(cairo_t* cr, const App& app, const std::string& id, const m3e::Box& 
     const double hx = b.x + handleW / 2 + frac * (b.w - handleW), cy = b.y + b.h / 2;
     const double aw = hx - gap - b.x;
     if (aw > 1) {
-        m3e::path(cr, {b.x, cy - track / 2, aw, track}, 8, 2, 2, 8);
-        m3e::source(cr, R(app, "primary"));
-        cairo_fill(cr);
+        cv.fill({b.x, cy - track / 2, aw, track}, m3e::Corners(8, 2, 2, 8), R(app, "primary"));
     }
     const double rx = hx + gap, rw = b.x + b.w - rx;
     if (rw > 1) {
-        m3e::path(cr, {rx, cy - track / 2, rw, track}, 2, 8, 8, 2);
-        m3e::source(cr, R(app, "secondary_container"));
-        cairo_fill(cr);
-        if (rw > 12) m3e::fill(cr, {b.x + b.w - 6 - 2, cy - 2, 4, 4}, 2, R(app, "primary"));
+        cv.fill({rx, cy - track / 2, rw, track}, m3e::Corners(2, 8, 8, 2), R(app, "secondary_container"));
+        if (rw > 12) m3e::fill(cv, {b.x + b.w - 6 - 2, cy - 2, 4, 4}, 2, R(app, "primary"));
     }
-    m3e::fill(cr, {hx - handleW / 2, cy - handleH / 2, handleW, handleH}, handleW / 2, R(app, "primary"));
+    m3e::fill(cv, {hx - handleW / 2, cy - handleH / 2, handleW, handleH}, handleW / 2, R(app, "primary"));
 }
 
 // The fraction a slider's box gives for the pointer's x.
@@ -452,19 +435,19 @@ double sliderFrac(const std::string& id, double x) {
 
 m3e::Box panelBox() { return {kRoom, kRoom, P.surfW - 2.0 * kRoom, P.surfH - 2.0 * kRoom}; }
 
-void paintHeader(cairo_t* cr, PangoLayout* L, const App& app, const m3e::Box& b) {
+void paintHeader(m3e::Canvas& cv, PangoLayout* L, const App& app, const m3e::Box& b) {
     // The two sources: a connected button group (the selected one full round, the inner corners of the rest small).
     const std::string names[2] = {i18n::tr("Installed"), i18n::tr("Workshop")};
     const char* icons[2] = {"wallpaper", "global"};
     double x = b.x;
     const double h = 40, y = b.y + (b.h - h) / 2;
     if (M.snap) {  // (opened from the selector: back into it)
-        iconButton(cr, app, "morph:back", {x - 8, y, 40, 40}, "arrow-left", "on_surface");
+        iconButton(cv, app, "morph:back", {x - 8, y, 40, 40}, "arrow-left", "on_surface");
         x += 40;
     }
     if (!P.engine) {  // (nothing to search or switch between)
-        line(cr, L, i18n::tr("Wallpaper Engine"), m3e::type::titleLarge, x + 8, b.y + b.h / 2, b.w / 2, R(app, "on_surface"));
-        iconButton(cr, app, "close", {b.x + b.w - 48, y, 40, 40}, "close");
+        line(cv, L, i18n::tr("Wallpaper Engine"), m3e::type::titleLarge, x + 8, b.y + b.h / 2, b.w / 2, R(app, "on_surface"));
+        iconButton(cv, app, "close", {b.x + b.w - 48, y, 40, 40}, "close");
         return;
     }
     for (int i = 0; i < 2; i++) {
@@ -475,37 +458,33 @@ void paintHeader(cairo_t* cr, PangoLayout* L, const App& app, const m3e::Box& b)
         const double inner = 8 + (h / 2 - 8) * sel - 4 * c.ia.morph.value;
         const double outer = h / 2;
         const double tl = i == 0 ? outer : inner, bl = tl, tr = i == 1 ? outer : inner, br = tr;
-        m3e::path(cr, {x, y, w, h}, tl, tr, br, bl);
-        m3e::source(cr, m3e::mix(R(app, "surface_container_highest"), R(app, "secondary"), sel));
-        cairo_fill(cr);
+        cv.fill({x, y, w, h}, m3e::Corners(tl, tr, br, bl), m3e::mix(R(app, "surface_container_highest"), R(app, "secondary"), sel));
         const m3e::Rgb ink = m3e::mix(R(app, "on_surface_variant"), R(app, "on_secondary"), sel);
-        m3e::path(cr, {x, y, w, h}, tl, tr, br, bl);
-        m3e::source(cr, ink, c.ia.layer());
-        cairo_fill(cr);
-        drawIcon(cr, icons[i], x + 16, y + (h - 20) / 2, 20, toColor(ink), P.tab == i);
-        m3e::text(cr, L, names[i], {m3e::type::labelLarge}, x + 16 + 28, y + h / 2, ink);
+        cv.fill({x, y, w, h}, m3e::Corners(tl, tr, br, bl), ink, c.ia.layer());
+        wsIcon(cv, icons[i], x + 16, y + (h - 20) / 2, 20, toColor(ink), P.tab == i);
+        m3e::text(cv, L, names[i], {m3e::type::labelLarge}, x + 16 + 28, y + h / 2, ink);
         x += w + 2;
     }
     // The search field.
     const double right = b.x + b.w - 3 * 48;
     const double fx = x + 16, fw = std::min(560.0, right - 16 - fx), fh = 48, fy = b.y + (b.h - fh) / 2;
     Control& f = ctl("field", {fx, fy, fw, fh});
-    m3e::fill(cr, f.box, fh / 2, R(app, "surface_container_high"));
-    m3e::fill(cr, f.box, fh / 2, R(app, "on_surface"), f.ia.layer());
-    drawIcon(cr, "search", fx + 16, fy + (fh - 24) / 2, 24, toColor(R(app, "on_surface_variant")));
+    m3e::fill(cv, f.box, fh / 2, R(app, "surface_container_high"));
+    m3e::fill(cv, f.box, fh / 2, R(app, "on_surface"), f.ia.layer());
+    wsIcon(cv, "search", fx + 16, fy + (fh - 24) / 2, 24, toColor(R(app, "on_surface_variant")));
     const double tx = fx + 16 + 24 + 12, tw = fw - (tx - fx) - 16;
     if (P.query.empty()) {
-        line(cr, L, i18n::tr(P.tab == 1 ? "Search the Workshop" : "Search your wallpapers"), m3e::type::bodyLarge, tx, fy + fh / 2, tw, R(app, "on_surface_variant"));
-        m3e::fill(cr, {tx, fy + 14, 2, fh - 28}, 1, R(app, "primary"));
+        line(cv, L, i18n::tr(P.tab == 1 ? "Search the Workshop" : "Search your wallpapers"), m3e::type::bodyLarge, tx, fy + fh / 2, tw, R(app, "on_surface_variant"));
+        m3e::fill(cv, {tx, fy + 14, 2, fh - 28}, 1, R(app, "primary"));
     } else {
-        const double w = line(cr, L, P.query, m3e::type::bodyLarge, tx, fy + fh / 2, tw, R(app, "on_surface"));
-        m3e::fill(cr, {tx + std::min(w, tw) + 1, fy + 14, 2, fh - 28}, 1, R(app, "primary"));
-        iconButton(cr, app, "clear", {fx + fw - 4 - 40, fy + 4, 40, 40}, "close");
+        const double w = line(cv, L, P.query, m3e::type::bodyLarge, tx, fy + fh / 2, tw, R(app, "on_surface"));
+        m3e::fill(cv, {tx + std::min(w, tw) + 1, fy + 14, 2, fh - 28}, 1, R(app, "primary"));
+        iconButton(cv, app, "clear", {fx + fw - 4 - 40, fy + 4, 40, 40}, "close");
     }
-    iconButton(cr, app, "side:settings", {b.x + b.w - 3 * 48, b.y + (b.h - 40) / 2, 40, 40}, "tuning-2", P.settingsOpen ? "on_secondary_container" : "on_surface_variant",
+    iconButton(cv, app, "side:settings", {b.x + b.w - 3 * 48, b.y + (b.h - 40) / 2, 40, 40}, "tuning-2", P.settingsOpen ? "on_secondary_container" : "on_surface_variant",
                P.settingsOpen ? "secondary_container" : nullptr);
-    iconButton(cr, app, "refresh", {b.x + b.w - 2 * 48, b.y + (b.h - 40) / 2, 40, 40}, "refresh");
-    iconButton(cr, app, "close", {b.x + b.w - 48, b.y + (b.h - 40) / 2, 40, 40}, "close");
+    iconButton(cv, app, "refresh", {b.x + b.w - 2 * 48, b.y + (b.h - 40) / 2, 40, 40}, "refresh");
+    iconButton(cv, app, "close", {b.x + b.w - 48, b.y + (b.h - 40) / 2, 40, 40}, "close");
 }
 
 std::string numberText(double v, int precision);
@@ -517,40 +496,37 @@ struct ChipSpec {
     const char* icon = nullptr;
 };
 
-double chipFlow(cairo_t* cr, PangoLayout* L, const App& app, double x, double y, double w, const std::vector<ChipSpec>& chips) {
+double chipFlow(m3e::Canvas& cv, PangoLayout* L, const App& app, double x, double y, double w, const std::vector<ChipSpec>& chips) {
     double cx = x, cy = y;
     for (const ChipSpec& c : chips) {
-        const double cw = chip(cr, L, app, c.id, 0, 0, c.text, c.selected || c.icon, true);
+        const double cw = chip(cv, L, app, c.id, 0, 0, c.text, c.selected || c.icon, true);
         if (cx + cw > x + w && cx > x) { cx = x; cy += kChipH + 6; }
         if (c.icon && !c.selected) {  // (an unselected chip with an icon: the icon where the check goes)
             Control& k = ctl(c.id, {cx, cy, cw, kChipH});
             k.ia.select.to(0);
             const double radius = m3e::corner::s + (m3e::corner::m - m3e::corner::s) * k.ia.morph.value;
-            m3e::path(cr, {cx + 0.5, cy + 0.5, cw - 1, kChipH - 1}, radius);
-            m3e::source(cr, R(app, "outline_variant"));
-            cairo_set_line_width(cr, 1);
-            cairo_stroke(cr);
-            m3e::fill(cr, k.box, radius, R(app, "on_surface_variant"), k.ia.layer());
-            drawIcon(cr, c.icon, cx + 8, cy + (kChipH - 18) / 2, 18, toColor(R(app, "on_surface_variant")));
-            m3e::text(cr, L, c.text, {m3e::type::labelLarge}, cx + 34, cy + kChipH / 2, R(app, "on_surface_variant"));
-        } else chip(cr, L, app, c.id, cx, cy, c.text, c.selected);
+            cv.stroke({cx + 0.5, cy + 0.5, cw - 1, kChipH - 1}, radius, 1, R(app, "outline_variant"));
+            m3e::fill(cv, k.box, radius, R(app, "on_surface_variant"), k.ia.layer());
+            wsIcon(cv, c.icon, cx + 8, cy + (kChipH - 18) / 2, 18, toColor(R(app, "on_surface_variant")));
+            m3e::text(cv, L, c.text, {m3e::type::labelLarge}, cx + 34, cy + kChipH / 2, R(app, "on_surface_variant"));
+        } else chip(cv, L, app, c.id, cx, cy, c.text, c.selected);
         cx += cw + 6;
     }
     return cy + kChipH - y;
 }
 
 // A section's name in the side column.
-double sideHeader(cairo_t* cr, PangoLayout* L, const App& app, const std::string& text, double x, double y) {
-    line(cr, L, text, m3e::type::labelLarge, x, y + 22, 0, R(app, "on_surface_variant"));
+double sideHeader(m3e::Canvas& cv, PangoLayout* L, const App& app, const std::string& text, double x, double y) {
+    line(cv, L, text, m3e::type::labelLarge, x, y + 22, 0, R(app, "on_surface_variant"));
     return 34;
 }
 
 // A switch with its label, the width of the column; its height.
-double switchRow(cairo_t* cr, PangoLayout* L, const App& app, const std::string& id, const std::string& text, bool on, double x, double y, double w) {
-    const double th = wrapped(cr, L, text, m3e::type::bodyMedium, x, y + 6, w - 64, 3, R(app, "on_surface"), false);
+double switchRow(m3e::Canvas& cv, PangoLayout* L, const App& app, const std::string& id, const std::string& text, bool on, double x, double y, double w) {
+    const double th = wrapped(cv, L, text, m3e::type::bodyMedium, x, y + 6, w - 64, 3, R(app, "on_surface"), false);
     const double h = std::max(44.0, th + 12);
-    wrapped(cr, L, text, m3e::type::bodyMedium, x, y + (h - th) / 2, w - 64, 3, R(app, "on_surface"), true);
-    toggleSwitch(cr, app, id, x + w - 52, y + (h - 32) / 2, on);
+    wrapped(cv, L, text, m3e::type::bodyMedium, x, y + (h - th) / 2, w - 64, 3, R(app, "on_surface"), true);
+    toggleSwitch(cv, app, id, x + w - 52, y + (h - 32) / 2, on);
     return h;
 }
 
@@ -569,50 +545,50 @@ struct SettingSlider { const char* key; const char* title; double min, max; cons
 const SettingSlider kSettingSliders[] = {
     {"wallFps", "Frame rate", 10, 144, "fps"}, {"wallMinVisible", "Stop when less shows", 0, 50, "%"}, {"wallVolume", "Wallpaper sound", 0, 100, "%"}};
 
-double paintSettings(cairo_t* cr, PangoLayout* L, App& app, double x, double y, double w) {
+double paintSettings(m3e::Canvas& cv, PangoLayout* L, App& app, double x, double y, double w) {
     const double top = y;
-    iconButton(cr, app, "side:back", {x - 8, y, 40, 40}, "arrow-left", "on_surface");
-    line(cr, L, i18n::tr("Live wallpaper"), m3e::type::titleMedium, x + 40, y + 20, w - 40, R(app, "on_surface"));
+    iconButton(cv, app, "side:back", {x - 8, y, 40, 40}, "arrow-left", "on_surface");
+    line(cv, L, i18n::tr("Live wallpaper"), m3e::type::titleMedium, x + 40, y + 20, w - 40, R(app, "on_surface"));
     y += 48;
     for (const SettingSlider& sl : kSettingSliders) {
         const double v = settingValue(sl.key, sl.min);
-        line(cr, L, i18n::tr(sl.title), m3e::type::bodyMedium, x, y + 12, w - 64, R(app, "on_surface"));
+        line(cv, L, i18n::tr(sl.title), m3e::type::bodyMedium, x, y + 12, w - 64, R(app, "on_surface"));
         const std::string vt = numberText(v, 0) + " " + sl.unit;
-        m3e::text(cr, L, vt, {m3e::type::labelLarge, false, true}, x + w - labelWidth(L, vt, m3e::type::labelLarge), y + 12, R(app, "on_surface_variant"));
-        slider(cr, app, std::string("set:") + sl.key, {x, y + 26, w, 44}, (v - sl.min) / (sl.max - sl.min));
+        m3e::text(cv, L, vt, {m3e::type::labelLarge, false, true}, x + w - labelWidth(L, vt, m3e::type::labelLarge), y + 12, R(app, "on_surface_variant"));
+        slider(cv, app, std::string("set:") + sl.key, {x, y + 26, w, 44}, (v - sl.min) / (sl.max - sl.min));
         y += 76;
     }
     y += 4;
-    y += switchRow(cr, L, app, "set:videoPauseFullscreen", i18n::tr("Pause under fullscreen windows"), app.cfg.videoPauseFullscreen, x, y, w) + 4;
-    y += switchRow(cr, L, app, "set:videoPauseBattery", i18n::tr("Pause on battery"), app.cfg.videoPauseBattery, x, y, w) + 4;
-    y += switchRow(cr, L, app, "set:wallMature", i18n::tr("Questionable and mature"), bloomGet("wallMature") == "1", x, y, w) + 12;
-    y += sideHeader(cr, L, app, i18n::tr("Steam"), x, y);
+    y += switchRow(cv, L, app, "set:videoPauseFullscreen", i18n::tr("Pause under fullscreen windows"), app.cfg.videoPauseFullscreen, x, y, w) + 4;
+    y += switchRow(cv, L, app, "set:videoPauseBattery", i18n::tr("Pause on battery"), app.cfg.videoPauseBattery, x, y, w) + 4;
+    y += switchRow(cv, L, app, "set:wallMature", i18n::tr("Questionable and mature"), bloomGet("wallMature") == "1", x, y, w) + 12;
+    y += sideHeader(cv, L, app, i18n::tr("Steam"), x, y);
     if (!wl::g.accountKnown) wl::refreshAccount();
     const std::string who = !wl::g.steamcmd ? i18n::tr("steamcmd is not installed")
                           : wl::g.account.empty() ? i18n::tr("Not signed in") : wl::g.account;
-    line(cr, L, who, m3e::type::bodyLarge, x, y + 12, w, R(app, "on_surface"));
+    line(cv, L, who, m3e::type::bodyLarge, x, y + 12, w, R(app, "on_surface"));
     y += 28;
-    y += wrapped(cr, L, i18n::tr("Workshop downloads go through steamcmd with an account that owns Wallpaper Engine."), m3e::type::bodySmall, x, y, w, 3,
+    y += wrapped(cv, L, i18n::tr("Workshop downloads go through steamcmd with an account that owns Wallpaper Engine."), m3e::type::bodySmall, x, y, w, 3,
                  R(app, "on_surface_variant"), true) + 10;
     if (wl::g.steamcmd) {
-        button(cr, L, app, "btn:login", x, y, i18n::tr(wl::g.account.empty() ? "Sign in" : "Sign in again"), "login", 1);
+        button(cv, L, app, "btn:login", x, y, i18n::tr(wl::g.account.empty() ? "Sign in" : "Sign in again"), "login", 1);
         y += 52;
     }
-    button(cr, L, app, "btn:settings", x, y, i18n::tr("All settings"), "settings", 3);
+    button(cv, L, app, "btn:settings", x, y, i18n::tr("All settings"), "settings", 3);
     y += 48;
     return y - top;
 }
 
-double paintFilterList(cairo_t* cr, PangoLayout* L, App& app, double x, double y, double w) {
+double paintFilterList(m3e::Canvas& cv, PangoLayout* L, App& app, double x, double y, double w) {
     const double top = y;
-    line(cr, L, i18n::tr("Browse"), m3e::type::titleMedium, x, y + 20, w - 100, R(app, "on_surface"));
+    line(cv, L, i18n::tr("Browse"), m3e::type::titleMedium, x, y + 20, w - 100, R(app, "on_surface"));
     if (activeFilters() > 0) {
         const std::string t = i18n::tr("Reset");
         const double bw = 16 + labelWidth(L, t, m3e::type::labelLarge) + 16;
-        button(cr, L, app, "f:reset", x + w - bw + 8, y, t, nullptr, 3);
+        button(cv, L, app, "f:reset", x + w - bw + 8, y, t, nullptr, 3);
     }
     y += 44;
-    y += sideHeader(cr, L, app, i18n::tr("Sort by"), x, y);
+    y += sideHeader(cv, L, app, i18n::tr("Sort by"), x, y);
     std::vector<ChipSpec> sorts;
     if (P.tab == 0) {
         for (const auto& [v, name] : std::vector<std::pair<const char*, const char*>>{{"added", "Recently added"}, {"name", "Name"}, {"size", "Size"}, {"type", "Type"}})
@@ -622,58 +598,56 @@ double paintFilterList(cairo_t* cr, PangoLayout* L, App& app, double x, double y
                  {"trend", "Most popular"}, {"mostrecent", "Most recent"}, {"lastupdated", "Last updated"}, {"totaluniquesubscribers", "Most subscribed"}, {"toprated", "Top rated"}})
             sorts.push_back({std::string("sort:") + v, i18n::tr(name), P.q.sort == v});
     }
-    y += chipFlow(cr, L, app, x, y, w, sorts) + 8;
+    y += chipFlow(cv, L, app, x, y, w, sorts) + 8;
     if (P.tab == 1 && P.q.sort == "trend") {
         std::vector<ChipSpec> days;
         for (const auto& [d, name] : std::vector<std::pair<int, const char*>>{{1, "Today"}, {7, "This week"}, {30, "This month"}, {90, "3 months"}, {365, "This year"}, {-1, "All time"}})
             days.push_back({"days:" + std::to_string(d), i18n::tr(name), P.q.days == d});
-        y += chipFlow(cr, L, app, x, y, w, days) + 8;
+        y += chipFlow(cv, L, app, x, y, w, days) + 8;
     }
-    y += sideHeader(cr, L, app, i18n::tr("Type"), x, y);
+    y += sideHeader(cv, L, app, i18n::tr("Type"), x, y);
     std::vector<ChipSpec> types;
     for (const TypeSpec& t : kTypes) types.push_back({std::string("type:") + t.value, i18n::tr(t.label), P.type == t.value, P.type == t.value ? nullptr : t.icon});
-    y += chipFlow(cr, L, app, x, y, w, types) + 8;
-    y += sideHeader(cr, L, app, i18n::tr("Age rating"), x, y);
+    y += chipFlow(cv, L, app, x, y, w, types) + 8;
+    y += sideHeader(cv, L, app, i18n::tr("Age rating"), x, y);
     std::vector<ChipSpec> ratings;
     for (const auto& r : kRatings) ratings.push_back({"rating:" + r, i18n::tr(r.c_str()), P.rating == r});
-    y += chipFlow(cr, L, app, x, y, w, ratings) + 8;
+    y += chipFlow(cv, L, app, x, y, w, ratings) + 8;
     if (P.tab == 0) {
-        y += sideHeader(cr, L, app, i18n::tr("Source"), x, y);
+        y += sideHeader(cv, L, app, i18n::tr("Source"), x, y);
         std::vector<ChipSpec> sources;
         for (const auto& [v, name] : std::vector<std::pair<const char*, const char*>>{{"workshop", "Workshop"}, {"default", "Official"}, {"mine", "My wallpapers"}})
             sources.push_back({std::string("source:") + v, i18n::tr(name), P.source == v});
-        y += chipFlow(cr, L, app, x, y, w, sources) + 8;
+        y += chipFlow(cv, L, app, x, y, w, sources) + 8;
     } else {
-        y += sideHeader(cr, L, app, i18n::tr("Resolution"), x, y);
+        y += sideHeader(cv, L, app, i18n::tr("Resolution"), x, y);
         std::vector<ChipSpec> res;
         for (const auto& r : kResolutions) res.push_back({"res:" + r, r, P.resolution == r});
-        y += chipFlow(cr, L, app, x, y, w, res) + 8;
+        y += chipFlow(cv, L, app, x, y, w, res) + 8;
     }
-    y += sideHeader(cr, L, app, i18n::tr("Features"), x, y);
+    y += sideHeader(cv, L, app, i18n::tr("Features"), x, y);
     std::vector<ChipSpec> feats;
     for (const auto& f : kFeatures) feats.push_back({"feature:" + f, i18n::tr(f.c_str()), P.features.count(f) > 0});
-    y += chipFlow(cr, L, app, x, y, w, feats) + 8;
-    y += sideHeader(cr, L, app, i18n::tr("Genre"), x, y);
+    y += chipFlow(cv, L, app, x, y, w, feats) + 8;
+    y += sideHeader(cv, L, app, i18n::tr("Genre"), x, y);
     std::vector<ChipSpec> genres;
     for (const auto& g : kGenres) genres.push_back({"genre:" + g, i18n::tr(g.c_str()), P.genres.count(g) > 0});
-    y += chipFlow(cr, L, app, x, y, w, genres) + 8;
-    y += sideHeader(cr, L, app, i18n::tr("Show"), x, y);
-    if (P.tab == 0) y += switchRow(cr, L, app, "f:supported", i18n::tr("Only what bloom-wall can draw"), P.supportedOnly, x, y, w) + 4;
-    y += switchRow(cr, L, app, "set:wallMature", i18n::tr("Questionable and mature"), bloomGet("wallMature") == "1", x, y, w) + 8;
+    y += chipFlow(cv, L, app, x, y, w, genres) + 8;
+    y += sideHeader(cv, L, app, i18n::tr("Show"), x, y);
+    if (P.tab == 0) y += switchRow(cv, L, app, "f:supported", i18n::tr("Only what bloom-wall can draw"), P.supportedOnly, x, y, w) + 4;
+    y += switchRow(cv, L, app, "set:wallMature", i18n::tr("Questionable and mature"), bloomGet("wallMature") == "1", x, y, w) + 8;
     return y - top;
 }
 
 // The side column: the filters, or the engine's settings.
-void paintSide(cairo_t* cr, PangoLayout* L, App& app, const m3e::Box& b) {
+void paintSide(m3e::Canvas& cv, PangoLayout* L, App& app, const m3e::Box& b) {
     P.sideBox = b;
-    m3e::fill(cr, b, m3e::corner::xl, R(app, "surface_container_low"));
-    cairo_save(cr);
-    m3e::path(cr, b, m3e::corner::xl);
-    cairo_clip(cr);
+    m3e::fill(cv, b, m3e::corner::xl, R(app, "surface_container_low"));
+    cv.pushClip(b, m3e::corner::xl);
     const double scroll = std::clamp(P.sideScroll.value, 0.0, P.sideMax + 40);
     const double x = b.x + 16, w = b.w - 32, y = b.y + 12 - scroll;
-    const double h = P.settingsOpen ? paintSettings(cr, L, app, x, y, w) : paintFilterList(cr, L, app, x, y, w);
-    cairo_restore(cr);
+    const double h = P.settingsOpen ? paintSettings(cv, L, app, x, y, w) : paintFilterList(cv, L, app, x, y, w);
+    cv.popClip();
     P.sideMax = std::max(0.0, h + 24 - b.h);
 }
 
@@ -685,7 +659,7 @@ std::string thumbOf(const Item& it) {
     return it.preview;  // (a video outside the library: the selector's thumbnail of it)
 }
 
-void paintCard(cairo_t* cr, PangoLayout* L, const App& app, const Item& it, const m3e::Box& b) {
+void paintCard(m3e::Canvas& cv, PangoLayout* L, const App& app, const Item& it, const m3e::Box& b) {
     const std::string key = itemKey(it);
     const double imgH = b.w * 9 / 16;
     Control& c = ctl("card:" + key, b);
@@ -696,43 +670,40 @@ void paintCard(cairo_t* cr, PangoLayout* L, const App& app, const Item& it, cons
     const m3e::Box img{b.x, b.y, b.w, imgH};
     const Item* disk = onDisk(it);
     const bool playable = it.supported || it.source == "online";
-    cover(cr, app, wl::image(thumbOf(it), kThumbW, kThumbH), img, radius, playable ? 1 : 0.45);
-    m3e::fill(cr, img, radius, {0, 0, 0}, c.ia.layer() * 1.5);
+    cover(cv, app, wl::image(thumbOf(it), kThumbW, kThumbH), img, radius, playable ? 1 : 0.45);
+    m3e::fill(cv, img, radius, {0, 0, 0}, c.ia.layer() * 1.5);
     if (s > 0.01) {  // (the selected card: a ring with a gap)
-        m3e::path(cr, {img.x - 4, img.y - 4, img.w + 8, img.h + 8}, radius + 4);
-        m3e::source(cr, R(app, "primary"), std::clamp(s, 0.0, 1.0));
-        cairo_set_line_width(cr, 3);
-        cairo_stroke(cr);
+        cv.stroke({img.x - 4, img.y - 4, img.w + 8, img.h + 8}, radius + 4, 3, R(app, "primary"), std::clamp(s, 0.0, 1.0));
     }
     // Badges: the type at the top left; the state at the top right.
     const std::string type = typeName(it.type);
     if (!type.empty()) {
         const double tw = labelWidth(L, type, m3e::type::labelMedium) + 16;
-        m3e::fill(cr, {img.x + 8, img.y + 8, tw, 24}, 12, R(app, "surface_container_highest"), 0.92);
-        m3e::text(cr, L, type, {m3e::type::labelMedium}, img.x + 16, img.y + 20, R(app, it.supported || it.source == "online" ? "on_surface" : "error"));
+        m3e::fill(cv, {img.x + 8, img.y + 8, tw, 24}, 12, R(app, "surface_container_highest"), 0.92);
+        m3e::text(cv, L, type, {m3e::type::labelMedium}, img.x + 16, img.y + 20, R(app, it.supported || it.source == "online" ? "on_surface" : "error"));
     }
     const m3e::Box badge{img.x + img.w - 8 - 28, img.y + 8, 28, 28};
     const bool busy = it.source == "online" && (wl::g.downloading == it.id || std::any_of(wl::g.downloads.begin(), wl::g.downloads.end(), [&](const auto& d) { return d.first == it.id; }));
     if (busy) {
-        m3e::fill(cr, badge, 14, R(app, "primary_container"));
-        spinner(cr, badge.x + 14, badge.y + 14, 8, R(app, "on_primary_container"), 3);
+        m3e::fill(cv, badge, 14, R(app, "primary_container"));
+        spinner(cv, badge.x + 14, badge.y + 14, 8, R(app, "on_primary_container"), 3);
     } else if (isCurrent(it)) {
-        m3e::fill(cr, badge, 14, R(app, "primary"));
-        drawIcon(cr, "play", badge.x + 4, badge.y + 4, 20, toColor(R(app, "on_primary")), true);
+        m3e::fill(cv, badge, 14, R(app, "primary"));
+        wsIcon(cv, "play", badge.x + 4, badge.y + 4, 20, toColor(R(app, "on_primary")), true);
     } else if (it.source == "online" && disk) {
-        m3e::fill(cr, badge, 14, R(app, "secondary_container"));
-        drawIcon(cr, "check", badge.x + 4, badge.y + 4, 20, toColor(R(app, "on_secondary_container")));
+        m3e::fill(cv, badge, 14, R(app, "secondary_container"));
+        wsIcon(cv, "check", badge.x + 4, badge.y + 4, 20, toColor(R(app, "on_secondary_container")));
     }
-    line(cr, L, it.title, m3e::type::titleSmall, b.x + 2, img.y + imgH + 8 + 10, b.w - 4, R(app, "on_surface"));
+    line(cv, L, it.title, m3e::type::titleSmall, b.x + 2, img.y + imgH + 8 + 10, b.w - 4, R(app, "on_surface"));
     std::string meta;
     if (it.source == "online") meta = countText(it.subs) + " " + i18n::tr("subscribers");
     else if (it.source == "video") meta = i18n::tr("Playing now");
     else meta = sizeText(it.size);
     if (!it.author.empty() && it.source == "online") meta = it.author + " · " + meta;
-    line(cr, L, meta, m3e::type::bodySmall, b.x + 2, img.y + imgH + 8 + 20 + 8, b.w - 4, R(app, "on_surface_variant"));
+    line(cv, L, meta, m3e::type::bodySmall, b.x + 2, img.y + imgH + 8 + 20 + 8, b.w - 4, R(app, "on_surface_variant"));
 }
 
-void paintGrid(cairo_t* cr, PangoLayout* L, const App& app, const m3e::Box& b) {
+void paintGrid(m3e::Canvas& cv, PangoLayout* L, const App& app, const m3e::Box& b) {
     P.gridBox = b;
     const auto list = items();
     const int cols = std::max(2, static_cast<int>((b.w + kGap) / (kCardMinW + kGap)));
@@ -741,33 +712,31 @@ void paintGrid(cairo_t* cr, PangoLayout* L, const App& app, const m3e::Box& b) {
     const double content = rows * ch + std::max(0, rows - 1) * kGap + 8 + (P.tab == 1 && wl::g.page < wl::g.pages ? 64 : 0);
     P.gridMax = std::max(0.0, content - b.h);
     const double scroll = std::clamp(P.gridScroll.value, 0.0, P.gridMax + 40);
-    cairo_save(cr);
-    cairo_rectangle(cr, b.x - 8, b.y, b.w + 16, b.h);
-    cairo_clip(cr);
+    cv.pushClip({b.x - 8, b.y, b.w + 16, b.h});
     const double top = b.y + 6 - scroll;
     for (size_t i = 0; i < list.size(); i++) {
         const int r = static_cast<int>(i) / cols, c = static_cast<int>(i) % cols;
         const double y = top + r * (ch + kGap);
         if (y + ch < b.y - 8 || y > b.y + b.h + 8) continue;
-        paintCard(cr, L, app, *list[i], {b.x + c * (cw + kGap), y, cw, ch});
+        paintCard(cv, L, app, *list[i], {b.x + c * (cw + kGap), y, cw, ch});
     }
     const double end = top + rows * (ch + kGap);
     const bool loading = P.tab == 1 ? wl::g.searching : wl::g.libraryLoading && !wl::g.libraryLoaded;
-    if (loading) spinner(cr, b.x + b.w / 2, std::min(end + 32, b.y + b.h - 32), 14, R(app, "primary"));
+    if (loading) spinner(cv, b.x + b.w / 2, std::min(end + 32, b.y + b.h - 32), 14, R(app, "primary"));
     else if (list.empty()) {
         std::string msg = P.tab == 1 ? (wl::g.searchError.empty() ? i18n::tr("Nothing found. Try other filters.") : wl::g.searchError)
                                      : (wl::g.library.empty() ? i18n::tr("No Wallpaper Engine wallpapers on this computer yet. Find some in the Workshop.")
                                                               : i18n::tr("Nothing matches these filters."));
-        wrapped(cr, L, msg, m3e::type::bodyLarge, b.x, b.y + 24, b.w, 3, R(app, P.tab == 1 && !wl::g.searchError.empty() ? "error" : "on_surface_variant"), true);
+        wrapped(cv, L, msg, m3e::type::bodyLarge, b.x, b.y + 24, b.w, 3, R(app, P.tab == 1 && !wl::g.searchError.empty() ? "error" : "on_surface_variant"), true);
     }
-    cairo_restore(cr);
+    cv.popClip();
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------------------
 // The details pane
 
-double sectionTitle(cairo_t* cr, PangoLayout* L, const App& app, const std::string& text, double x, double y) {
-    line(cr, L, text, m3e::type::titleSmall, x, y + 14, 0, R(app, "primary"));
+double sectionTitle(m3e::Canvas& cv, PangoLayout* L, const App& app, const std::string& text, double x, double y) {
+    line(cv, L, text, m3e::type::titleSmall, x, y + 14, 0, R(app, "primary"));
     return 28;
 }
 
@@ -811,45 +780,45 @@ std::string numberText(double v, int precision) {
 }
 
 // One property row; returns its height.
-double paintProp(cairo_t* cr, PangoLayout* L, const App& app, const Item& it, const Prop& p, double x, double y, double w) {
+double paintProp(m3e::Canvas& cv, PangoLayout* L, const App& app, const Item& it, const Prop& p, double x, double y, double w) {
     const Value& v = wl::propValue(it, p);
     const std::string id = "prop:" + p.key;
     if (p.type == "bool") {
-        const double th = wrapped(cr, L, p.text, m3e::type::bodyLarge, x, y + 12, w - 68, 2, R(app, "on_surface"), true);
+        const double th = wrapped(cv, L, p.text, m3e::type::bodyLarge, x, y + 12, w - 68, 2, R(app, "on_surface"), true);
         const double h = std::max(56.0, th + 24);
-        toggleSwitch(cr, app, id, x + w - 52, y + (h - 32) / 2, v.truthy());
+        toggleSwitch(cv, app, id, x + w - 52, y + (h - 32) / 2, v.truthy());
         return h;
     }
     if (p.type == "slider") {
         const double val = v.num(p.min);
-        line(cr, L, p.text, m3e::type::bodyLarge, x, y + 14, w - 72, R(app, "on_surface"));
+        line(cv, L, p.text, m3e::type::bodyLarge, x, y + 14, w - 72, R(app, "on_surface"));
         const std::string vt = numberText(val, p.precision);
         const double vw = labelWidth(L, vt, m3e::type::labelLarge);
-        m3e::text(cr, L, vt, {m3e::type::labelLarge, false, true}, x + w - vw, y + 14, R(app, "on_surface_variant"));
-        slider(cr, app, "slider:" + p.key, {x, y + 30, w, 44}, (val - p.min) / std::max(1e-9, p.max - p.min));
+        m3e::text(cv, L, vt, {m3e::type::labelLarge, false, true}, x + w - vw, y + 14, R(app, "on_surface_variant"));
+        slider(cv, app, "slider:" + p.key, {x, y + 30, w, 44}, (val - p.min) / std::max(1e-9, p.max - p.min));
         return 80;
     }
     if (p.type == "combo") {
-        double h = wrapped(cr, L, p.text, m3e::type::bodyLarge, x, y + 4, w, 2, R(app, "on_surface"), true) + 12;
+        double h = wrapped(cv, L, p.text, m3e::type::bodyLarge, x, y + 4, w, 2, R(app, "on_surface"), true) + 12;
         double cx = x, cy = y + h;
         for (size_t i = 0; i < p.options.items.size(); i++) {
             const Value& o = p.options.items[i];
             const std::string text = o["label"].str(o["value"].str());
             const bool selected = o["value"].str() == v.str();
-            const double cw = chip(cr, L, app, "", 0, 0, text, selected, true);
+            const double cw = chip(cv, L, app, "", 0, 0, text, selected, true);
             if (cx + cw > x + w && cx > x) { cx = x; cy += kChipH + 8; }
-            chip(cr, L, app, "opt:" + p.key + ":" + std::to_string(i), cx, cy, text, selected);
+            chip(cv, L, app, "opt:" + p.key + ":" + std::to_string(i), cx, cy, text, selected);
             cx += cw + 8;
         }
         return cy + kChipH + 12 - y;
     }
     if (p.type == "color") {
         const m3e::Rgb c = parseColor(v.str("1 1 1"));
-        line(cr, L, p.text, m3e::type::bodyLarge, x, y + 24, w - 64, R(app, "on_surface"));
+        line(cv, L, p.text, m3e::type::bodyLarge, x, y + 24, w - 64, R(app, "on_surface"));
         Control& sw = ctl("color:" + p.key, {x + w - 48, y + 4, 40, 40});
-        m3e::fill(cr, sw.box.inset(-2), 22, R(app, "outline_variant"));
-        m3e::fill(cr, sw.box, sw.ia.corner(40, 12), c);
-        m3e::fill(cr, sw.box, sw.ia.corner(40, 12), R(app, "on_surface"), sw.ia.layer());
+        m3e::fill(cv, sw.box.inset(-2), 22, R(app, "outline_variant"));
+        m3e::fill(cv, sw.box, sw.ia.corner(40, 12), c);
+        m3e::fill(cv, sw.box, sw.ia.corner(40, 12), R(app, "on_surface"), sw.ia.layer());
         if (P.colorOpen != p.key) return 52;
         double h, s, val;
         toHsv(c, h, s, val);
@@ -857,32 +826,30 @@ double paintProp(cairo_t* cr, PangoLayout* L, const App& app, const Item& it, co
         const double vals[3] = {h, s, val};
         double yy = y + 56;
         for (int k = 0; k < 3; k++) {
-            line(cr, L, i18n::tr(names[k]), m3e::type::bodyMedium, x + 8, yy + 10, w, R(app, "on_surface_variant"));
-            slider(cr, app, "hsv:" + p.key + ":" + std::to_string(k), {x + 8, yy + 22, w - 16, 40}, vals[k]);
+            line(cv, L, i18n::tr(names[k]), m3e::type::bodyMedium, x + 8, yy + 10, w, R(app, "on_surface_variant"));
+            slider(cv, app, "hsv:" + p.key + ":" + std::to_string(k), {x + 8, yy + 22, w - 16, 40}, vals[k]);
             yy += 64;
         }
         return yy - y + 4;
     }
     // text (a label in Wallpaper Engine's list) and text input (shown, not edited here)
     const std::string text = p.type == "textinput" ? p.text + ": " + v.str() : p.text;
-    return wrapped(cr, L, text, m3e::type::bodyMedium, x, y + 4, w, 4, R(app, "on_surface_variant"), true) + 12;
+    return wrapped(cv, L, text, m3e::type::bodyMedium, x, y + 4, w, 4, R(app, "on_surface_variant"), true) + 12;
 }
 
-void paintDetails(cairo_t* cr, PangoLayout* L, App& app, const m3e::Box& b) {
+void paintDetails(m3e::Canvas& cv, PangoLayout* L, App& app, const m3e::Box& b) {
     P.detailBox = b;
-    m3e::fill(cr, b, m3e::corner::xl, R(app, "surface_container_low"));
+    m3e::fill(cv, b, m3e::corner::xl, R(app, "surface_container_low"));
     const Item* it = selectedItem();
     if (!it) {
         const double cy = b.y + b.h / 2;
-        drawIcon(cr, "wallpaper", b.x + (b.w - 48) / 2, cy - 60, 48, toColor(R(app, "outline")));
-        wrapped(cr, L, i18n::tr("Pick a wallpaper to see it here, change how it looks and choose the frame its colours come from."), m3e::type::bodyLarge,
+        wsIcon(cv, "wallpaper", b.x + (b.w - 48) / 2, cy - 60, 48, toColor(R(app, "outline")));
+        wrapped(cv, L, i18n::tr("Pick a wallpaper to see it here, change how it looks and choose the frame its colours come from."), m3e::type::bodyLarge,
                 b.x + 32, cy, b.w - 64, 4, R(app, "on_surface_variant"), true);
         return;
     }
     const Item* disk = onDisk(*it);
-    cairo_save(cr);
-    m3e::path(cr, b, m3e::corner::xl);
-    cairo_clip(cr);
+    cv.pushClip(b, m3e::corner::xl);
     const double pad = 16, x = b.x + pad, w = b.w - 2 * pad;
     const double scroll = std::clamp(P.detailScroll.value, 0.0, P.detailMax + 40);
     double y = b.y + pad - scroll;
@@ -895,54 +862,54 @@ void paintDetails(cairo_t* cr, PangoLayout* L, App& app, const m3e::Box& b) {
     cairo_surface_t* heroImg = wl::image(hero, kHeroW, kHeroH);
     if (!heroImg && hero != thumbOf(*it)) heroImg = wl::image(thumbOf(*it), kThumbW, kThumbH);
     const double heroH = w * 9 / 16;
-    cover(cr, app, heroImg, {x, y, w, heroH}, m3e::corner::l);
+    cover(cv, app, heroImg, {x, y, w, heroH}, m3e::corner::l);
     y += heroH + 16;
-    y += wrapped(cr, L, it->title, m3e::type::titleLarge, x, y, w, 3, R(app, "on_surface"), true) + 4;
+    y += wrapped(cv, L, it->title, m3e::type::titleLarge, x, y, w, 3, R(app, "on_surface"), true) + 4;
     std::string meta = typeName(it->type);
     const double size = it->size > 0 ? it->size : disk ? disk->size : 0;
     if (size > 0) meta += " · " + sizeText(size);
     if (!it->author.empty()) meta += " · " + it->author;
     if (it->rating != "Everyone" && !it->rating.empty()) meta += " · " + it->rating;
-    y += wrapped(cr, L, meta, m3e::type::bodyMedium, x, y, w, 2, R(app, "on_surface_variant"), true) + 4;
+    y += wrapped(cv, L, meta, m3e::type::bodyMedium, x, y, w, 2, R(app, "on_surface_variant"), true) + 4;
     if (it->source == "online") {
         const std::string stats = countText(it->subs) + " " + i18n::tr("subscribers") + " · " + countText(it->favs) + " " + i18n::tr("favorites");
-        y += wrapped(cr, L, stats, m3e::type::bodyMedium, x, y, w, 1, R(app, "on_surface_variant"), true) + 4;
+        y += wrapped(cv, L, stats, m3e::type::bodyMedium, x, y, w, 1, R(app, "on_surface_variant"), true) + 4;
     }
     y += 12;
     // The actions.
     const bool busy = it->source == "online" && (wl::g.downloading == it->id || std::any_of(wl::g.downloads.begin(), wl::g.downloads.end(), [&](const auto& d) { return d.first == it->id; }));
     double bx = x;
     if (disk && disk->supported) {
-        if (isCurrent(*it)) bx += button(cr, L, app, "", bx, y, i18n::tr("On your desktop"), "check", 1, false) + 8;
-        else bx += button(cr, L, app, "btn:apply", bx, y, i18n::tr("Apply"), "wallpaper", 0) + 8;
+        if (isCurrent(*it)) bx += button(cv, L, app, "", bx, y, i18n::tr("On your desktop"), "check", 1, false) + 8;
+        else bx += button(cv, L, app, "btn:apply", bx, y, i18n::tr("Apply"), "wallpaper", 0) + 8;
     } else if (it->source == "online" && !disk && !busy) {
-        bx += button(cr, L, app, "btn:dlapply", bx, y, i18n::tr("Download and apply"), "download", 0, it->supported) + 8;
-        if (bx + 120 < x + w) bx += button(cr, L, app, "btn:dl", bx, y, i18n::tr("Download"), nullptr, 1, it->supported) + 8;
+        bx += button(cv, L, app, "btn:dlapply", bx, y, i18n::tr("Download and apply"), "download", 0, it->supported) + 8;
+        if (bx + 120 < x + w) bx += button(cv, L, app, "btn:dl", bx, y, i18n::tr("Download"), nullptr, 1, it->supported) + 8;
     }
     double ix = x + w - 40;
-    if (!it->workshopId.empty() || it->source == "online") { iconButton(cr, app, "btn:page", {ix, y, 40, 40}, "square-arrow-right-up"); ix -= 44; }
-    if (disk && !disk->dir.empty()) { iconButton(cr, app, "btn:folder", {ix, y, 40, 40}, "folder-open"); ix -= 44; }
-    if (disk && disk->source == "steamcmd") iconButton(cr, app, "btn:remove", {ix, y, 40, 40}, "delete", P.armed == "btn:remove" ? "on_error" : "on_surface_variant", P.armed == "btn:remove" ? "error" : nullptr);
+    if (!it->workshopId.empty() || it->source == "online") { iconButton(cv, app, "btn:page", {ix, y, 40, 40}, "square-arrow-right-up"); ix -= 44; }
+    if (disk && !disk->dir.empty()) { iconButton(cv, app, "btn:folder", {ix, y, 40, 40}, "folder-open"); ix -= 44; }
+    if (disk && disk->source == "steamcmd") iconButton(cv, app, "btn:remove", {ix, y, 40, 40}, "delete", P.armed == "btn:remove" ? "on_error" : "on_surface_variant", P.armed == "btn:remove" ? "error" : nullptr);
     y += 40 + 12;
     if (busy) {
         const bool first = wl::g.downloading == it->id;
-        line(cr, L, i18n::tr(first ? "Downloading with steamcmd…" : "Waiting for the other downloads…"), m3e::type::bodyMedium, x, y + 10, w - 40, R(app, "on_surface_variant"));
-        spinner(cr, x + w - 12, y + 10, 9, R(app, "primary"), 3);
+        line(cv, L, i18n::tr(first ? "Downloading with steamcmd…" : "Waiting for the other downloads…"), m3e::type::bodyMedium, x, y + 10, w - 40, R(app, "on_surface_variant"));
+        spinner(cv, x + w - 12, y + 10, 9, R(app, "primary"), 3);
         y += 32;
     }
     if (!it->supported && it->source != "video") {
-        y += wrapped(cr, L, i18n::tr("bloom-wall shows scenes and videos. Web and application wallpapers are not supported."), m3e::type::bodyMedium, x, y, w, 3, R(app, "error"), true) + 12;
+        y += wrapped(cv, L, i18n::tr("bloom-wall shows scenes and videos. Web and application wallpapers are not supported."), m3e::type::bodyMedium, x, y, w, 3, R(app, "error"), true) + 12;
     }
     if (const auto e = wl::g.downloadError.find(it->id); e != wl::g.downloadError.end() && it->source == "online") {
-        y += wrapped(cr, L, e->second, m3e::type::bodyMedium, x, y, w, 3, R(app, "error"), true) + 8;
+        y += wrapped(cv, L, e->second, m3e::type::bodyMedium, x, y, w, 3, R(app, "error"), true) + 8;
     }
     if (it->source == "online" && !disk && (wl::g.needLogin || (wl::g.accountKnown && wl::g.account.empty()))) {
         if (!wl::g.accountKnown) wl::refreshAccount();
         const std::string why = !wl::g.steamcmd ? i18n::tr("steamcmd is not installed. Install it to download from the Workshop.")
                                                 : i18n::tr("Downloads need a Steam account that owns Wallpaper Engine. You sign in once in a terminal; steamcmd keeps the session.");
-        y += wrapped(cr, L, why, m3e::type::bodyMedium, x, y, w, 4, R(app, "on_surface_variant"), true) + 8;
+        y += wrapped(cv, L, why, m3e::type::bodyMedium, x, y, w, 4, R(app, "on_surface_variant"), true) + 8;
         if (wl::g.steamcmd) {
-            button(cr, L, app, "btn:login", x, y, i18n::tr("Sign in to Steam"), "login", 1);
+            button(cv, L, app, "btn:login", x, y, i18n::tr("Sign in to Steam"), "login", 1);
             y += 40 + 12;
         }
     }
@@ -951,15 +918,15 @@ void paintDetails(cairo_t* cr, PangoLayout* L, App& app, const m3e::Box& b) {
         wl::loadFrames(disk->path);
         const wl::State::Frames& f = wl::g.frames[disk->path];
         y += 8;
-        sectionTitle(cr, L, app, i18n::tr("Frame for colours"), x, y);
+        sectionTitle(cv, L, app, i18n::tr("Frame for colours"), x, y);
         y += 28;
-        y += wrapped(cr, L, i18n::tr("The picture under the wallpaper, in the sidebar and on the lock screen, and where the colours come from."), m3e::type::bodySmall, x, y, w, 3,
+        y += wrapped(cv, L, i18n::tr("The picture under the wallpaper, in the sidebar and on the lock screen, and where the colours come from."), m3e::type::bodySmall, x, y, w, 3,
                      R(app, "on_surface_variant"), true) + 10;
         if (f.loading || f.files.empty()) {
             if (f.loading) {
-                spinner(cr, x + 12, y + 12, 9, R(app, "primary"), 3);
-                line(cr, L, i18n::tr("Looking for the best frames…"), m3e::type::bodyMedium, x + 32, y + 12, w - 32, R(app, "on_surface_variant"));
-            } else line(cr, L, i18n::tr("No frames could be made."), m3e::type::bodyMedium, x, y + 12, w, R(app, "on_surface_variant"));
+                spinner(cv, x + 12, y + 12, 9, R(app, "primary"), 3);
+                line(cv, L, i18n::tr("Looking for the best frames…"), m3e::type::bodyMedium, x + 32, y + 12, w - 32, R(app, "on_surface_variant"));
+            } else line(cv, L, i18n::tr("No frames could be made."), m3e::type::bodyMedium, x, y + 12, w, R(app, "on_surface_variant"));
             y += 36;
         } else {
             const int cols = 3;
@@ -970,46 +937,43 @@ void paintDetails(cairo_t* cr, PangoLayout* L, App& app, const m3e::Box& b) {
                 const bool chosen = static_cast<int>(i) == f.chosen;
                 c.ia.select.to(chosen ? 1 : 0);
                 const double r = m3e::corner::s + (m3e::corner::l - m3e::corner::s) * std::clamp(c.ia.select.value, 0.0, 1.2);
-                cover(cr, app, wl::image(f.files[i], kFrameW, kFrameH), {fx, fy, fw, fh}, r);
-                m3e::fill(cr, {fx, fy, fw, fh}, r, {0, 0, 0}, c.ia.layer() * 1.5);
+                cover(cv, app, wl::image(f.files[i], kFrameW, kFrameH), {fx, fy, fw, fh}, r);
+                m3e::fill(cv, {fx, fy, fw, fh}, r, {0, 0, 0}, c.ia.layer() * 1.5);
                 if (c.ia.select.value > 0.01) {
-                    m3e::path(cr, {fx + 1.5, fy + 1.5, fw - 3, fh - 3}, r - 1.5);
-                    m3e::source(cr, R(app, "primary"), std::clamp(c.ia.select.value, 0.0, 1.0));
-                    cairo_set_line_width(cr, 3);
-                    cairo_stroke(cr);
+                    cv.stroke({fx + 1.5, fy + 1.5, fw - 3, fh - 3}, r - 1.5, 3, R(app, "primary"), std::clamp(c.ia.select.value, 0.0, 1.0));
                 }
                 if (static_cast<int>(i) == f.autoIdx) {
-                    m3e::fill(cr, {fx + 6, fy + 6, 22, 22}, 11, R(app, "surface_container_highest"), 0.92);
-                    drawIcon(cr, "stars", fx + 9, fy + 9, 16, toColor(R(app, "primary")), true);
+                    m3e::fill(cv, {fx + 6, fy + 6, 22, 22}, 11, R(app, "surface_container_highest"), 0.92);
+                    wsIcon(cv, "stars", fx + 9, fy + 9, 16, toColor(R(app, "primary")), true);
                 }
             }
             y += ((f.files.size() + cols - 1) / cols) * (fh + 8) + 4;
-            chip(cr, L, app, "frame:auto", x, y, i18n::tr("Automatic"), f.chosen == f.autoIdx);
+            chip(cv, L, app, "frame:auto", x, y, i18n::tr("Automatic"), f.chosen == f.autoIdx);
             const std::string again = i18n::tr("Make again");
             const double aw = 16 + 28 + labelWidth(L, again, m3e::type::labelLarge) + 16;
-            button(cr, L, app, "btn:remakeFrames", x + w - aw, y + (kChipH - m3e::size::buttonS) / 2, again, "refresh", 3);
+            button(cv, L, app, "btn:remakeFrames", x + w - aw, y + (kChipH - m3e::size::buttonS) / 2, again, "refresh", 3);
             y += kChipH + 12;
         }
     }
     // The zoom and the wallpaper's own properties.
     if (disk && disk->supported && wl::isProject(disk->path)) {
         y += 8;
-        sectionTitle(cr, L, app, i18n::tr("Look"), x, y);
+        sectionTitle(cv, L, app, i18n::tr("Look"), x, y);
         if (!disk->props.empty() || std::abs(wl::zoomOf(disk->path) - 1) > 0.001) {
             const std::string reset = i18n::tr("Reset");
             const double rw = 16 + labelWidth(L, reset, m3e::type::labelLarge) + 16;
-            button(cr, L, app, "btn:reset", x + w - rw, y - 6, reset, nullptr, 3);
+            button(cv, L, app, "btn:reset", x + w - rw, y - 6, reset, nullptr, 3);
         }
         y += 36;
         const double z = wl::zoomOf(disk->path);
-        line(cr, L, i18n::tr("Zoom"), m3e::type::bodyLarge, x, y + 14, w - 72, R(app, "on_surface"));
+        line(cv, L, i18n::tr("Zoom"), m3e::type::bodyLarge, x, y + 14, w - 72, R(app, "on_surface"));
         const std::string zt = numberText(z, 2) + "×";
-        m3e::text(cr, L, zt, {m3e::type::labelLarge, false, true}, x + w - labelWidth(L, zt, m3e::type::labelLarge), y + 14, R(app, "on_surface_variant"));
-        slider(cr, app, "slider:@zoom", {x, y + 30, w, 44}, (z - 0.5) / 1.5);
+        m3e::text(cv, L, zt, {m3e::type::labelLarge, false, true}, x + w - labelWidth(L, zt, m3e::type::labelLarge), y + 14, R(app, "on_surface_variant"));
+        slider(cv, app, "slider:@zoom", {x, y + 30, w, 44}, (z - 0.5) / 1.5);
         y += 84;
         for (const Prop& p : disk->props) {
             if (!wl::conditionHolds(*disk, p.condition)) continue;
-            y += paintProp(cr, L, app, *disk, p, x, y, w) + 4;
+            y += paintProp(cv, L, app, *disk, p, x, y, w) + 4;
         }
     }
     // What it is.
@@ -1020,24 +984,21 @@ void paintDetails(cairo_t* cr, PangoLayout* L, App& app, const m3e::Box& b) {
     }
     if (!desc.empty()) {
         y += 8;
-        y += sectionTitle(cr, L, app, i18n::tr("About"), x, y) + 4;
-        y += wrapped(cr, L, desc, m3e::type::bodyMedium, x, y, w, 40, R(app, "on_surface_variant"), true) + 12;
+        y += sectionTitle(cv, L, app, i18n::tr("About"), x, y) + 4;
+        y += wrapped(cv, L, desc, m3e::type::bodyMedium, x, y, w, 40, R(app, "on_surface_variant"), true) + 12;
     }
     if (!it->tags.empty()) {
         double cx = x;
         for (const auto& t : it->tags) {
             const double tw = labelWidth(L, t, m3e::type::labelMedium) + 20;
             if (cx + tw > x + w && cx > x) { cx = x; y += 32; }
-            m3e::path(cr, {cx + 0.5, y + 0.5, tw - 1, 27}, m3e::corner::s);
-            m3e::source(cr, R(app, "outline_variant"));
-            cairo_set_line_width(cr, 1);
-            cairo_stroke(cr);
-            m3e::text(cr, L, t, {m3e::type::labelMedium}, cx + 10, y + 14, R(app, "on_surface_variant"));
+            cv.stroke({cx + 0.5, y + 0.5, tw - 1, 27}, m3e::corner::s, 1, R(app, "outline_variant"));
+            m3e::text(cv, L, t, {m3e::type::labelMedium}, cx + 10, y + 14, R(app, "on_surface_variant"));
             cx += tw + 6;
         }
         y += 40;
     }
-    cairo_restore(cr);
+    cv.popClip();
     P.detailMax = std::max(0.0, y + scroll - (b.y + b.h) + pad);
 }
 
@@ -1062,63 +1023,64 @@ double panelOpacity(const App& app) { return std::clamp(app.cfg.barOpacity / 100
 m3e::Box lerpBox(const m3e::Box& a, const m3e::Box& b, double t) {
     return {a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, std::max(1.0, a.w + (b.w - a.w) * t), std::max(1.0, a.h + (b.h - a.h) * t)};
 }
-// Paints `from` (a box of the source drawn by `src`) into `to`: scaled by the widths, top left on top left, cut to `to`.
-void paintMoved(cairo_t* cr, const m3e::Box& from, const m3e::Box& to, double alpha, const std::function<void()>& src) {
-    if (alpha <= 0.002) return;
-    cairo_save(cr);
-    cairo_rectangle(cr, to.x, to.y, to.w, to.h);
-    cairo_clip(cr);
-    double k = to.w / from.w, x = to.x - from.x, y = to.y - from.y;
+// Where a picture of the source goes so that its box `from` lands on `to`: scaled by the widths, top left on top left. Nearly there it
+// is whole device pixels at scale 1, so the text is as sharp as it is once the panel paints itself again.
+m3e::Move movedTo(const m3e::Box& from, const m3e::Box& to) {
+    double k = to.w / from.w, x = to.x - from.x * k, y = to.y - from.y * k;
     if (std::abs(k - 1) < 0.004) {
-        // (nearly there: whole device pixels at scale 1, so the text is as sharp as it is once the panel paints itself again)
-        const double scale = hidpi::scaleOf(cr);
+        const double scale = std::max(1.0, P.scale.factor());
         k = 1;
-        x = std::round(x * scale) / scale;
-        y = std::round(y * scale) / scale;
-        cairo_translate(cr, x, y);
-    } else {
-        cairo_translate(cr, to.x, to.y);
-        cairo_scale(cr, k, k);
-        cairo_translate(cr, -from.x, -from.y);
+        x = std::round((to.x - from.x) * scale) / scale;
+        y = std::round((to.y - from.y) * scale) / scale;
     }
-    src();
-    cairo_paint_with_alpha(cr, std::min(1.0, alpha));
-    cairo_restore(cr);
+    return {k, 0, 0, x, y};
+}
+
+// `pic` (drawn with its top left at `at`) cut to `from`, shown in `to`.
+void paintMoved(m3e::Canvas& cv, cairo_surface_t* pic, double atX, double atY, const m3e::Box& from, const m3e::Box& to, double alpha) {
+    if (alpha <= 0.002 || !pic) return;
+    const m3e::Move m = movedTo(from, to);
+    double sx = 1, sy = 1;
+    cairo_surface_get_device_scale(pic, &sx, &sy);
+    const double pw = cairo_image_surface_get_width(pic) / sx, ph = cairo_image_surface_get_height(pic) / sy;
+    cv.pushClip(to);
+    cv.image(pic, {atX * m.scale + m.dx, atY * m.scale + m.dy, pw * m.scale, ph * m.scale}, std::min(1.0, alpha));
+    cv.popClip();
 }
 
 // Without bloom-wall nothing here can be shown: where to get it, instead of the panel.
-void paintMissing(cairo_t* cr, PangoLayout* L, App& app, const m3e::Box& b) {
+void paintMissing(m3e::Canvas& cv, PangoLayout* L, App& app, const m3e::Box& b) {
     const double w = std::min(520.0, b.w), x = b.x + (b.w - w) / 2;
     const std::string body = i18n::tr("Wallpaper Engine wallpapers play in bloom-wall, a program of its own. Install it from github.com/NEDOSTUPN0/bloom-wall, then come back here.");
-    const double bodyH = wrapped(cr, L, body, m3e::type::bodyLarge, x, 0, w, 6, R(app, "on_surface_variant"), false);
+    const double bodyH = wrapped(cv, L, body, m3e::type::bodyLarge, x, 0, w, 6, R(app, "on_surface_variant"), false);
     const double total = 96 + 24 + 32 + 12 + bodyH + 28 + m3e::size::buttonS;
     double y = b.y + std::max(0.0, (b.h - total) / 2);
-    m3e::fill(cr, {b.x + b.w / 2 - 48, y, 96, 96}, 48, R(app, "primary_container"));
-    drawIcon(cr, "wallpaper", b.x + b.w / 2 - 24, y + 24, 48, toColor(R(app, "on_primary_container")), true);
+    m3e::fill(cv, {b.x + b.w / 2 - 48, y, 96, 96}, 48, R(app, "primary_container"));
+    wsIcon(cv, "wallpaper", b.x + b.w / 2 - 24, y + 24, 48, toColor(R(app, "on_primary_container")), true);
     y += 96 + 24;
     const std::string title = i18n::tr("bloom-wall is not installed");
     const double tw = labelWidth(L, title, m3e::type::headlineSmall);
-    line(cr, L, title, m3e::type::headlineSmall, b.x + (b.w - std::min(tw, w)) / 2, y + 16, w, R(app, "on_surface"));
+    line(cv, L, title, m3e::type::headlineSmall, b.x + (b.w - std::min(tw, w)) / 2, y + 16, w, R(app, "on_surface"));
     y += 32 + 12;
     pango_layout_set_alignment(L, PANGO_ALIGN_CENTER);
-    wrapped(cr, L, body, m3e::type::bodyLarge, x, y, w, 6, R(app, "on_surface_variant"), true);
+    wrapped(cv, L, body, m3e::type::bodyLarge, x, y, w, 6, R(app, "on_surface_variant"), true);
     pango_layout_set_alignment(L, PANGO_ALIGN_LEFT);
     y += bodyH + 28;
     const std::string open = i18n::tr("Open the page"), again = i18n::tr("Check again");
     const double ow = 16 + 28 + labelWidth(L, open, m3e::type::labelLarge) + 16, aw = 16 + 28 + labelWidth(L, again, m3e::type::labelLarge) + 16;
     double bx = b.x + (b.w - ow - 8 - aw) / 2;
-    bx += button(cr, L, app, "btn:enginePage", bx, y, open, "global", 0) + 8;
-    button(cr, L, app, "btn:engineCheck", bx, y, again, "refresh", 1);
+    bx += button(cv, L, app, "btn:enginePage", bx, y, open, "global", 0) + 8;
+    button(cv, L, app, "btn:engineCheck", bx, y, again, "refresh", 1);
 }
 
-void paintContent(cairo_t* cr, App& app, const m3e::Box& B) {
-    PangoLayout* L = pango_cairo_create_layout(cr);
+void paintContent(m3e::Canvas& cv, App& app, const m3e::Box& B) {
+    PangoLayout* L = cv.createLayout();
     for (auto& [id, c] : P.controls) c.seen = false;
     P.order.clear();
     const double x = B.x + 24, w = B.w - 48;
     double y = B.y + 12;
     M.dst[1] = {x, y, w, kHeaderH};
-    paintHeader(cr, L, app, M.dst[1]);
+    paintHeader(cv, L, app, M.dst[1]);
     y += kHeaderH + 12;
     const double bottom = B.y + B.h - 24;
     const double sideW = std::min(kSideW, w * 0.22), detailW = std::min(kDetailW, w * 0.3);
@@ -1126,27 +1088,22 @@ void paintContent(cairo_t* cr, App& app, const m3e::Box& B) {
     M.dst[3] = {x + sideW + 16, y, w - sideW - detailW - 32, bottom - y};
     M.dst[2] = {x + w - detailW, y, detailW, bottom - y};
     if (!P.engine) {
-        paintMissing(cr, L, app, {x, y, w, bottom - y});
+        paintMissing(cv, L, app, {x, y, w, bottom - y});
         g_object_unref(L);
         return;
     }
-    paintSide(cr, L, app, M.dst[0]);
-    paintGrid(cr, L, app, M.dst[3]);
-    paintDetails(cr, L, app, M.dst[2]);
+    paintSide(cv, L, app, M.dst[0]);
+    paintGrid(cv, L, app, M.dst[3]);
+    paintDetails(cv, L, app, M.dst[2]);
     g_object_unref(L);
 }
 
 void draw(App& app) {
     if (!P.surface || !P.configured || P.surfH <= 0) return;
-    if (P.rendering.defer([&app] { draw(app); })) return;
-    hidpi::PopupBuffer frame;
-    if (!frame.begin(&P.rendering, app.cfg.renderOptimizations, app.shm, P.surfW, P.surfH, P.scale.factor(), "bloom-workshop")) return;
-    cairo_surface_t* const target = frame.pixels().surface;
-    cairo_t* cr = mkcr(target);
-    cairo_set_operator(cr, CAIRO_OPERATOR_SOURCE);
-    cairo_set_source_rgba(cr, 0, 0, 0, 0);
-    cairo_paint(cr);
-    cairo_set_operator(cr, CAIRO_OPERATOR_OVER);
+    if (P.target.defer([&app] { draw(app); })) return;
+    m3e::Canvas* cv = P.target.begin(bloomRenderer(), P.surfW, P.surfH, P.scale.factor(), "bloom-workshop");
+    if (!cv) return;
+    cv->clear();
     P.animating = false;
     const double fade = std::clamp(P.fade.value, 0.0, 1.0);
     const m3e::Box B = panelBox();
@@ -1156,89 +1113,91 @@ void draw(App& app) {
         const double v = M.box.value, vc = std::clamp(v, 0.0, 1.0);
         const m3e::Box C = lerpBox(selectorCard(), B, v), S = selectorCard();
         const double radius = kSelRadius + (kRadius - kSelRadius) * vc;
-        for (int i = 10; i >= 1; i--) m3e::fill(cr, {C.x - i, C.y - i + 4, C.w + 2 * i, C.h + 2 * i}, radius + i, {0, 0, 0}, 0.025 * vc);
-        m3e::fill(cr, C, radius, m3e::mix(R(app, "surface"), R(app, "surface_container"), vc), panelOpacity(app));
-        cairo_save(cr);
-        m3e::path(cr, C, radius);
-        cairo_clip(cr);
-        // The panel is painted once where it ends (its content does not change while it travels); each frame then only moves pictures:
-        // every part from where its selector part is, the selector's picture fading out as the panel's fades in.
-        const double now = bloomSeconds(std::chrono::steady_clock::now());
-        if (M.content && wl::g_images.size() != M.contentImages && now - M.contentAt > 0.1) {
-            cairo_t* c = mkcr(M.content);  // (the same font options as the panel's own frames)
-            cairo_set_operator(c, CAIRO_OPERATOR_CLEAR);
-            cairo_paint(c);
-            cairo_set_operator(c, CAIRO_OPERATOR_OVER);
-            paintContent(c, app, B);
-            cairo_destroy(c);
-            M.contentImages = wl::g_images.size();
-            M.contentAt = now;
-        }
-        if (!M.content) {
-            M.contentImages = wl::g_images.size();
-            M.contentAt = now;
-            M.content = cairo_surface_create_similar_image(target, CAIRO_FORMAT_ARGB32, cairo_image_surface_get_width(target),
-                                                           cairo_image_surface_get_height(target));
-            double sx = 1, sy = 1;
-            cairo_surface_get_device_scale(target, &sx, &sy);
-            cairo_surface_set_device_scale(M.content, sx, sy);
-            cairo_t* c = mkcr(M.content);  // (the same font options as the panel's own frames)
-            paintContent(c, app, B);
-            // (the selected tab and chips would come in from nothing on their own springs, after the picture was taken: they are put
-            // where they go, and the content painted again)
+        for (int i = 10; i >= 1; i--) m3e::fill(*cv, {C.x - i, C.y - i + 4, C.w + 2 * i, C.h + 2 * i}, radius + i, {0, 0, 0}, 0.025 * vc);
+        m3e::fill(*cv, C, radius, m3e::mix(R(app, "surface"), R(app, "surface_container"), vc), panelOpacity(app));
+        cv->pushClip(C, radius);
+        // Every part travels from where its selector part is, the selector's picture fading out as the panel's fades in. The panel's
+        // content does not change on the way: on the GPU it is painted into a layer each frame and that layer put down part by part; on
+        // the CPU it is painted once into a picture (again as more pictures arrive) and each frame only moves pictures.
+        // (the selected tab and chips would come in from nothing on their own springs: they are put where they go first)
+        auto prime = [&] {
             for (auto& [id, ctl] : P.controls) { ctl.ia.select.snap(ctl.ia.select.target); ctl.ia.morph.snap(ctl.ia.morph.target); }
-            cairo_set_operator(c, CAIRO_OPERATOR_CLEAR);
-            cairo_paint(c);
-            cairo_set_operator(c, CAIRO_OPERATOR_OVER);
-            paintContent(c, app, B);
-            cairo_destroy(c);
+            M.primed = true;
+        };
+        const bool gpu = P.target.onGpu();
+        const bool first = !M.primed;
+        const double now = bloomSeconds(std::chrono::steady_clock::now());
+        if (!gpu && (!M.content || (wl::g_images.size() != M.contentImages && now - M.contentAt > 0.1))) {
+            const double scale = std::max(1.0, P.scale.factor());
+            cairo_surface_t* pic = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, hidpi::bufferExtent(P.surfW, scale), hidpi::bufferExtent(P.surfH, scale));
+            cairo_surface_set_device_scale(pic, scale, scale);
+            for (int pass = M.primed ? 1 : 0; pass < 2; pass++) {
+                cairo_t* c = mkcr(pic);  // (the same font options as the panel's own frames)
+                cairo_set_operator(c, CAIRO_OPERATOR_CLEAR);
+                cairo_paint(c);
+                cairo_set_operator(c, CAIRO_OPERATOR_OVER);
+                m3e::CairoCanvas pc(c);
+                paintContent(pc, app, B);
+                cairo_destroy(c);
+                if (!M.primed) prime();
+            }
+            cairo_surface_flush(pic);
+            if (M.content) cairo_surface_destroy(M.content);
+            M.content = pic;  // (a new picture each time: the GPU keeps a texture per picture)
+            M.contentImages = wl::g_images.size();
+            M.contentAt = now;
         }
+        if (gpu && !M.primed) {
+            cv->pushLayer();
+            paintContent(*cv, app, B);
+            cv->popLayer(0);
+            prime();
+        }
+        std::vector<m3e::Canvas::Copy> copies;
         for (int i = 0; i < 4; i++) {
             const double pv = M.part[i].value;
-            const m3e::Box now = lerpBox(selectorPart(i), M.dst[i], pv);
-            paintMoved(cr, selectorPart(i), now, 1 - std::clamp(pv / 0.5, 0.0, 1.0), [&] {
-                cairo_set_source_surface(cr, M.snap, S.x, S.y);
-                cairo_pattern_set_filter(cairo_get_source(cr), CAIRO_FILTER_BILINEAR);
-            });
+            const m3e::Box to = lerpBox(selectorPart(i), M.dst[i], pv);
+            paintMoved(*cv, M.snap, S.x, S.y, selectorPart(i), to, 1 - std::clamp(pv / 0.5, 0.0, 1.0));
             // (the panel's part with half the gap around it: a selected card's ring reaches past the grid's edge)
-            const double k = now.w / M.dst[i].w, mx = 8, my = 6;
+            const double k = to.w / M.dst[i].w, mx = 8, my = 6;
             const m3e::Box from{M.dst[i].x - mx, M.dst[i].y - my, M.dst[i].w + 2 * mx, M.dst[i].h + 2 * my};
-            const m3e::Box to{now.x - mx * k, now.y - my * k, now.w + 2 * mx * k, now.h + 2 * my * k};
-            paintMoved(cr, from, to, std::clamp((pv - 0.2) / 0.5, 0.0, 1.0), [&] {
-                cairo_set_source_surface(cr, M.content, 0, 0);
-                cairo_pattern_set_filter(cairo_get_source(cr), CAIRO_FILTER_BILINEAR);
-            });
+            const m3e::Box into{to.x - mx * k, to.y - my * k, to.w + 2 * mx * k, to.h + 2 * my * k};
+            const double alpha = std::clamp((pv - 0.2) / 0.5, 0.0, 1.0);
+            if (gpu) copies.push_back({into, movedTo(from, into), alpha});
+            else paintMoved(*cv, M.content, 0, 0, from, into, alpha);
         }
-        cairo_restore(cr);
+        if (gpu) {
+            cv->pushLayer();
+            paintContent(*cv, app, B);
+            cv->popLayer(copies);
+        }
+        cv->popClip();
         P.animating = true;
+        if (first) {  // (the first frame reads and uploads the pictures, 20-50 ms: the motion starts after it, or that would be a jump in it)
+            const double done = bloomSeconds(std::chrono::steady_clock::now());
+            M.t0 += done - now;
+            P.clock.last = done;
+        }
     } else {
         // It grows out of the middle a little as it comes (the spatial spring may overshoot).
-        const double sc = 0.94 + 0.06 * P.show.value;
-        cairo_save(cr);
-        cairo_translate(cr, B.x + B.w / 2, B.y + B.h / 2);
-        cairo_scale(cr, sc, sc);
-        cairo_translate(cr, -(B.x + B.w / 2), -(B.y + B.h / 2));
-        for (int i = 10; i >= 1; i--) m3e::fill(cr, {B.x - i, B.y - i + 4, B.w + 2 * i, B.h + 2 * i}, kRadius + i, {0, 0, 0}, 0.025 * fade);
-        m3e::fill(cr, B, kRadius, R(app, "surface_container"), panelOpacity(app) * fade);
-        cairo_save(cr);
-        m3e::path(cr, B, kRadius);
-        cairo_clip(cr);
-        cairo_push_group(cr);
-        paintContent(cr, app, B);
-        cairo_pop_group_to_source(cr);
-        cairo_paint_with_alpha(cr, std::clamp((fade - 0.3) / 0.7, 0.0, 1.0));
-        cairo_restore(cr);
-        cairo_restore(cr);
+        const double sc = 0.94 + 0.06 * P.show.value, inner = std::clamp((fade - 0.3) / 0.7, 0.0, 1.0);
+        const bool grows = std::abs(sc - 1) > 1e-4;
+        if (grows) cv->pushLayer();
+        for (int i = 10; i >= 1; i--) m3e::fill(*cv, {B.x - i, B.y - i + 4, B.w + 2 * i, B.h + 2 * i}, kRadius + i, {0, 0, 0}, 0.025 * fade);
+        m3e::fill(*cv, B, kRadius, R(app, "surface_container"), panelOpacity(app) * fade);
+        cv->pushClip(B, kRadius);
+        if (inner < 1) cv->pushLayer();
+        if (inner > 0 || !M.primed) paintContent(*cv, app, B);  // (painted unseen too: its controls must exist for the input)
+        if (inner < 1) cv->popLayer(inner);
+        cv->popClip();
+        if (grows) cv->popLayer(1, {sc, B.x + B.w / 2, B.y + B.h / 2});
     }
-    cairo_destroy(cr);
     for (auto it = P.controls.begin(); it != P.controls.end();) it = it->second.seen ? std::next(it) : P.controls.erase(it);
     wl_region* region = wl_compositor_create_region(app.compositor);
     if (P.wanted && !morphing) wl_region_add(region, static_cast<int>(B.x), static_cast<int>(B.y), static_cast<int>(B.w), static_cast<int>(B.h));
     wl_surface_set_input_region(P.surface, region);
     wl_region_destroy(region);
-    wl_buffer* buffer = frame.finish(app.shm, &kBuffer);
-    if (!buffer) return;
-    frame.present(&P.rendering, P.surface, buffer, P.scale);
+    P.target.present(P.surface, P.scale, app.shm, &kBuffer);
     // Its first frame is the selector's own picture in the selector's place: the selector can go now, unseen.
     if (M.dir == 1 && app.sel.open()) closeSelector(app);
 }
@@ -1249,7 +1208,7 @@ void destroy(App& app) {
     inputSurfaceDestroyed(app, P.surface);
     if (P.layer) zwlr_layer_surface_v1_destroy(P.layer);
     hidpi::detach(P.scale);
-    P.rendering.clear();
+    P.target.release();
     wl_surface_destroy(P.surface);
     P.surface = nullptr;
     P.layer = nullptr;
@@ -1653,7 +1612,7 @@ void tick(App& app, double t, int& timeoutMs) {
     // The next page of the Workshop comes when the grid nears its end.
     if (P.tab == 1 && !wl::g.searching && wl::g.page > 0 && wl::g.page < wl::g.pages && P.gridScroll.target > P.gridMax - 400) startSearch(wl::g.page + 1);
     const bool live = moving || P.animating || P.dirty || wl::g_busy > 0;
-    if (live && t - P.lastDraw >= 0.008) { P.lastDraw = t; P.dirty = false; draw(app); }
+    if (live && P.target.ready()) { P.lastDraw = t; P.dirty = false; draw(app); }
     else if (t - P.lastDraw > 1) { P.lastDraw = t; draw(app); }
     const int wait = moving || P.animating || P.dirty || isSlider(P.pressed) ? 8 : wl::g_busy > 0 ? 50 : 500;
     timeoutMs = timeoutMs < 0 ? wait : std::min(timeoutMs, wait);
@@ -1669,7 +1628,7 @@ void bloomWorkshopFromSelector(App& app) { ws::openFromSelector(app); }
 // of the panel (the back arrow), the panel goes.
 void bloomSelectorFrame(App& app, cairo_surface_t* frame) {
     ws::Morph& M = ws::M;
-    if (M.wanted) {
+    if (M.wanted && frame) {
         M.wanted = false;
         double sx = 1, sy = 1;
         cairo_surface_get_device_scale(frame, &sx, &sy);
@@ -1685,6 +1644,9 @@ void bloomSelectorFrame(App& app, cairo_surface_t* frame) {
         ws::open(app, M.connector, true);
     } else if (M.back && ws::P.surface) ws::destroy(app);
 }
+
+// The selector's next frame is wanted as a picture (so it is drawn on the CPU, bloom_selector.inc).
+bool bloomSelectorWantsFrame() { return ws::M.wanted; }
 
 bool bloomKeyboard(App& app, uint32_t key) { return ws::key(app, key); }
 

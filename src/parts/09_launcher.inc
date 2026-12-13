@@ -1285,14 +1285,7 @@ void paintLauncher(App& app, cairo_surface_t* surface, const LaunLayout& g) {
     // Drop shadow around the pill instead of a border. It is kept out of
     // the pill itself so it does not darken a translucent background, and faint enough that Hyprland's blur
     // (ignore_alpha 0.25) leaves it alone.
-    if (!L.shadow || L.shadowW != static_cast<int>(g.pw) || L.shadowH != static_cast<int>(g.ph)) {
-        if (L.shadow) cairo_surface_destroy(L.shadow);
-        L.shadow = makeShadowMask(g.pw, g.ph, kLaunRadius);
-        L.shadowW = static_cast<int>(g.pw);
-        L.shadowH = static_cast<int>(g.ph);
-    }
-    setSource(cr, app.color("shadow"), 0.3);
-    cairo_mask_surface(cr, L.shadow, g.px - kLaunShadow, bloomLauncherPillTop(app, g) - kLaunShadow + 2);
+    bloomLauncherShadow(cr, app, g);  // (bloom-shell: not blurred again on every frame of a resize, bloom_launcher.inc)
     cairo_translate(cr, 0, bloomLauncherPillTop(app, g));
     cairo_save(cr);
     roundedRect(cr, g.px, 0, g.pw, g.ph, kLaunRadius);
@@ -1617,6 +1610,7 @@ void presentLauncher(App& app) {
     }
     const LaunLayout g = launcherLayout(app);
     const double rev = std::max(0.0, L.anim.reveal), ox = W / 2.0, oy = bloomLauncherOriginY(app, g);
+    if (rev < 1 && bloomLauncherPopFrame(app, g, rev, ox, oy)) { hidpi::abandon(temporary); return; }  // (bloom-shell: the pop on the GPU)
     if (rev == 1) {
         paintLauncher(app, frame.surface, g);
         if (L.animatedContent) {
@@ -1675,6 +1669,7 @@ void closeLauncher(App& app) {
     if (L.filePid > 0) kill(L.filePid, SIGKILL);
     if (L.fileFd >= 0) close(L.fileFd);
     if (L.frameCallback) wl_callback_destroy(L.frameCallback);
+    bloomLauncherClosed();  // (bloom-shell: the GPU frames' state goes)
     for (auto& slot : L.frames) slot.clear();
     if (L.animatedContent) cairo_surface_destroy(L.animatedContent);
     if (L.layer) zwlr_layer_surface_v1_destroy(L.layer);

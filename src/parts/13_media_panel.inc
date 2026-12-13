@@ -659,10 +659,8 @@ void drawMediaPanel(App& app) {
     const double cx = M.cardX;
     const double cy = M.side.length > 0 ? barPopupSideCardY(M.side, ch)
                                       : M.anchoredBottom ? H - kMediaRoom - ch : kMediaRoom;
-    if (M.shadow && M.shadowH != static_cast<int>(ch)) { cairo_surface_destroy(M.shadow); M.shadow = nullptr; }
-    if (!M.shadow) { M.shadow = makeShadowMask(cw, ch, kMediaRadius); M.shadowH = static_cast<int>(ch); }
     setSource(cr, app.color("shadow"), 0.45);
-    cairo_mask_surface(cr, M.shadow, cx - kLaunShadow, cy - kLaunShadow + 2);
+    bloomShadow(cr, &M, cw, ch, kMediaRadius, cx, cy);  // (bloom-shell: not blurred again on every resize frame, bloom_shadow.inc)
     cairo_translate(cr, cx, cy);
     M.originX = cx;
     M.originY = cy;
@@ -1299,7 +1297,7 @@ void tickMediaPanel(App& app, std::chrono::steady_clock::time_point now) {
     if (M.configured) {
         bool moving = false;
         if (popTick(M.anim, now, moving)) { closeMediaPanel(app); return; }
-        if (moving) { drawMediaPanel(app); M.nextFrame = now + std::chrono::milliseconds(kMediaFrameMs); }
+        if (moving) { drawMediaPanel(app); M.nextFrame = now + bloomMediaFrameInterval(app); }  // (bloom-shell: not capped at 30 fps)
     }
     if (now >= M.nextPoll && M.drag == 0) {
         const std::string before = M.status;
@@ -1308,7 +1306,7 @@ void tickMediaPanel(App& app, std::chrono::steady_clock::time_point now) {
         if (M.configured && !mediaAnimating(app)) drawMediaPanel(app);
     }
     if (mediaAnimating(app) && now >= M.nextFrame) {
-        M.nextFrame = now + std::chrono::milliseconds(kMediaFrameMs);
+        M.nextFrame = now + bloomMediaFrameInterval(app);  // (bloom-shell: not capped at 30 fps)
         drawMediaPanel(app);
     }
 }

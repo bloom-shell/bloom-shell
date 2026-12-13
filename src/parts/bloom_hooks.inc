@@ -2,7 +2,18 @@
 // line in an upstream file, so merges from upstream stay cheap: the code lives in our files, upstream only gets the call.
 // Part of main.cpp: included right after 01_types.inc, inside its anonymous namespace.
 
+// The GPU backend's system headers belong at file scope (the parts are inside an anonymous namespace).
+}  // namespace
+#ifdef BLOOM_HAVE_WALLPAPER_EGL
+#include <EGL/egl.h>
+#include <EGL/eglext.h>
+#include <GLES3/gl3.h>
+#include "linux-dmabuf-v1-client-protocol.h"
+#endif
+namespace {
+
 #include "../m3e/m3e.h"
+#include "../m3e/target.h"
 
 // Config keys of our own, kept in config.json next to upstream's (04_theme_config.inc reads, writes and sets them through these).
 void bloomConfigRead(const std::string& text, Config& next);
@@ -55,6 +66,7 @@ bool bloomLaunchApp(const std::string& desktopId, const std::string& exec, bool 
 // Animation frames at the screen's refresh rate (bloom_framepace.inc): the refresh of each screen's mode, and the loop's wait for a frame.
 void bloomOutputRefresh(const void* output, uint32_t flags, int32_t mHz);
 void bloomFramePace(int& timeoutMs);
+std::chrono::steady_clock::duration bloomMediaFrameInterval(const App& app);
 
 // The launcher's size and place (bloom_launcher.inc): metrics set on open, the surface's anchor (false: upstream's top), where the pill,
 // its field and its list are painted (the field at the bottom when the launcher is), the pointer mapped back, an app's description.
@@ -66,6 +78,10 @@ double bloomLauncherFieldShift(const App& app, const LaunLayout& g);
 double bloomLauncherListShift(const App& app, const LaunLayout& g);
 double bloomLauncherDividerY(const App& app, const LaunLayout& g);
 double bloomLauncherOriginY(const App& app, const LaunLayout& g);
+void bloomLauncherShadow(cairo_t* cr, App& app, const LaunLayout& g);
+void bloomShadow(cairo_t* cr, const void* owner, double w, double h, double radius, double cardX, double cardY);
+bool bloomLauncherPopFrame(App& app, const LaunLayout& g, double rev, double ox, double oy);
+void bloomLauncherClosed();
 double bloomLauncherPy(const App& app);
 std::string bloomLauncherDescription(const LauncherResult& r);
 
@@ -157,6 +173,10 @@ void bloomHeroNames(const std::string& wallpaper, std::string& title, std::strin
 void bloomSelectorCats(App& app);
 bool bloomSelectCategory(App& app, const std::string& key);
 void bloomSelectorFrame(App& app, cairo_surface_t* frame);  // each finished frame of the selector (the Wallpaper Engine panel grows out of it)
+// The selector drawn through m3e::Canvas, on the CPU or the graphics card (bloom_selector.inc): every frame (true: drawn, upstream's
+// body does not run), and its surface going.
+bool bloomDrawSelector(App& app);
+void bloomSelectorClosed();
 bool bloomKeyboard(App& app, uint32_t key);
 
 // Desktop layers Hyprland left invisible (bloom_layer_fade.inc): a line of its event socket, and the check it may ask for (main loop).
