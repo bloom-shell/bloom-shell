@@ -1285,14 +1285,7 @@ void paintLauncher(App& app, cairo_surface_t* surface, const LaunLayout& g) {
     // Drop shadow around the pill instead of a border. It is kept out of
     // the pill itself so it does not darken a translucent background, and faint enough that Hyprland's blur
     // (ignore_alpha 0.25) leaves it alone.
-    if (!L.shadow || L.shadowW != static_cast<int>(g.pw) || L.shadowH != static_cast<int>(g.ph)) {
-        if (L.shadow) cairo_surface_destroy(L.shadow);
-        L.shadow = makeShadowMask(g.pw, g.ph, kLaunRadius);
-        L.shadowW = static_cast<int>(g.pw);
-        L.shadowH = static_cast<int>(g.ph);
-    }
-    setSource(cr, app.color("shadow"), 0.3);
-    cairo_mask_surface(cr, L.shadow, g.px - kLaunShadow, bloomLauncherPillTop(app, g) - kLaunShadow + 2);
+    bloomLauncherShadow(cr, app, g);  // (bloom-shell: not blurred again on every frame of a resize, bloom_launcher.inc)
     cairo_translate(cr, 0, bloomLauncherPillTop(app, g));
     cairo_save(cr);
     roundedRect(cr, g.px, 0, g.pw, g.ph, kLaunRadius);

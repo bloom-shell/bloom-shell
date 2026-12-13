@@ -77,6 +77,7 @@ double bloomLauncherFieldShift(const App& app, const LaunLayout& g);
 double bloomLauncherListShift(const App& app, const LaunLayout& g);
 double bloomLauncherDividerY(const App& app, const LaunLayout& g);
 double bloomLauncherOriginY(const App& app, const LaunLayout& g);
+void bloomLauncherShadow(cairo_t* cr, App& app, const LaunLayout& g);
 double bloomLauncherPy(const App& app);
 std::string bloomLauncherDescription(const LauncherResult& r);
 
