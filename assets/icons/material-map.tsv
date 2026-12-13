@@ -233,6 +233,9 @@ music-note-slider	music_note	e3a1
 music-notes	music_note	e3a1
 music_note	music_note	e3a1
 muted	volume_off	e04f
+network_wifi_1_bar	network_wifi_1_bar	ebe4
+network_wifi_2_bar	network_wifi_2_bar	ebd6
+network_wifi_3_bar	network_wifi_3_bar	ebe1
 notebook	book	e865
 notebook-minimalistic	book	e865
 notes	notes	e26c
@@ -313,6 +316,7 @@ shield-keyhole	shield_lock	f686
 shield-warning	gpp_maybe	f014
 shuffle	shuffle	e043
 sidebar-minimalistic	view_sidebar	f114
+signal_wifi_4_bar	signal_wifi_4_bar	e1d8
 skip-next	skip_next	e044
 skip-previous	skip_previous	e045
 skip_next	skip_next	e044

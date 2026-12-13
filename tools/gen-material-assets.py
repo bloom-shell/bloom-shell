@@ -117,6 +117,9 @@ MAP = {
     "brightness_medium": "brightness_medium", "clear_all": "clear_all",
     "expand_more": "expand_more", "expand_less": "expand_less", "notifications_paused": "notifications_paused", "delete_sweep": "delete_sweep",
     "emoji_events": "emoji_events",
+    # the Wi-Fi and Bluetooth pages of the sidebar
+    "signal_wifi_4_bar": "signal_wifi_4_bar", "network_wifi_3_bar": "network_wifi_3_bar", "network_wifi_2_bar": "network_wifi_2_bar",
+    "network_wifi_1_bar": "network_wifi_1_bar", "vpn_lock": "vpn_lock",
 }
 
 
