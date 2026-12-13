@@ -86,7 +86,21 @@ struct Sidebar {
     double lastSend = 0;     // a dragged slider sends its value at most every 90 ms (brightness: 250 ms)
     bool dirty = false;      // redraw at the next frame (pointer moves come faster than frames)
     bool grabbed = false;    // it holds a focus grab (a click elsewhere closes it)
+    // The Wi-Fi and Bluetooth pages (SbPage): they slide in over everything below the banner.
+    int page = 0, pageDrawn = 0;  // the page asked for, and the one painted (it stays while the page slides out)
+    m3e::Spring pageIn{m3e::springs::defaultSpatial};  // 0: the main view, 1: the page
+    m3e::Spring pageScroll{m3e::SpringSpec{1.0, 600}};
+    double pageMax = 0;
+    m3e::Box pageList;
+    std::string rowOpen, rowWas;  // the row shown open (its actions or the password field), and the one closing
+    m3e::Spring rowOpenH{m3e::springs::fastSpatial}, rowWasH{m3e::springs::fastSpatial};
+    std::string password;
+    bool showPassword = false;
+    std::string rowError, rowErrorFor;  // what went wrong, and on which row
+    double nextList = 0;     // when netbt.sh lists the networks and devices again
+    std::string wired;       // the wired connection in use (its name), for the Wi-Fi page
 };
+enum SbPage { SbPageNone = 0, SbPageWifi, SbPageBt };
 Sidebar g_sb;
 
 bool bloomSidebarOn() { return bloomGet("sidebar") == "1"; }
@@ -120,30 +134,53 @@ struct SbToggleState {
     bool on = false, available = true;
     std::string icon, status;
     bool page = false;  // it has a page of its own (a wide tile opens it from its name, its icon still switches)
+    bool wired = false;  // the network tile on a wire: every part of it opens the page (its icon too: there is no radio to switch)
+    const char* name = nullptr;  // a name that follows the state (the network tile), else the kind's
 };
+
+// The joined Wi-Fi network's signal (0..100, -1: not known), from the list netbt.sh writes.
+int sbWifiStrength(const App& app) {
+    for (const CcAp& a : app.cc.radio.aps) if (a.active) return a.strength;
+    return -1;
+}
+// Material's Wi-Fi icon for a signal (-1: the full one).
+const char* sbWifiIcon(int strength) {
+    if (strength < 0 || strength > 75) return "signal_wifi_4_bar";
+    return strength > 50 ? "network_wifi_3_bar" : strength > 25 ? "network_wifi_2_bar" : "network_wifi_1_bar";
+}
 
 SbToggleState sbToggleState(const App& app, const std::string& type) {
     SbToggleState s;
     const ControlCenter& C = app.cc;
     auto onOff = [&](bool on) { return std::string(i18n::tr(on ? "On" : "Off")); };
     if (type == "network") {
+        // Named after what carries the traffic: Ethernet (or VPN) while a wire has the default route and no Wi-Fi network is joined,
+        // Wi-Fi otherwise. A wired tile opens the page (its icon would otherwise switch a radio it does not show).
         const bool wifiThere = C.wifi != "absent" && !C.wifi.empty();
-        if (!wifiThere && app.netKind != "none" && app.netKind != "wifi") {
-            s.on = true;
-            s.icon = app.netKind == "vpn" ? "vpn_lock" : "lan";
-            s.status = i18n::tr(app.netKind == "vpn" ? "VPN" : "Ethernet");
-        } else {
-            s.available = wifiThere;
-            s.on = C.wifi == "on";
-            s.icon = s.on ? "wifi" : "wifi_off";
-            s.status = !s.available ? i18n::tr("Not available") : s.on ? (C.wifiName.empty() ? onOff(true) : C.wifiName) : onOff(false);
-        }
+        const CcRadioJobs& jobs = app.wifiJobs;
+        const bool wired = (app.netKind == "ethernet" || app.netKind == "vpn") && C.wifiName.empty();
         s.page = true;
+        if (wired || (!wifiThere && app.netKind != "none")) {
+            s.on = true;
+            s.wired = true;
+            s.name = app.netKind == "vpn" ? "VPN" : "Ethernet";
+            s.icon = app.netKind == "vpn" ? "vpn_lock" : "settings_ethernet";
+            s.status = i18n::tr("Connected");
+        } else {
+            s.name = "Wi-Fi";
+            s.available = wifiThere;
+            s.on = jobs.power.valid() ? jobs.wantOn : C.wifi == "on";
+            s.icon = s.on ? sbWifiIcon(C.wifiName.empty() ? -1 : sbWifiStrength(app)) : "wifi_off";
+            s.status = !s.available ? i18n::tr("Not available") : jobs.power.valid() ? i18n::tr(jobs.wantOn ? "Turning on..." : "Turning off...")
+                     : s.on ? (C.wifiName.empty() ? onOff(true) : C.wifiName) : onOff(false);
+        }
     } else if (type == "bluetooth") {
+        const CcRadioJobs& jobs = app.btJobs;
         s.available = C.bt != "absent" && !C.bt.empty();
-        s.on = C.bt == "on";
-        s.icon = s.on ? "bluetooth" : "bluetooth_disabled";
-        s.status = !s.available ? i18n::tr("Not available") : s.on ? (C.btName.empty() ? onOff(true) : C.btName) : onOff(false);
+        s.on = jobs.power.valid() ? jobs.wantOn : C.bt == "on";
+        s.icon = !s.on ? "bluetooth_disabled" : C.btName.empty() ? "bluetooth" : "bluetooth_connected";
+        s.status = !s.available ? i18n::tr("Not available") : jobs.power.valid() ? i18n::tr(jobs.wantOn ? "Turning on..." : "Turning off...")
+                 : s.on ? (C.btName.empty() ? onOff(true) : C.btName) : onOff(false);
         s.page = true;
     } else if (type == "audio") {
         s.on = !app.muted;
@@ -382,7 +419,7 @@ void sbPaintTile(m3e::Canvas& cv, PangoLayout* L, const App& app, const SbTile& 
     if (!wide) return;
     const double tx = ib.x + ib.w + 8, tw = b.x + b.w - 10 - tx, cy = b.y + b.h / 2;
     cv.pushClip({tx, b.y, std::max(0.0, tw), b.h});
-    const std::string name = i18n::tr(sbToggleName(t.type));
+    const std::string name = i18n::tr(st.name ? st.name : sbToggleName(t.type));
     m3e::text(cv, L, name, {kSbTileName}, tx, cy - 8, ink, dim);
     m3e::text(cv, L, st.status, {kSbTileState}, tx, cy + 8, ink, dim * 0.8);
     cv.popClip();
@@ -739,6 +776,487 @@ bool sbNotifClick(App& app, const std::string& id) {
     return true;
 }
 
+// ---------------------------------------------------------------------------------------------------------------------------------------
+// The Wi-Fi and Bluetooth pages
+//
+// A wide tile's name (a right click on any tile, a click on the wired network tile) opens its page: it slides in over everything below
+// the banner. A header (back, the title and what is joined, scan, the radio's switch), a scan indicator, then the networks or devices as
+// a segmented list. A click joins a network; a protected one, a joined one and every device open their row instead: the password field,
+// or the actions. The data and the actions are the control center's (netbt.sh, cc.sh), shared with its pages.
+
+constexpr double kSbPageHeadH = 64, kSbRowH = 60, kSbRowGap = 2, kSbRowOuterR = 16, kSbRowInnerR = 4, kSbRowMore = 56;
+constexpr double kSbLabelH = 32, kSbFieldH = 44;
+constexpr m3e::TypeRole kSbTitle{20, 26, 0, 450, 450}, kSbLabel{13, 18, 0, 450, 450};
+
+bool sbTyping();
+void sbOpenRow(const std::string& rid) {
+    Sidebar& S = g_sb;
+    if (S.rowOpen == rid) return;
+    if (!S.rowOpen.empty()) { S.rowWas = S.rowOpen; S.rowWasH.snap(S.rowOpenH.value); S.rowWasH.to(0); }
+    S.rowOpen = rid;
+    S.rowOpenH.snap(0);
+    S.rowOpenH.to(rid.empty() ? 0 : 1);
+    if (S.rowWas == rid) S.rowWas.clear();
+    S.password.clear();
+    S.showPassword = false;
+    if (S.rowErrorFor != rid) S.rowError.clear();
+}
+
+// The page of a quick toggle (false: it has none yet).
+bool sbOpenPage(App& app, const std::string& type) {
+    Sidebar& S = g_sb;
+    const int page = type == "network" ? SbPageWifi : type == "bluetooth" ? SbPageBt : SbPageNone;
+    if (!page) return false;
+    S.page = S.pageDrawn = page;
+    S.pageIn.spec = m3e::springs::defaultSpatial;
+    S.pageIn.to(1);
+    S.pageScroll.snap(0);
+    S.rowOpen.clear();
+    S.rowWas.clear();
+    S.rowError.clear();
+    S.password.clear();
+    app.cc.radio.note.clear();
+    S.nextList = 0;  // (listed at the next tick)
+    if (page == SbPageWifi && ccPowerState(app.cc, true) == "on") ccStartScan(app, true);
+    S.dirty = true;
+    return true;
+}
+void sbClosePage() {
+    Sidebar& S = g_sb;
+    if (!S.page) return;
+    S.page = SbPageNone;
+    S.pageIn.spec = m3e::springs::fastEffects;  // (leaving: quicker, and no bounce)
+    S.pageIn.to(0);
+    S.rowOpen.clear();
+    S.rowWas.clear();
+    S.password.clear();
+    S.dirty = true;
+}
+
+// M3's switch: 52 x 32, the handle grows from 16 to 24 when on (with a check mark) and to 28 while pressed.
+void sbSwitch(m3e::Canvas& cv, const App& app, const std::string& id, double x, double y, bool on, bool enabled) {
+    constexpr double w = 52, h = 32;
+    SbControl& c = sbControl(id, {x - 4, y - 4, w + 8, h + 8});
+    c.ia.select.to(on ? 1 : 0);
+    const double t = std::clamp(c.ia.select.value, 0.0, 1.0), a = enabled ? 1 : m3e::state::disabledContent;
+    cv.fill({x, y, w, h}, h / 2, m3e::mix(role(app, "surface_container_highest"), role(app, "primary"), t), a);
+    if (t < 1) cv.stroke({x + 1, y + 1, w - 2, h - 2}, h / 2 - 1, 2, role(app, "outline"), (1 - t) * a);
+    const double press = enabled ? std::clamp(c.ia.press.value, 0.0, 1.0) : 0;
+    const double d = 16 + 8 * t + (28 - 16 - 8 * t) * press;
+    const double cx = x + 16 + (w - 32) * t, cy = y + h / 2;
+    if (enabled) cv.fill({cx - 20, cy - 20, 40, 40}, 20, role(app, on ? "primary" : "on_surface"), c.ia.layer());
+    cv.fill({cx - d / 2, cy - d / 2, d, d}, d / 2, m3e::mix(role(app, "outline"), role(app, "on_primary"), t), a);
+    if (t > 0.5) sbIcon(cv, "check", cx - 8, cy - 8, 16, role(app, "on_primary_container"), false, (t - 0.5) * 2 * a);
+}
+
+// A pill button: filled (primary) or tonal (secondary container), its label centred.
+double sbPillWidth(PangoLayout* L, const std::string& label) { return m3e::textWidth(L, label, {kSbLabel}) + 32; }
+void sbPill(m3e::Canvas& cv, PangoLayout* L, const App& app, const std::string& id, const m3e::Box& b, const std::string& label, bool filled, bool enabled = true) {
+    SbControl& c = sbControl(id, b);
+    const m3e::Rgb fill = role(app, filled ? "primary" : "secondary_container"), ink = role(app, filled ? "on_primary" : "on_secondary_container");
+    const double a = enabled ? 1 : m3e::state::disabledContent;
+    m3e::container(cv, b, c.ia.corner(b.h, 12), fill, enabled ? 1 : m3e::state::disabledContainer / m3e::state::disabledContent, ink, enabled ? c.ia.layer() : 0);
+    m3e::text(cv, L, label, {kSbLabel}, b.x + (b.w - m3e::textWidth(L, label, {kSbLabel})) / 2, b.y + b.h / 2, enabled ? ink : role(app, "on_surface"), a);
+}
+
+// M3 Expressive's indeterminate linear progress: a primary run that sweeps along the track, 4 px gaps on both of its sides.
+void sbSweep(m3e::Canvas& cv, const App& app, const m3e::Box& b, double t) {
+    const double phase = std::fmod(t, 1.6) / 1.6;
+    const double head = std::clamp((phase * 1.4) * b.w, 0.0, b.w), tail = std::clamp((phase * 1.4 - 0.45) * b.w, 0.0, b.w);
+    const double r = b.h / 2, gap = 4;
+    if (tail - gap > 1) cv.fill({b.x, b.y, tail - gap, b.h}, r, role(app, "secondary_container"));
+    if (head - tail > 1) cv.fill({b.x + tail, b.y, head - tail, b.h}, r, role(app, "primary"));
+    if (b.w - head - gap > 1) cv.fill({b.x + head + gap, b.y, b.w - head - gap, b.h}, r, role(app, "secondary_container"));
+}
+
+struct SbRow {
+    std::string rid;       // "ap:<ssid>", "dev:<mac>", "wired"
+    std::string icon, title, sub;
+    bool active = false;   // joined, connected
+    bool lock = false;     // a protected network
+    bool error = false;    // the sub line is what went wrong
+    bool opens = false;    // a click opens the row (else it acts at once)
+};
+
+std::vector<SbRow> sbWifiRows(const App& app) {
+    const Sidebar& S = g_sb;
+    const CcRadio& R = app.cc.radio;
+    std::vector<SbRow> out;
+    for (const CcAp& a : R.aps) {
+        SbRow r;
+        r.rid = "ap:" + a.ssid;
+        r.icon = sbWifiIcon(a.strength);
+        r.title = a.ssid;
+        r.active = a.active;
+        r.lock = a.secure;
+        r.opens = a.active || (a.secure && !a.saved);
+        const bool busy = R.actStatus == "busy" && R.actTarget == a.ssid;
+        if (busy) r.sub = i18n::tr(R.actAction == "wifi-down" ? "Disconnecting..." : "Connecting...");
+        else if (S.rowErrorFor == r.rid && !S.rowError.empty()) { r.sub = i18n::tr(S.rowError.c_str()); r.error = true; }
+        else r.sub = i18n::tr(a.active ? "Connected" : a.saved ? "Saved" : a.secure ? "Secured" : "Open");
+        out.push_back(r);
+    }
+    return out;
+}
+
+std::vector<SbRow> sbBtRows(const App& app) {
+    const Sidebar& S = g_sb;
+    const CcRadio& R = app.cc.radio;
+    std::vector<SbRow> out;
+    for (const CcDev& d : R.devs) {
+        if (d.state == "new" && !ccDevHasName(d)) continue;  // (nameless devices nearby: noise)
+        SbRow r;
+        r.rid = "dev:" + d.mac;
+        r.icon = rdDeviceIcon(d.icon);
+        r.title = ccDevHasName(d) ? d.name : d.mac;
+        r.active = d.state == "connected";
+        r.opens = d.state != "new";
+        const bool busy = R.actStatus == "busy" && R.actTarget == d.mac;
+        if (busy) r.sub = i18n::tr(R.actAction == "bt-disconnect" ? "Disconnecting..." : R.actAction == "bt-pair" ? "Pairing..." : R.actAction == "bt-forget" ? "Forgetting..." : "Connecting...");
+        else if (S.rowErrorFor == r.rid && !S.rowError.empty()) { r.sub = i18n::tr(S.rowError.c_str()); r.error = true; }
+        else {
+            r.sub = i18n::tr(d.state == "connected" ? "Connected" : d.state == "paired" ? "Paired" : "Available");
+            if (d.battery >= 0) r.sub += " · " + std::to_string(d.battery) + " %";
+        }
+        out.push_back(r);
+    }
+    return out;
+}
+
+// How far a row is open (0..1).
+double sbRowOpenness(const std::string& rid) {
+    const Sidebar& S = g_sb;
+    if (rid == S.rowOpen) return std::clamp(S.rowOpenH.value, 0.0, 1.2);
+    if (rid == S.rowWas) return std::clamp(S.rowWasH.value, 0.0, 1.2);
+    return 0;
+}
+
+// What an open row shows under its name: the password field and Connect, or the actions.
+void sbPaintRowMore(m3e::Canvas& cv, PangoLayout* L, const App& app, const SbRow& r, const m3e::Box& m, bool live) {
+    Sidebar& S = g_sb;
+    const bool busy = app.cc.radio.actStatus == "busy";
+    const double by = m.y + (m.h - 40) / 2;
+    if (r.rid.rfind("ap:", 0) == 0 && !r.active) {
+        const std::string connect = i18n::tr("Connect");
+        const double bw = sbPillWidth(L, connect);
+        const m3e::Box field{m.x, m.y + (m.h - kSbFieldH) / 2, m.w - bw - 8, kSbFieldH};
+        cv.fill(field, field.h / 2, role(app, "surface_container_highest"));
+        const m3e::Box eye{field.x + field.w - 4 - 36, field.y + (field.h - 36) / 2, 36, 36};
+        const m3e::TextStyle ts{kSbText};
+        const double tx = field.x + 18;
+        cv.pushClip({tx, field.y, eye.x - 4 - tx, field.h});
+        double cursorX = tx;
+        if (S.password.empty()) {
+            m3e::text(cv, L, i18n::tr("Password"), ts, tx, field.y + field.h / 2, role(app, "on_surface_variant"));
+        } else {
+            std::string shown = S.password;
+            if (!S.showPassword) {
+                size_t n = 0;
+                for (unsigned char ch : S.password) if ((ch & 0xC0) != 0x80) n++;
+                shown.clear();
+                for (size_t i = 0; i < n; i++) shown += "•";
+            }
+            const double w = m3e::textWidth(L, shown, ts), room = eye.x - 8 - tx;
+            const double x = w > room ? tx + room - w : tx;  // (the end of a long one stays in view)
+            m3e::text(cv, L, shown, ts, x, field.y + field.h / 2, role(app, "on_surface"));
+            cursorX = x + w + 1;
+        }
+        cv.popClip();
+        if (live) cv.fill({cursorX, field.y + 12, 2, field.h - 24}, 1, role(app, "primary"));
+        SbControl& ec = sbControl("act:eye:" + r.rid, eye);
+        cv.fill(eye, 18, role(app, "on_surface"), ec.ia.layer());
+        sbIcon(cv, S.showPassword ? "eye-closed" : "eye", eye.x + 8, eye.y + 8, 20, role(app, "on_surface_variant"));
+        sbPill(cv, L, app, "act:connect:" + r.rid, {m.x + m.w - bw, by, bw, 40}, connect, true, !S.password.empty() && !busy);
+        return;
+    }
+    // The actions, at the row's end: the main one filled.
+    std::vector<std::pair<std::string, std::string>> acts;
+    if (r.rid.rfind("ap:", 0) == 0) acts = {{"disconnect", "Disconnect"}};
+    else if (r.rid.rfind("dev:", 0) == 0) acts = {{"forget", "Forget"}, {r.active ? "disconnect" : "connect", r.active ? "Disconnect" : "Connect"}};
+    double x = m.x + m.w;
+    for (size_t i = acts.size(); i-- > 0;) {
+        const std::string label = i18n::tr(acts[i].second.c_str());
+        const double bw = sbPillWidth(L, label);
+        x -= bw;
+        sbPill(cv, L, app, "act:" + acts[i].first + ":" + r.rid, {x, by, bw, 40}, label, i + 1 == acts.size(), !busy);
+        x -= 8;
+    }
+}
+
+double sbRowHeight(const SbRow& r) { return kSbRowH + kSbRowMore * sbRowOpenness(r.rid); }
+
+// One row of a segmented list: `first` and `last` round the group's outer corners.
+void sbPaintRow(m3e::Canvas& cv, PangoLayout* L, const App& app, const SbRow& r, const m3e::Box& b, bool first, bool last, const m3e::Box& view) {
+    const Sidebar& S = g_sb;
+    const double open = sbRowOpenness(r.rid);
+    const m3e::Box hit{b.x, std::max(b.y, view.y), b.w, std::max(0.0, std::min(b.y + kSbRowH, view.y + view.h) - std::max(b.y, view.y))};
+    SbControl& c = sbControl("row:" + r.rid, hit);
+    c.ia.select.to(r.active ? 1 : 0);
+    const double on = std::clamp(c.ia.select.value, 0.0, 1.0);
+    const double tight = kSbRowInnerR + (kSbRowOuterR - kSbRowInnerR) * std::clamp(std::max(on, open), 0.0, 1.0);
+    const double pressed = std::clamp(c.ia.morph.value, 0.0, 1.0);
+    const double top = (first ? kSbRowOuterR : tight) * (1 - 0.4 * pressed), bottom = (last ? kSbRowOuterR : tight) * (1 - 0.4 * pressed);
+    const m3e::Rgb fill = m3e::mix(role(app, "surface_container"), role(app, "primary_container"), on);
+    const m3e::Rgb ink = m3e::mix(role(app, "on_surface"), role(app, "on_primary_container"), on);
+    const m3e::Corners k{top, top, bottom, bottom};
+    cv.fill(b, k, fill);
+    cv.fill({b.x, b.y, b.w, kSbRowH}, k, ink, c.ia.layer());
+    // The icon in a circle that turns primary when joined.
+    const m3e::Box ic{b.x + 10, b.y + (kSbRowH - 40) / 2, 40, 40};
+    cv.fill(ic, 20, m3e::mix(role(app, "surface_container_highest"), role(app, "primary"), on));
+    sbIcon(cv, r.icon, ic.x + 10, ic.y + 10, 20, m3e::mix(role(app, "on_surface"), role(app, "on_primary"), on), r.active);
+    const double tx = ic.x + ic.w + 12, tr = b.x + b.w - (r.lock && !r.active ? 40 : 16);
+    cv.pushClip({tx, b.y, std::max(0.0, tr - tx), kSbRowH});
+    const double cy = b.y + kSbRowH / 2;
+    m3e::text(cv, L, r.title, {kSbText}, tx, cy - 9, ink);
+    m3e::text(cv, L, r.sub, {kSbSmall}, tx, cy + 10, r.error ? role(app, "error") : ink, r.error ? 1 : 0.72);
+    cv.popClip();
+    if (m3e::textWidth(L, r.title, {kSbText}) > tr - tx || m3e::textWidth(L, r.sub, {kSbSmall}) > tr - tx)
+        cv.gradientH({tr - 16, b.y + 4, 16, kSbRowH - 8}, tr - 16, tr, fill, 0, 1);
+    if (r.lock && !r.active) sbIcon(cv, "lock", b.x + b.w - 16 - 18, cy - 9, 18, ink, false, 0.72);
+    if (open > 0.01) {
+        const m3e::Box more{b.x + 12, b.y + kSbRowH - 4, b.w - 24, kSbRowMore};
+        cv.pushClip({b.x, b.y + kSbRowH - 4, b.w, std::max(0.0, b.h - kSbRowH + 4)});
+        cv.pushLayer();
+        sbPaintRowMore(cv, L, app, r, more, r.rid == S.rowOpen && sbTyping());
+        cv.popLayer(std::clamp((open - 0.3) / 0.7, 0.0, 1.0));
+        cv.popClip();
+    }
+}
+
+// A small label over a group of rows.
+void sbPaintLabel(m3e::Canvas& cv, PangoLayout* L, const App& app, const std::string& text, double x, double y) {
+    m3e::text(cv, L, text, {kSbLabel}, x + 6, y + kSbLabelH / 2 + 2, role(app, "primary"));
+}
+
+// A calm empty state in the list's middle.
+void sbPaintEmpty(m3e::Canvas& cv, PangoLayout* L, const App& app, const m3e::Box& list, const char* icon, const std::string& text) {
+    const double cy = list.y + std::min(list.h / 2, 150.0);
+    sbIcon(cv, icon, list.x + list.w / 2 - 28, cy - 44, 56, role(app, "outline"));
+    const m3e::TextStyle ts{kSbEmpty};
+    m3e::text(cv, L, text, ts, list.x + (list.w - m3e::textWidth(L, text, ts)) / 2, cy + 26, role(app, "outline"));
+}
+
+void sbPaintPage(m3e::Canvas& cv, PangoLayout* L, App& app, const m3e::Box& b, double now) {
+    Sidebar& S = g_sb;
+    const bool wifi = S.pageDrawn == SbPageWifi;
+    const ControlCenter& C = app.cc;
+    const CcRadioJobs& jobs = wifi ? app.wifiJobs : app.btJobs;
+    if (S.page) sbControl("page:bg", b);  // (the page takes the clicks meant for what is under it)
+    cv.fill(b, kSbBlockR, role(app, "surface_container_low"));
+    // The header.
+    sbIconButton(cv, app, "page:back", {b.x + 8, b.y + 12, kSbButton, kSbButton}, "arrow-left");
+    const std::string state = ccPowerState(C, wifi);
+    const bool available = state == "on" || state == "off";
+    const bool radioOn = jobs.power.valid() ? jobs.wantOn : state == "on";
+    const double sx = b.x + b.w - 14 - 52;
+    sbSwitch(cv, app, "page:switch", sx, b.y + (kSbPageHeadH - 32) / 2, radioOn, available && !jobs.power.valid());
+    const bool scanning = radioOn && !jobs.power.valid() && jobs.scan.valid();
+    const m3e::Box scan{sx - 8 - kSbButton, b.y + 12, kSbButton, kSbButton};
+    if (radioOn && !jobs.power.valid()) sbIconButton(cv, app, "page:scan", scan, "refresh");
+    const double tx = b.x + 8 + kSbButton + 8, tw = scan.x - 4 - tx;
+    std::string sub;
+    if (!available) sub = i18n::tr("Not available");
+    else if (jobs.power.valid()) sub = i18n::tr(jobs.wantOn ? "Turning on..." : "Turning off...");
+    else if (!jobs.powerError.empty()) sub = i18n::tr(jobs.powerError.c_str());
+    else if (!radioOn) sub = i18n::tr("Off");
+    else if (scanning) sub = i18n::tr(wifi ? "Looking for networks..." : "Looking for devices...");
+    else {
+        const std::string joined = wifi ? C.wifiName : C.btName;
+        sub = joined.empty() ? i18n::tr(wifi ? "Not connected" : "No device connected") : joined;
+    }
+    cv.pushClip({tx, b.y, std::max(0.0, tw), kSbPageHeadH});
+    m3e::text(cv, L, i18n::tr(wifi ? "Wi-Fi" : "Bluetooth"), {kSbTitle}, tx, b.y + kSbPageHeadH / 2 - 9, role(app, "on_surface"));
+    m3e::text(cv, L, sub, {kSbSmall}, tx, b.y + kSbPageHeadH / 2 + 13, role(app, "on_surface_variant"));
+    cv.popClip();
+    if (scanning) sbSweep(cv, app, {b.x + 16, b.y + kSbPageHeadH - 2, b.w - 32, 4}, now);
+    // The list.
+    const m3e::Box list{b.x + 6, b.y + kSbPageHeadH + 8, b.w - 12, b.h - kSbPageHeadH - 8 - 6};
+    S.pageList = list;
+    std::vector<SbRow> rows = radioOn && !jobs.power.valid() ? (wifi ? sbWifiRows(app) : sbBtRows(app)) : std::vector<SbRow>{};
+    std::vector<SbRow> wired;
+    if (wifi && !S.wired.empty()) wired.push_back({"wired", "settings_ethernet", S.wired, i18n::tr("Connected"), true});
+    if (rows.empty() && wired.empty()) {
+        S.pageMax = 0;
+        if (!available) sbPaintEmpty(cv, L, app, list, wifi ? "wifi_off" : "bluetooth_disabled", i18n::tr(wifi ? "No Wi-Fi adapter" : "No Bluetooth adapter"));
+        else if (!radioOn) sbPaintEmpty(cv, L, app, list, wifi ? "wifi_off" : "bluetooth_disabled", i18n::tr(wifi ? "Wi-Fi is off" : "Bluetooth is off"));
+        else if (!scanning && !jobs.power.valid()) sbPaintEmpty(cv, L, app, list, wifi ? "wifi" : "bluetooth", i18n::tr(wifi ? "No networks found" : "No devices found"));
+        return;
+    }
+    // The groups: wired, then the joined network or the connected devices, then the rest.
+    struct Group { std::string label; std::vector<SbRow> rows; };
+    std::vector<Group> groups;
+    if (!wired.empty()) groups.push_back({i18n::tr("Ethernet"), wired});
+    if (wifi) {
+        if (!rows.empty()) groups.push_back({i18n::tr(wired.empty() ? "Networks" : "Wi-Fi networks"), rows});
+    } else {
+        Group mine{i18n::tr("Your devices"), {}}, near{i18n::tr("Nearby"), {}};
+        for (const SbRow& r : rows) (r.opens ? mine : near).rows.push_back(r);
+        if (!mine.rows.empty()) groups.push_back(mine);
+        if (!near.rows.empty()) groups.push_back(near);
+    }
+    double total = 0;
+    for (const Group& g : groups) {
+        total += kSbLabelH;
+        for (const SbRow& r : g.rows) total += sbRowHeight(r) + kSbRowGap;
+        total += 8 - kSbRowGap;
+    }
+    S.pageMax = std::max(0.0, total - list.h);
+    if (S.pageScroll.target > S.pageMax) S.pageScroll.to(S.pageMax);
+    cv.pushClip(list, kSbRowOuterR);
+    double y = list.y - S.pageScroll.value;
+    for (const Group& g : groups) {
+        if (y + kSbLabelH >= list.y && y <= list.y + list.h) sbPaintLabel(cv, L, app, g.label, list.x, y);
+        y += kSbLabelH;
+        for (size_t i = 0; i < g.rows.size(); i++) {
+            const double h = sbRowHeight(g.rows[i]);
+            if (y + h >= list.y && y <= list.y + list.h) sbPaintRow(cv, L, app, g.rows[i], {list.x, y, list.w, h}, i == 0, i + 1 == g.rows.size(), list);
+            y += h + kSbRowGap;
+        }
+        y += 8 - kSbRowGap;
+    }
+    cv.popClip();
+}
+
+// The page's clicks (false: not one of its controls).
+bool sbPageClick(App& app, const std::string& id) {
+    Sidebar& S = g_sb;
+    const bool wifi = S.pageDrawn == SbPageWifi;
+    if (id == "page:bg") return true;
+    if (id == "page:back") { sbClosePage(); return true; }
+    if (id == "page:switch") { ccToggleRadio(app, wifi); S.rowOpen.clear(); return true; }
+    if (id == "page:scan") { ccStartScan(app, wifi); return true; }
+    if (id.rfind("row:", 0) == 0) {
+        const std::string rid = id.substr(4);
+        CcRadio& R = app.cc.radio;
+        if (rid.rfind("ap:", 0) == 0) {
+            const std::string ssid = rid.substr(3);
+            const auto a = std::find_if(R.aps.begin(), R.aps.end(), [&](const CcAp& x) { return x.ssid == ssid; });
+            if (a == R.aps.end()) return true;
+            if (a->active || (a->secure && !a->saved)) { sbOpenRow(S.rowOpen == rid ? std::string() : rid); return true; }
+            sbOpenRow({});
+            S.rowError.clear();
+            R.note.clear();
+            netbtRun("wifi-connect", ssid.c_str());
+        } else if (rid.rfind("dev:", 0) == 0) {
+            const std::string mac = rid.substr(4);
+            const auto d = std::find_if(R.devs.begin(), R.devs.end(), [&](const CcDev& x) { return x.mac == mac; });
+            if (d == R.devs.end()) return true;
+            if (d->state != "new") { sbOpenRow(S.rowOpen == rid ? std::string() : rid); return true; }
+            S.rowError.clear();
+            R.note.clear();
+            netbtRun("bt-pair", mac.c_str());  // (the device must be in pairing mode)
+        }
+        return true;
+    }
+    if (id.rfind("act:", 0) != 0) return false;
+    const size_t colon = id.find(':', 4);
+    if (colon == std::string::npos) return true;
+    const std::string what = id.substr(4, colon - 4), rid = id.substr(colon + 1);
+    const bool ap = rid.rfind("ap:", 0) == 0;
+    const std::string target = rid.substr(ap ? 3 : 4);
+    if (what == "eye") { S.showPassword = !S.showPassword; return true; }
+    if (app.cc.radio.actStatus == "busy") return true;
+    S.rowError.clear();
+    app.cc.radio.note.clear();
+    if (what == "connect" && ap) {
+        if (S.password.empty()) return true;
+        ccWritePsk(S.password);
+        netbtRun("wifi-password", target.c_str());
+    } else if (what == "disconnect") netbtRun(ap ? "wifi-down" : "bt-disconnect", target.c_str());
+    else if (what == "connect") netbtRun("bt-connect", target.c_str());
+    else if (what == "forget") netbtRun("bt-forget", target.c_str());
+    return true;
+}
+
+// The password field takes the keys while its row is open.
+bool sbTyping() {
+    const Sidebar& S = g_sb;
+    return S.page == SbPageWifi && S.rowOpen.rfind("ap:", 0) == 0 && S.rowOpenH.target > 0;
+}
+bool sbOpenRowIsJoined(const App& app) {
+    const std::string ssid = g_sb.rowOpen.size() > 3 ? g_sb.rowOpen.substr(3) : "";
+    for (const CcAp& a : app.cc.radio.aps) if (a.ssid == ssid) return a.active;
+    return false;
+}
+
+bool sbKey(App& app, uint32_t key) {
+    constexpr uint32_t kEsc = 1, kBackspace = 14, kEnter = 28, kKpEnter = 96;
+    Sidebar& S = g_sb;
+    if (!S.wanted) return false;
+    S.dirty = true;
+    if (key == kEsc) {
+        if (!S.rowOpen.empty()) sbOpenRow({});
+        else if (S.page) sbClosePage();
+        else bloomSidebarClose(app);
+        return true;
+    }
+    if (!sbTyping() || sbOpenRowIsJoined(app) || !app.xkbState) return true;
+    if (key == kEnter || key == kKpEnter) { sbPageClick(app, "act:connect:" + S.rowOpen); return true; }
+    if (key == kBackspace) {
+        if (xkb_state_mod_name_is_active(app.xkbState, XKB_MOD_NAME_CTRL, XKB_STATE_MODS_EFFECTIVE) > 0) S.password.clear();
+        else if (!S.password.empty()) {
+            size_t n = S.password.size() - 1;
+            while (n > 0 && (static_cast<unsigned char>(S.password[n]) & 0xC0) == 0x80) n--;  // a whole UTF-8 letter
+            S.password.resize(n);
+        }
+        return true;
+    }
+    if (xkb_state_mod_name_is_active(app.xkbState, XKB_MOD_NAME_CTRL, XKB_STATE_MODS_EFFECTIVE) > 0) return true;
+    char buf[16];
+    const int n = xkb_state_key_get_utf8(app.xkbState, key + 8, buf, sizeof buf);
+    if (n > 0 && static_cast<unsigned char>(buf[0]) >= 0x20 && buf[0] != 0x7f && S.password.size() < 256) {
+        S.password.append(buf, n);
+        if (S.rowErrorFor == S.rowOpen) S.rowError.clear();
+    }
+    return true;
+}
+
+// The radios' jobs (cc.sh power, netbt.sh scan) and netbt.sh's lists and results, while the control center, which reads them when it is
+// open, is closed: a job nobody collects would block the next switch for good.
+void sbRadioTick(App& app, double now) {
+    Sidebar& S = g_sb;
+    if (app.cc.open()) return;
+    for (bool wifi : {true, false}) {
+        CcRadioJobs& jobs = wifi ? app.wifiJobs : app.btJobs;
+        if (jobs.power.valid() && jobs.power.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+            const std::string reply = jobs.power.get();
+            jobs.powerError = reply == "ok\n" ? "" : reply == "unconfirmed\n" ? "State unconfirmed" : "Toggle failed";
+            ccReadStatus(app);
+            S.nextList = 0;
+            if (wifi && jobs.wantOn && reply == "ok\n" && S.page == SbPageWifi) ccStartScan(app, true);
+            S.dirty = true;
+        }
+        if (!jobs.powerError.empty() && app.cc.stamp && ccPowerState(app.cc, wifi) == (jobs.wantOn ? "on" : "off")) { jobs.powerError.clear(); S.dirty = true; }
+        if (jobs.scan.valid() && jobs.scan.wait_for(std::chrono::seconds(0)) == std::future_status::ready) { jobs.scan.get(); S.dirty = true; }
+    }
+    if (!S.page) return;
+    if (now >= S.nextList) {
+        netbtRun("list");
+        S.nextList = now + 5;
+        if (S.page == SbPageWifi) {  // (the wired connection in use, shown above the networks)
+            S.wired = app.netKind == "ethernet" ? cmdFirstLine("nmcli -t -f TYPE,STATE,CONNECTION device 2>/dev/null | awk -F: '$1==\"ethernet\" && $2==\"connected\" {print $3; exit}'") : "";
+        }
+    }
+    CcRadio& R = app.cc.radio;
+    const std::string actBefore = R.actId;
+    if (ccRadioRead(app)) S.dirty = true;
+    // A network that wants a password opens its row for it; what failed shows on its row; a success closes it.
+    const std::string prefix = S.page == SbPageWifi ? "ap:" : "dev:";
+    if (R.dialog == CcDlgWifiPassword) {
+        const std::string rid = "ap:" + R.dlgTarget;
+        ccDlgClose(R);
+        if (S.page == SbPageWifi) sbOpenRow(rid);
+    }
+    if (!R.note.empty()) {
+        S.rowError = R.note;
+        S.rowErrorFor = prefix + R.actTarget;
+        if (S.rowOpen == S.rowErrorFor) S.password.clear();
+        R.note.clear();
+    }
+    if (R.actId != actBefore && R.actStatus == "ok" && S.rowOpen == prefix + R.actTarget) sbOpenRow({});
+}
+
 void sbBufferRelease(void*, wl_buffer* b) { wl_buffer_destroy(b); }
 const wl_buffer_listener kSbBuffer = {sbBufferRelease};
 
@@ -769,11 +1287,26 @@ void drawSidebar(App& app) {
     double y = P.y + kSbPad;
     sbPaintBanner(*c, L, app, {x, y, w, kSbBannerH});
     y += kSbBannerH + kSbPad;
-    const double th = sbPaintToggles(*c, L, app, x, y, w);
-    if (th > 0) y += th + kSbPad;
-    const double sh = sbPaintSliders(*c, L, app, x, y, w);
-    if (sh > 0) y += sh + kSbPad;
-    sbPaintNotifications(*c, L, app, {x, y, w, std::max(160.0, P.y + P.h - kSbPad - y)});
+    // Below the banner: the main view, or a page sliding in over it (each moves a little and fades, the way M3's shared axis does).
+    const double pin = std::clamp(S.pageIn.value, 0.0, 1.0), bottom = P.y + P.h - kSbPad;
+    const m3e::Box below{P.x, y, P.w, P.y + P.h - y};
+    if (pin < 1 || !S.pageDrawn) {
+        const bool layer = pin > 0;
+        if (layer) { c->pushClip(below); c->pushLayer(); }
+        double my = y;
+        const double th = sbPaintToggles(*c, L, app, x, my, w);
+        if (th > 0) my += th + kSbPad;
+        const double sh = sbPaintSliders(*c, L, app, x, my, w);
+        if (sh > 0) my += sh + kSbPad;
+        sbPaintNotifications(*c, L, app, {x, my, w, std::max(160.0, bottom - my)});
+        if (layer) { c->popLayer(1 - pin, {1, 0, 0, -40 * pin, 0}); c->popClip(); }
+    }
+    if (pin > 0 && S.pageDrawn) {
+        const bool layer = pin < 1;
+        if (layer) { c->pushClip(below); c->pushLayer(); }
+        sbPaintPage(*c, L, app, {x, y, w, bottom - y}, bloomSeconds(std::chrono::steady_clock::now()));
+        if (layer) { c->popLayer(std::clamp(pin, 0.0, 1.0), {1, 0, 0, 40 * (1 - pin), 0}); c->popClip(); }
+    }
     g_object_unref(L);
     c->popLayer(std::clamp((fade - 0.3) / 0.7, 0.0, 1.0));  // (the content follows the container in)
     c->popClip();
@@ -807,6 +1340,11 @@ void destroySidebar(App& app) {
     S.pressed.clear();
     S.slide.snap(0);
     S.fade.snap(0);
+    S.page = S.pageDrawn = SbPageNone;
+    S.pageIn.snap(0);
+    S.rowOpen.clear();
+    S.rowWas.clear();
+    S.password.clear();
 }
 
 void bloomSidebarClose(App& app) {
@@ -855,6 +1393,10 @@ void bloomSidebarOpen(App& app, const std::string& connector = {}) {
     if (S.wanted) return;
     closeAllPopups(app);
     S.wanted = true;
+    S.page = S.pageDrawn = SbPageNone;  // (it opens on the main view)
+    S.pageIn.snap(0);
+    S.rowOpen.clear();
+    S.rowWas.clear();
     S.slide.spec = m3e::springs::defaultSpatial;
     S.slide.to(1);
     S.fade.to(1);
@@ -951,12 +1493,20 @@ void sbActivate(App& app, const std::string& id) {
     if (id == "btn:restart") { bloomSidebarClose(app); restartShell(); }
     else if (id == "btn:settings") { bloomSidebarClose(app); toggleSettings(); }
     else if (id == "btn:power") { bloomSidebarClose(app); togglePowerMenu(app); }
+    else if (sbPageClick(app, id)) {}
     else if (sbNotifClick(app, id)) {}
-    else if (id.rfind("icon:", 0) == 0) sbToggleAct(app, id.substr(5));
+    else if (id.rfind("icon:", 0) == 0) {
+        const std::string type = id.substr(5);
+        if (!(sbToggleState(app, type).wired && sbOpenPage(app, type))) sbToggleAct(app, type);  // (a wired tile's icon opens the page too)
+    }
     else if (id.rfind("tile:", 0) == 0) {
         const std::string type = id.substr(5);
-        if (!sbToggleState(app, type).available) return;
-        sbToggleAct(app, type);  // (a wide tile with a page opens it from its name: the pages come with the next part)
+        const SbToggleState st = sbToggleState(app, type);
+        // A wide tile with a page opens it from its name, the wired network tile from anywhere; the rest switches.
+        const bool wide = [&] { for (const SbTile& t : sbTiles()) if (t.type == type) return t.size > 1; return false; }();
+        if (st.page && (st.wired || wide) && sbOpenPage(app, type)) return;
+        if (!st.available) return;
+        sbToggleAct(app, type);
     }
 }
 
@@ -983,6 +1533,11 @@ bool sbPointerButton(App& app, uint32_t button, bool pressed) {
     constexpr uint32_t kLeft = 0x110;
     Sidebar& S = g_sb;
     if (S.onPanel) {
+        if (button == 0x111 && pressed) {  // (a right click on a tile: its page, as a long press does on a phone)
+            const std::string at = sbControlAt(S.px, S.py);
+            const size_t colon = at.find(':');
+            if ((at.rfind("tile:", 0) == 0 || at.rfind("icon:", 0) == 0) && sbOpenPage(app, at.substr(colon + 1))) drawSidebar(app);
+        }
         if (button != kLeft) return true;
         const std::string at = sbControlAt(S.px, S.py);
         if (pressed) {
@@ -1016,15 +1571,24 @@ void sbTick(App& app, std::chrono::steady_clock::time_point now, int& timeoutMs)
     const double t = bloomSeconds(now), dt = S.clock.tick(t);
     // The radios and the night light come from cc.sh (asked again every few seconds while the panel is open), the rest from the shell.
     if (S.wanted && t - S.lastStatus > 4) sbRefreshStatus(app, t);
-    const std::string before = app.cc.wifi + app.cc.wifiName + app.cc.bt + app.cc.btName + app.cc.night;
+    sbRadioTick(app, t);
+    const std::string before = app.cc.wifi + app.cc.wifiName + app.cc.bt + app.cc.btName + app.cc.night + app.netKind;
     ccReadStatus(app);
     static size_t notifsSeen = 0;
-    const bool statusChanged = before != app.cc.wifi + app.cc.wifiName + app.cc.bt + app.cc.btName + app.cc.night || notifsSeen != app.notifCount + app.notifs.size();
+    const bool statusChanged = before != app.cc.wifi + app.cc.wifiName + app.cc.bt + app.cc.btName + app.cc.night + app.netKind || notifsSeen != app.notifCount + app.notifs.size();
     notifsSeen = app.notifCount + app.notifs.size();
     bool moving = S.slide.step(dt);
     moving = S.fade.step(dt) || moving;
     for (auto& [id, c] : S.controls) moving = c.ia.step(dt) || moving;
     moving = S.notifScroll.step(dt) || moving;
+    moving = S.pageIn.step(dt) || moving;
+    moving = S.pageScroll.step(dt) || moving;
+    moving = S.rowOpenH.step(dt) || moving;
+    if (!S.rowWasH.step(dt) && !S.rowWas.empty()) S.rowWas.clear();
+    else if (!S.rowWas.empty()) moving = true;
+    if (!S.page && S.pageDrawn && !S.pageIn.moving() && S.pageIn.value <= 0.001) S.pageDrawn = SbPageNone;
+    // (the scan's sweep moves while it runs)
+    if (S.pageDrawn && (app.wifiJobs.scan.valid() || app.btJobs.scan.valid()) && S.pageIn.value > 0) moving = true;
     for (auto& [id, sp] : S.sliderShown) moving = sp.step(dt) || moving;
     if (!S.wanted && S.fade.value <= 0.002 && !S.fade.moving()) { destroySidebar(app); return; }
     // (a frame when the compositor wants one: once per refresh of the screen, and pointer moves, which come faster, wait for it)
@@ -1038,21 +1602,25 @@ void sbTick(App& app, std::chrono::steady_clock::time_point now, int& timeoutMs)
 bool sbAxis(App& app, bool down) {
     Sidebar& S = g_sb;
     if (!S.onPanel) return false;
-    if (S.notifList.contains(S.px, S.py)) {
+    if (S.page && S.pageList.contains(S.px, S.py)) {
+        S.pageScroll.to(std::clamp(S.pageScroll.target + (down ? 72 : -72), 0.0, S.pageMax));
+        S.dirty = true;
+    } else if (!S.page && S.notifList.contains(S.px, S.py)) {
         S.notifScroll.to(std::clamp(S.notifScroll.target + (down ? 72 : -72), 0.0, S.notifMax));
         S.dirty = true;
     }
     return true;
 }
 
-// `bloom 'sidebar [open|close|toggle]'`
+// `bloom 'sidebar [open|close|toggle|wifi|bluetooth]'` (wifi, bluetooth: open on that page)
 bool sbIpc(App& app, const std::string& cmd, std::string& reply) {
     if (cmd.rfind("sidebar", 0) != 0 || (cmd.size() > 7 && cmd[7] != ' ')) return false;
     const std::string a = cmd.size() > 8 ? cmd.substr(8) : "toggle";
     if (a == "open") bloomSidebarOpen(app);
     else if (a == "close") bloomSidebarClose(app);
     else if (a == "toggle") bloomSidebarToggle(app);
-    else { reply = "usage: sidebar [open|close|toggle]"; return true; }
+    else if (a == "wifi" || a == "bluetooth") { bloomSidebarOpen(app); sbOpenPage(app, a == "wifi" ? "network" : "bluetooth"); drawSidebar(app); }
+    else { reply = "usage: sidebar [open|close|toggle|wifi|bluetooth]"; return true; }
     reply = g_sb.wanted ? "open" : "closed";
     return true;
 }

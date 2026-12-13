@@ -1648,7 +1648,7 @@ void bloomSelectorFrame(App& app, cairo_surface_t* frame) {
 // The selector's next frame is wanted as a picture (so it is drawn on the CPU, bloom_selector.inc).
 bool bloomSelectorWantsFrame() { return ws::M.wanted; }
 
-bool bloomKeyboard(App& app, uint32_t key) { return ws::key(app, key); }
+bool bloomKeyboard(App& app, uint32_t key) { return ws::key(app, key) || sbKey(app, key); }
 
 // One notch of the wheel over a surface of ours (the sidebar, bloom_sidebar.inc, or this panel).
 bool bloomPointerAxis(App& app, bool down) { return sbAxis(app, down) || ws::axis(down); }
