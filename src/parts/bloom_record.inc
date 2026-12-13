@@ -197,6 +197,38 @@ void setExtension(std::string& file, const std::string& ext) {
     file += "." + ext;
 }
 
+// A recording without sound gets a silent audio track: Telegram and other messengers show a video without one as a looping GIF.
+// The video is copied as it is; the original is replaced only when FFmpeg succeeds.
+void addSilentTrack(const std::string& file) {
+    struct stat original{};
+    if (stat(file.c_str(), &original) != 0 || original.st_size == 0) return;
+    if (!captureArgv({"ffprobe", "-v", "error", "-select_streams", "a", "-show_entries", "stream=index", "-of", "csv=p=0", file}).empty())
+        return;
+    const char* muxer = bloomRecMuxer(file);
+    const char* codec = std::strcmp(muxer, "webm") == 0 ? "libopus" : "aac";
+    std::string temp = file + ".silent-XXXXXX";
+    const int fd = mkstemp(temp.data());
+    if (fd < 0) return;
+    close(fd);
+    const pid_t ffmpeg = fork();
+    if (ffmpeg == 0) {
+        childSignalReset();
+        execlp("ffmpeg", "ffmpeg", "-nostdin", "-loglevel", "error", "-y", "-i", file.c_str(),
+               "-f", "lavfi", "-i", "anullsrc=channel_layout=stereo:sample_rate=48000",
+               "-map", "0", "-map", "1:a", "-c", "copy", "-c:a", codec, "-shortest", "-f", muxer, temp.c_str(), nullptr);
+        _exit(127);
+    }
+    int status = 0;
+    pid_t done = -1;
+    if (ffmpeg > 0) {
+        do { done = waitpid(ffmpeg, &status, 0); } while (done < 0 && errno == EINTR);
+    }
+    if (done > 0 && WIFEXITED(status) && WEXITSTATUS(status) == 0 &&
+        chmod(temp.c_str(), original.st_mode & 0777) == 0 && rename(temp.c_str(), file.c_str()) == 0)
+        return;
+    unlink(temp.c_str());
+}
+
 }  // namespace rec
 
 // The recorder's command line. `audioDev` is upstream's choice for wf-recorder ("" none, "-" the default microphone, else a source);
@@ -283,6 +315,7 @@ void bloomRecRun(char* const argv[], const std::string& file, bool remux) {
             if (done < 0 && errno == EINTR) done = 0;
         }
     }
+    rec::addSilentTrack(file);
     struct stat st{};
     if (stat(file.c_str(), &st) != 0 || st.st_size == 0) return;
     close_range(3, ~0U, CLOSE_RANGE_CLOEXEC);  // (the "recorder is alive" pipe must not live on in the notification)
