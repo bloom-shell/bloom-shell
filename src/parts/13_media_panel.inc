@@ -1299,7 +1299,7 @@ void tickMediaPanel(App& app, std::chrono::steady_clock::time_point now) {
     if (M.configured) {
         bool moving = false;
         if (popTick(M.anim, now, moving)) { closeMediaPanel(app); return; }
-        if (moving) { drawMediaPanel(app); M.nextFrame = now + std::chrono::milliseconds(kMediaFrameMs); }
+        if (moving) { drawMediaPanel(app); M.nextFrame = now + bloomMediaFrameInterval(app); }  // (bloom-shell: not capped at 30 fps)
     }
     if (now >= M.nextPoll && M.drag == 0) {
         const std::string before = M.status;
@@ -1308,7 +1308,7 @@ void tickMediaPanel(App& app, std::chrono::steady_clock::time_point now) {
         if (M.configured && !mediaAnimating(app)) drawMediaPanel(app);
     }
     if (mediaAnimating(app) && now >= M.nextFrame) {
-        M.nextFrame = now + std::chrono::milliseconds(kMediaFrameMs);
+        M.nextFrame = now + bloomMediaFrameInterval(app);  // (bloom-shell: not capped at 30 fps)
         drawMediaPanel(app);
     }
 }
