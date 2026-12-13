@@ -448,13 +448,8 @@ void amStep(AudioMenu& A, std::chrono::steady_clock::time_point now) {
 void amCardPaint(App& app, cairo_t* cr, double h) {
     AudioMenu& A = app.amenu;
     const int hi = static_cast<int>(h);
-    if (!A.shadow || A.shadowH != hi) {
-        if (A.shadow) cairo_surface_destroy(A.shadow);
-        A.shadow = makeShadowMask(A.cardW, hi, kAmRadius);
-        A.shadowH = hi;
-    }
     setSource(cr, app.color("shadow"), 0.3);
-    cairo_mask_surface(cr, A.shadow, -kLaunShadow, -kLaunShadow + 2);
+    bloomShadow(cr, &A, A.cardW, hi, kAmRadius, 0, 0);  // (bloom-shell: not blurred again on every resize frame, bloom_shadow.inc)
     cairo_save(cr);
     roundedRect(cr, 0, 0, A.cardW, h, kAmRadius);
     cairo_set_operator(cr, CAIRO_OPERATOR_CLEAR);

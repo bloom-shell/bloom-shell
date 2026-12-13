@@ -92,13 +92,8 @@ void drawNotifPanel(App& app) {
     P.scroll = std::clamp(P.scroll, 0.0, P.maxScroll);
 
     const double py = P.side.length > 0 ? barPopupSideCardY(P.side, ph) : P.anchoredBottom ? H - kPanelRoom - ph : kPanelRoom;
-    if (!P.shadow || P.shadowH != static_cast<int>(ph)) {
-        if (P.shadow) cairo_surface_destroy(P.shadow);
-        P.shadow = makeShadowMask(kPanelW, ph, kPanelRadius);
-        P.shadowH = static_cast<int>(ph);
-    }
     setSource(cr, app.color("shadow"), 0.3);
-    cairo_mask_surface(cr, P.shadow, P.pillX - kLaunShadow, py - kLaunShadow + 2);
+    bloomShadow(cr, &P, kPanelW, ph, kPanelRadius, P.pillX, py);  // (bloom-shell: not blurred again on every resize frame, bloom_shadow.inc)
     cairo_translate(cr, P.pillX, py);
     P.originX = P.pillX;
     P.originY = py;

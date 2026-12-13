@@ -67,95 +67,10 @@ double bloomLauncherPy(const App& app) {
 
 std::string bloomLauncherDescription(const LauncherResult& r) { return bloomLauncherLarge() && r.kind == ResApp ? r.comment : std::string(); }
 
-// ---- The pill's shadow, without blurring a new mask on every frame
-// Upstream builds the shadow mask (a box blur of the pill's shape, makeShadowMask) for the pill's exact size, so while the pill grows
-// or shrinks (typing, results coming in) a new mask was blurred on every frame: 4-6 ms of a 5.5 ms frame at 180 Hz. Here a mask of one
-// fixed size per radius is blurred once and put down in nine parts: the corners as they are, the edges repeated from a band of the mask
-// where the blur no longer sees the corners (its rows or columns are all alike there). The middle is left out: it lies under the pill,
-// which upstream clears of the shadow right after. Pills smaller than the fixed size (the collapsed field) get the exact mask, cached.
-struct BloomLaunchShadow {
-    int radius = -1;
-    double size = 0;  // the pill size the parts come from (square)
-    int split = 0;    // where the near parts end and the far parts begin, mask pixels from the top / left
-    cairo_surface_t* corners = nullptr;  // the whole mask
-    cairo_surface_t* top = nullptr;      // kTile wide: the band column repeated, rows 0..split
-    cairo_surface_t* bottom = nullptr;   // rows split..end
-    cairo_surface_t* left = nullptr;     // kTile high: the band row repeated, columns 0..split
-    cairo_surface_t* right = nullptr;    // columns split..end
-    static constexpr int kTile = 128;
-};
-BloomLaunchShadow g_launShadow;
-
-void bloomLauncherShadowParts(int radius) {
-    BloomLaunchShadow& S = g_launShadow;
-    if (S.radius == radius && S.corners) return;
-    for (cairo_surface_t* s : {S.corners, S.top, S.bottom, S.left, S.right}) if (s) cairo_surface_destroy(s);
-    constexpr int kBlur = 15;  // how far the blur reaches (makeShadowMaskOf: three passes of radius 5)
-    S.radius = radius;
-    S.size = 2 * radius + 2 * kBlur + 16;
-    S.corners = makeShadowMask(S.size, S.size, radius);
-    const int mw = cairo_image_surface_get_width(S.corners), mh = cairo_image_surface_get_height(S.corners);
-    S.split = mw / 2;
-    const int band = kLaunShadow + radius + kBlur + 8;  // a row / column in the middle of the band
-    cairo_surface_flush(S.corners);
-    const unsigned char* src = cairo_image_surface_get_data(S.corners);
-    const int ss = cairo_image_surface_get_stride(S.corners);
-    auto strip = [&](int w, int h, auto&& value) {
-        cairo_surface_t* s = cairo_image_surface_create(CAIRO_FORMAT_A8, w, h);
-        unsigned char* d = cairo_image_surface_get_data(s);
-        const int ds = cairo_image_surface_get_stride(s);
-        for (int y = 0; y < h; y++)
-            for (int x = 0; x < w; x++) d[y * ds + x] = value(x, y);
-        cairo_surface_mark_dirty(s);
-        return s;
-    };
-    S.top = strip(BloomLaunchShadow::kTile, S.split, [&](int, int y) { return src[y * ss + band]; });
-    S.bottom = strip(BloomLaunchShadow::kTile, mh - S.split, [&](int, int y) { return src[(S.split + y) * ss + band]; });
-    S.left = strip(S.split, BloomLaunchShadow::kTile, [&](int x, int) { return src[band * ss + x]; });
-    S.right = strip(mw - S.split, BloomLaunchShadow::kTile, [&](int x, int) { return src[band * ss + S.split + x]; });
-}
-
-// Puts `m` down at (x, y) inside the box (bx, by, bw, bh), repeated every `stepX` / `stepY` (0: once).
-void bloomMaskTiled(cairo_t* cr, cairo_surface_t* m, double bx, double by, double bw, double bh, double x, double y, double stepX, double stepY) {
-    if (bw <= 0 || bh <= 0) return;
-    cairo_save(cr);
-    cairo_rectangle(cr, bx, by, bw, bh);
-    cairo_clip(cr);
-    for (double ty = y; ty < by + bh; ty += stepY > 0 ? stepY : 1e9)
-        for (double tx = x; tx < bx + bw; tx += stepX > 0 ? stepX : 1e9) cairo_mask_surface(cr, m, tx, ty);
-    cairo_restore(cr);
-}
-
+// The pill's shadow (bloom_shadow.inc: not blurred again on every frame while the pill grows or shrinks).
 void bloomLauncherShadow(cairo_t* cr, App& app, const LaunLayout& g) {
-    Launcher& L = app.launcher;
-    const double x = g.px - kLaunShadow, y = bloomLauncherPillTop(app, g) - kLaunShadow + 2;
-    const int radius = static_cast<int>(kLaunRadius);
-    bloomLauncherShadowParts(radius);
-    const BloomLaunchShadow& S = g_launShadow;
     setSource(cr, app.color("shadow"), 0.3);
-    if (g.pw < S.size || g.ph < S.size) {
-        if (!L.shadow || L.shadowW != static_cast<int>(g.pw) || L.shadowH != static_cast<int>(g.ph)) {
-            if (L.shadow) cairo_surface_destroy(L.shadow);
-            L.shadow = makeShadowMask(g.pw, g.ph, kLaunRadius);
-            L.shadowW = static_cast<int>(g.pw);
-            L.shadowH = static_cast<int>(g.ph);
-        }
-        cairo_mask_surface(cr, L.shadow, x, y);
-        return;
-    }
-    const double mw = cairo_image_surface_get_width(S.corners), mh = cairo_image_surface_get_height(S.corners);
-    const double W = g.pw + 2 * kLaunShadow, H = g.ph + 2 * kLaunShadow, sp = S.split;
-    const double farW = mw - sp, farH = mh - sp, midW = W - sp - farW, midH = H - sp - farH;
-    const double rx = x + W - farW, by = y + H - farH;  // where the right column and the bottom row of parts start
-    const double tile = BloomLaunchShadow::kTile;
-    bloomMaskTiled(cr, S.corners, x, y, sp, sp, x, y, 0, 0);                        // top left
-    bloomMaskTiled(cr, S.corners, rx, y, farW, sp, rx - sp, y, 0, 0);               // top right
-    bloomMaskTiled(cr, S.corners, x, by, sp, farH, x, by - sp, 0, 0);               // bottom left
-    bloomMaskTiled(cr, S.corners, rx, by, farW, farH, rx - sp, by - sp, 0, 0);      // bottom right
-    bloomMaskTiled(cr, S.top, x + sp, y, midW, sp, x + sp, y, tile, 0);             // top edge
-    bloomMaskTiled(cr, S.bottom, x + sp, by, midW, farH, x + sp, by, tile, 0);      // bottom edge
-    bloomMaskTiled(cr, S.left, x, y + sp, sp, midH, x, y + sp, 0, tile);            // left edge
-    bloomMaskTiled(cr, S.right, rx, y + sp, farW, midH, rx, y + sp, 0, tile);       // right edge
+    bloomShadow(cr, &app.launcher, g.pw, g.ph, kLaunRadius, g.px, bloomLauncherPillTop(app, g));
 }
 
 // ---- The pop (open, close) on the graphics card

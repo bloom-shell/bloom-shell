@@ -659,10 +659,8 @@ void drawMediaPanel(App& app) {
     const double cx = M.cardX;
     const double cy = M.side.length > 0 ? barPopupSideCardY(M.side, ch)
                                       : M.anchoredBottom ? H - kMediaRoom - ch : kMediaRoom;
-    if (M.shadow && M.shadowH != static_cast<int>(ch)) { cairo_surface_destroy(M.shadow); M.shadow = nullptr; }
-    if (!M.shadow) { M.shadow = makeShadowMask(cw, ch, kMediaRadius); M.shadowH = static_cast<int>(ch); }
     setSource(cr, app.color("shadow"), 0.45);
-    cairo_mask_surface(cr, M.shadow, cx - kLaunShadow, cy - kLaunShadow + 2);
+    bloomShadow(cr, &M, cw, ch, kMediaRadius, cx, cy);  // (bloom-shell: not blurred again on every resize frame, bloom_shadow.inc)
     cairo_translate(cr, cx, cy);
     M.originX = cx;
     M.originY = cy;
