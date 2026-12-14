@@ -71,12 +71,23 @@ Widgets made for it:
 Rebuilt so far: workspaces, clock, power, the status icons, AI usage. The other upstream widgets keep their frameless look inside
 their pills until they are rebuilt.
 
+### Bar motion
+
+`bloom_m3e_bar.inc` measures the target widths. `bloom_bar_motion.inc` advances springs once per tick, then redraws each dirty bar.
+Keep hover and selection ink on effects springs, press corners and small movements on fast spatial springs, and layout changes on
+default spatial springs. Animate the width that changed; derive the neighbours, island edges and centre anchor from that width.
+Use the same geometry for hit testing and paint. For example, `bloomMediaDelta` adjusts the text column and the control positions together.
+
+Controls live in `g_barControls` per output. For a widget still painted upstream, `bloomLegacyHover` suppresses the instantaneous
+highlight on the Expressive bar. `bloomBarLayers` places the animated state layer at the current position of each hit, including
+those fading out. Do not start a second animation in the paint function.
+
 ## Building a widget
 
 The AI usage widget (`src/parts/bloom_agents.inc`) is the reference. The pattern:
 
 1. Data in a background thread (a script's output, `ServiceWake` to wake it), copied to the main thread in `bloomTick`.
-2. The bar part: a `BarControl` (box + `m3e::Interaction`), painted with `paintStandardToggle` and the type roles, its width from
+2. The bar part: a `BarControl` (box + `m3e::Interaction`), painted with `paintControl` and the type roles, its width from
    `bloomModuleWidth`, its hits from `bloomHitTest`.
 3. The card: an own layer surface; `m3e::Spring`s for reveal and fade, stepped in `bloomTick`; segmented blocks (outer corners concentric
    with the card, 4 px inner corners, 2 px gaps), library shapes from `assets/shapes.txt` for the hero marks.

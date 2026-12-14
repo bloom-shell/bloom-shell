@@ -281,7 +281,7 @@ double moduleWidth(const App& app, const Bar& bar, const std::string& m) {
     if (m == "systray") {
         std::vector<int> pin, oth;
         traySplit(app, pin, oth);
-        return pin.size() * kTrayItem + (oth.empty() ? 0 : kQuickBox + oth.size() * kTrayItem * (1 - std::pow(1 - app.trayT, 3)));
+        return bloomPinWidth(bar, pin.size()) + (oth.empty() ? 0 : kQuickBox + oth.size() * kTrayItem * bloomTrayProgress(app));
     }
     if (m == "resources") {
         const size_t n = resItems(app).size();
@@ -465,8 +465,11 @@ Hit hitTest(const Bar& bar, double x, double y) {
     if (hasSlot(bar, "systray")) {
         std::vector<int> pin, oth;
         traySplit(app, pin, oth);
-        const double sx = slotX(bar, "systray"), p = 1 - std::pow(1 - app.trayT, 3), pw = pin.size() * kTrayItem, iw = oth.size() * kTrayItem * p;
-        if (x >= sx && x < sx + pw) return kHitTray + pin[static_cast<int>((x - sx) / kTrayItem)];
+        const double sx = slotX(bar, "systray"), p = bloomTrayProgress(app), pw = bloomPinWidth(bar, pin.size()), iw = oth.size() * kTrayItem * p;
+        if (x >= sx && x < sx + pw) for (size_t i = 0; i < pin.size(); ++i) {
+            const auto item = bloomPin(bar, pin[i], i);
+            if (item.alpha > 0.5 && x >= sx + item.x && x < sx + item.x + kTrayItem) return kHitTray + pin[i];
+        }
         if (trayForward(app, false)) {
             if (!oth.empty() && x >= sx + pw && x < sx + pw + kQuickBox) return HitTray;
             const double ix0 = sx + pw + kQuickBox;
@@ -492,9 +495,9 @@ Hit hitTest(const Bar& bar, double x, double y) {
         const int k = shown.size() > 1 && x - slotX(bar, "aiusage") > app.aiPillSplit ? 1 : 0;
         return kHitAi + shown[k];
     }
-    if (hasSlot(bar, "keyboard") && !app.kbd.list.empty() && x >= slotX(bar, "keyboard") && x < slotX(bar, "keyboard") + kbdBarW(app)) return HitKeyboard;
-    if (hasSlot(bar, "weather") && app.barWeather.ok && x >= slotX(bar, "weather") && x < slotX(bar, "weather") + app.weatherBarW) return HitWeather;
-    if (hasSlot(bar, "updates") && x >= slotX(bar, "updates") && x < slotX(bar, "updates") + updatesBarW(app)) return HitUpdates;
+    if (hasSlot(bar, "keyboard") && !app.kbd.list.empty() && x >= slotX(bar, "keyboard") && x < slotX(bar, "keyboard") + bloomBarWidth(bar, "keyboard", kbdBarW(app))) return HitKeyboard;
+    if (hasSlot(bar, "weather") && app.barWeather.ok && x >= slotX(bar, "weather") && x < slotX(bar, "weather") + bloomBarWidth(bar, "weather", app.weatherBarW)) return HitWeather;
+    if (hasSlot(bar, "updates") && x >= slotX(bar, "updates") && x < slotX(bar, "updates") + bloomBarWidth(bar, "updates", updatesBarW(app))) return HitUpdates;
     if (hasSlot(bar, "volume") && x >= volumeX(bar) && x < volumeX(bar) + volumeW(app)) return HitVolume;
     if (hasSlot(bar, "drives") && drivesVisible(app) && x >= slotX(bar, "drives") && x < slotX(bar, "drives") + kQuickBox + softExtra(app, "drives")) return HitDrives;
     if (hasSlot(bar, "bluetooth") && x >= slotX(bar, "bluetooth") && x < slotX(bar, "bluetooth") + btBarW(app)) return HitBluetooth;
@@ -513,15 +516,15 @@ Hit hitTest(const Bar& bar, double x, double y) {
     if (hasSlot(bar, "media") && mediaHorizontalCompact(app)) {
         if (x >= musicX(bar) && x < musicX(bar) + kMediaCompactWidth) return HitMedia;
     } else if (hasSlot(bar, "media") && musicProgress(app)) {
-        if (x >= musicX(bar) && x < musicX(bar) + musicW(app)) return HitMedia;
+        if (x >= musicX(bar) && x < musicX(bar) + musicW(app) + bloomMediaDelta(bar)) return HitMedia;
     } else if (hasSlot(bar, "media") && musicM3(app)) {
-        const double px = musicX(bar) + musicCtrlX(app);
+        const double px = musicX(bar) + musicCtrlX(app) + bloomMediaDelta(bar);
         if (x >= px - 2 && x < px + kMediaPillW + 1) return HitPlay;
         if (x >= px + kMediaNextX - 1 && x < px + kMediaNextX + kM3Disc + 2) return HitNext;
         if (x >= musicX(bar) && x < px - kMusicGap / 2) return HitMedia;
     }
     if (hasSlot(bar, "media") && !mediaHorizontalCompact(app) && !musicM3(app)) {
-        const double cx = musicX(bar) + musicPad(app) + musicCtrlX(app);
+        const double cx = musicX(bar) + musicPad(app) + musicCtrlX(app) + bloomMediaDelta(bar);
         const Hit ids[3] = {HitPrev, HitPlay, HitNext};
         for (int i = 0; i < 3; i++)
             if (x >= cx + i * kMusicBtn - 2 && x < cx + i * kMusicBtn + kQuickBox + 2) return ids[i];
@@ -797,4 +800,3 @@ void updateCover(App& app, const std::string& url) {
 constexpr int kClockPadL = 7, kClockGap = 6, kClockPadR = 9, kClockIcon = 18;
 constexpr const char* kClockTimeFont = "Sans Bold 11";
 constexpr const char* kClockDateFont = "Sans 9";
-

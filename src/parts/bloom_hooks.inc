@@ -27,6 +27,20 @@ bool bloomM3eBar(const App& app);
 double bloomIslandRadius(const App& app, double height, double fallback);
 const char* bloomBarSurface(const App& app);
 bool bloomLayoutBar(Bar& bar);  // true: our bar laid the widgets out (slots), upstream skips its layout
+void bloomForgetBar(Bar& bar);
+Hit bloomLegacyHover(const Bar& bar);
+void bloomBarLayers(cairo_t* cr, const Bar& bar);
+double bloomBarWidth(const Bar& bar, const char* module, double natural);
+void bloomPaintActiveWindow(cairo_t* cr, const Bar& bar, PangoLayout* layout);
+double bloomMediaDelta(const Bar& bar);
+double bloomTrayProgress(const App& app);
+double bloomPinWidth(const Bar& bar, size_t count);
+struct BloomPin { double x, alpha; };
+BloomPin bloomPin(const Bar& bar, int index, size_t position);
+double bloomTrayOpacity(const App& app, double progress);
+bool bloomTrayArrow(cairo_t* cr, const App& app, bool forward, double x, double y);
+double bloomAvatarScale(const Bar& bar, double fallback);
+bool bloomIslandStep(const App& app, double& value, double& velocity, double target, double dt);
 bool bloomIslandRects(const Bar& bar, std::vector<Rect>& islands);  // true: the islands of our layout
 bool bloomDrawCells(cairo_t* cr, const Bar& bar);  // true: our bar drew the widgets' backgrounds
 bool bloomPaints(const App& app, const char* module);  // an upstream module our M3E bar draws itself (upstream skips its paint)
@@ -66,6 +80,7 @@ bool bloomLaunchApp(const std::string& desktopId, const std::string& exec, bool 
 // Animation frames at the screen's refresh rate (bloom_framepace.inc): the refresh of each screen's mode, and the loop's wait for a frame.
 void bloomOutputRefresh(const void* output, uint32_t flags, int32_t mHz);
 void bloomFramePace(int& timeoutMs);
+std::chrono::steady_clock::duration bloomFramePeriod();
 std::chrono::steady_clock::duration bloomMediaFrameInterval(const App& app);
 
 // The launcher's size and place (bloom_launcher.inc): metrics set on open, the surface's anchor (false: upstream's top), where the pill,

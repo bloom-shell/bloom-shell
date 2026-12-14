@@ -305,6 +305,7 @@ void attachBarScale(App& app, hidpi::SurfaceScale& s, wl_surface* surface) {
 }
 
 void destroyBar(Bar& bar) {
+    bloomForgetBar(bar);
     inputSurfaceDestroyed(*bar.app, bar.surface);
     inputSurfaceDestroyed(*bar.app, bar.wpSurface);
     inputSurfaceDestroyed(*bar.app, bar.bdSurface);

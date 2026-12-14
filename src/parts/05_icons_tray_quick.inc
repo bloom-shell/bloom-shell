@@ -609,7 +609,7 @@ void musicPaintProgress(cairo_t* cr, const App& app, const Bar& bar, PangoLayout
     PangoFontDescription* font = pango_font_description_from_string(kProgFont);
     pango_layout_set_font_description(layout, font);
     pango_font_description_free(font);
-    pango_layout_set_width(layout, std::max(app.musicLineW, 1) * PANGO_SCALE);
+    pango_layout_set_width(layout, std::max(app.musicLineW + bloomMediaDelta(bar), 1.0) * PANGO_SCALE);
     pango_layout_set_ellipsize(layout, PANGO_ELLIPSIZE_END);
     pango_layout_set_text(layout, musicLineShown(app).c_str(), -1);
     int tw = 0, th = 0;
@@ -622,11 +622,11 @@ void musicPaintProgress(cairo_t* cr, const App& app, const Bar& bar, PangoLayout
     pango_layout_set_font_description(layout, restore);
 }
 void musicPaintM3(cairo_t* cr, const App& app, const Bar& bar, PangoLayout* layout, PangoFontDescription* restore, const char* playerIcon) {
-    const Hit hit = app.hoverBar == &bar ? hitTest(bar, app.pointerX, app.pointerY) : HitNone;
+    const Hit hit = bloomLegacyHover(bar);
     const double cy = static_cast<double>(bar.height) / 2.0, x0 = musicX(bar);
-    const double artD = kM3Disc, artR = artD / 2.0, cov0 = x0 + kM3SidePad, px = x0 + musicCtrlX(app), nx = px + kMediaNextX;
+    const double artD = kM3Disc, artR = artD / 2.0, cov0 = x0 + kM3SidePad, px = x0 + musicCtrlX(app) + bloomMediaDelta(bar), nx = px + kMediaNextX;
 
-    roundedRect(cr, x0, cy - kM3Box / 2.0, musicW(app), kM3Box, kM3Box / 2.0);
+    roundedRect(cr, x0, cy - kM3Box / 2.0, musicW(app) + bloomMediaDelta(bar), kM3Box, kM3Box / 2.0);
     setSource(cr, app.color("primary_container"));
     cairo_fill(cr);
 
@@ -650,7 +650,7 @@ void musicPaintM3(cairo_t* cr, const App& app, const Bar& bar, PangoLayout* layo
 
     PangoFontDescription* artistFont = pango_font_description_from_string("Sans 9");
     PangoFontDescription* titleFont = pango_font_description_from_string("Sans 9.75");
-    pango_layout_set_width(layout, std::max(app.musicM3TextW, 1) * PANGO_SCALE);
+    pango_layout_set_width(layout, std::max(app.musicM3TextW + bloomMediaDelta(bar), 1.0) * PANGO_SCALE);
     pango_layout_set_ellipsize(layout, PANGO_ELLIPSIZE_END);
     const std::string artistText = musicArtistShown(app), titleText = musicTitleShown(app);
     const bool hasArtist = !artistText.empty();

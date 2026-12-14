@@ -2938,7 +2938,7 @@ void draw(Bar& bar) {
     const char* playerIcon = showPlayerMute && app.musicStatus.empty() ? "volume_off" : "music_note";
     if (hasSlot(bar, "media") && mediaHorizontalCompact(app)) {
         const double x = musicX(bar), y = (bar.height - kQuickBox) / 2.0;
-        const bool hot = app.hoverBar == &bar && hitTest(bar, app.pointerX, app.pointerY) == HitMedia;
+        const bool hot = bloomLegacyHover(bar) == HitMedia;
         if (!app.musicStatus.empty() && (app.musicArt || musicM3(app)))
             musicDiscM3(cr, app, x, 0, kMediaCompactWidth, bar.height, hot);
         else {
@@ -2952,11 +2952,11 @@ void draw(Bar& bar) {
     if (hasSlot(bar, "media") && !mediaHorizontalCompact(app) && musicM3(app)) musicPaintM3(cr, app, bar, layout, font, playerIcon);
     if (hasSlot(bar, "media") && !mediaHorizontalCompact(app) && !musicM3(app) && !musicProgress(app)) {
         const std::string style = widgetStyle(app, "media");
-        const Hit hit = app.hoverBar == &bar ? hitTest(bar, app.pointerX, app.pointerY) : HitNone;
+        const Hit hit = bloomLegacyHover(bar);
         const bool lit = hit == HitMedia || hit == HitPrev || hit == HitPlay || hit == HitNext;
         const bool framed = genericFrame(style);
         Color ink = app.color("on_surface");
-        if (framed) ink = styleFrame(cr, app, style, musicX(bar), (bar.height - kMediaFrameH) / 2.0, musicW(app), kMediaFrameH, lit);
+        if (framed) ink = styleFrame(cr, app, style, musicX(bar), (bar.height - kMediaFrameH) / 2.0, musicW(app) + bloomMediaDelta(bar), kMediaFrameH, lit);
         const bool roundCover = (framed && style != "square") || (mediaOnCell(app) && app.cfg.groupStyle == "separated");
         const double cov = musicCoverPx(app), scale = cov / kMusicArt;
         const double mx = musicX(bar) + musicPad(app), artY = (bar.height - cov) / 2.0;
@@ -2989,7 +2989,7 @@ void draw(Bar& bar) {
             const double tx = mx + cov + kMusicGap;
             PangoFontDescription* small = pango_font_description_from_string(kArtistFont);
             PangoFontDescription* titleFont = pango_font_description_from_string(kTitleFont);
-            pango_layout_set_width(layout, musicTextColW(app) * PANGO_SCALE);
+            pango_layout_set_width(layout, std::max(1.0, musicTextColW(app) + bloomMediaDelta(bar)) * PANGO_SCALE);
             pango_layout_set_ellipsize(layout, PANGO_ELLIPSIZE_END);
             const Color titleInk = framed ? ink : app.color(app.musicStatus == "Playing" ? "on_surface" : "on_surface_variant");
             if (style == "compact") {
@@ -3029,7 +3029,7 @@ void draw(Bar& bar) {
             pango_font_description_free(titleFont);
         }
 
-        const double cx = mx + musicCtrlX(app);
+        const double cx = mx + musicCtrlX(app) + bloomMediaDelta(bar);
         const double by = (bar.height - kQuickBox) / 2.0;
         const char* icons[3] = {"skip_previous", app.musicStatus == "Playing" ? "pause" : "play_arrow", "skip_next"};
         const Hit ids[3] = {HitPrev, HitPlay, HitNext};
@@ -3062,7 +3062,7 @@ void draw(Bar& bar) {
     }
 
     if (hasSlot(bar, "quickactions")) {
-        const Hit hit = app.hoverBar == &bar ? hitTest(bar, app.pointerX, app.pointerY) : HitNone;
+        const Hit hit = bloomLegacyHover(bar);
         const double by = (bar.height - kQuickBox) / 2.0;
         const std::vector<int> shown = quickShown(app);
         const std::string qStyle = widgetStyle(app, "quickactions");
@@ -3135,7 +3135,7 @@ void draw(Bar& bar) {
         const std::string icon = batteryIconName(app);
         const std::string bs = paintStyle(app, "battery");
         const double bw = batteryW(app), frac = std::clamp(pct / 100.0, 0.0, 1.0);
-        const bool bh = app.hoverBar == &bar && hitTest(bar, app.pointerX, app.pointerY) == kHitStatus + 3;
+        const bool bh = bloomLegacyHover(bar) == kHitStatus + 3;
         Color ink = app.color(low ? "error" : app.batCharging ? "primary" : "on_surface");
         if (bs == "badge" && low) {
             roundedRect(cr, bx, by, bw, bhgt, bhgt / 2);
@@ -3258,12 +3258,12 @@ void draw(Bar& bar) {
         }
     }
 
-    const Hit hotNow = app.hoverBar == &bar ? hitTest(bar, app.pointerX, app.pointerY) : HitNone;
+    const Hit hotNow = bloomLegacyHover(bar);
     dtpBarPaint(cr, app, bar, hotNow);
     if (hasSlot(bar, "weather")) { weatherBarPaint(cr, app, layout, slotX(bar, "weather"), bar.height / 2.0, hotNow == HitWeather); pango_layout_set_font_description(layout, font); }
     if (hasSlot(bar, "updates")) { updatesBarPaint(cr, app, layout, slotX(bar, "updates"), bar.height / 2.0, hotNow == HitUpdates); pango_layout_set_font_description(layout, font); }
-    if (hasSlot(bar, "activewindow")) { awinPaint(cr, app, layout, slotX(bar, "activewindow"), (bar.height - kQuickBox) / 2.0, awinBarW(app), kQuickBox, false); pango_layout_set_font_description(layout, font); }
-    if (hasSlot(bar, "keyboard") && !app.kbd.list.empty()) { kbdPaint(cr, app, layout, slotX(bar, "keyboard"), (bar.height - kQuickBox) / 2.0, kbdBarW(app), kQuickBox, false, app.hoverBar == &bar && hitTest(bar, app.pointerX, app.pointerY) == HitKeyboard); pango_layout_set_font_description(layout, font); }
+    if (hasSlot(bar, "activewindow")) { bloomPaintActiveWindow(cr, bar, layout); pango_layout_set_font_description(layout, font); }
+    if (hasSlot(bar, "keyboard") && !app.kbd.list.empty()) { kbdPaint(cr, app, layout, slotX(bar, "keyboard"), (bar.height - kQuickBox) / 2.0, bloomBarWidth(bar, "keyboard", kbdBarW(app)), kQuickBox, false, hotNow == HitKeyboard); pango_layout_set_font_description(layout, font); }
     bloomBarPaint(cr, app, bar);
     if (hasSlot(bar, "aiusage") && !bloomPaints(app, "aiusage")) { aiBarPaint(cr, app, layout, slotX(bar, "aiusage"), bar.height / 2.0, hotNow >= kHitAi && hotNow < kHitAi + 2 ? hotNow - kHitAi : -1); pango_layout_set_font_description(layout, font); }
     for (int k = 0;; k++) {
@@ -3290,9 +3290,9 @@ void draw(Bar& bar) {
 
     if (hasSlot(bar, "avatar")) {
         if (!app.avatarTried) loadAvatar(const_cast<App&>(app));
-        const bool ah = app.hoverBar == &bar && hitTest(bar, app.pointerX, app.pointerY) == HitAvatar;
+        const bool ah = hotNow == HitAvatar;
         const std::string aStyle = widgetStyle(app, "avatar");
-        const double avSize = kBarAvatar, pop = aStyle == "m3" && ah ? kM3AvatarHover : 1;
+        const double avSize = kBarAvatar, pop = bloomAvatarScale(bar, aStyle == "m3" && ah ? kM3AvatarHover : 1);
         const double ax = avatarX(bar) - (avSize * pop - avSize) / 2, ay = (bar.height - avSize * pop) / 2.0;
         constexpr double kRingPad = 3;
         constexpr double kShapeGrow = 4;
@@ -3332,9 +3332,9 @@ void draw(Bar& bar) {
     if (hasSlot(bar, "systray")) {
         std::vector<int> pin, oth;
         traySplit(app, pin, oth);
-        const double sx = slotX(bar, "systray"), p = 1 - std::pow(1 - app.trayT, 3), pw = pin.size() * kTrayItem, iw = oth.size() * kTrayItem * p;
+        const double sx = slotX(bar, "systray"), p = bloomTrayProgress(app), pw = bloomPinWidth(bar, pin.size()), iw = oth.size() * kTrayItem * p;
         const double by = (bar.height - kQuickBox) / 2.0;
-        const Hit hh = app.hoverBar == &bar ? hitTest(bar, app.pointerX, app.pointerY) : HitNone;
+        const Hit hh = hotNow;
         auto icon = [&](int i, double ix, double alpha) {
             if (hh == kHitTray + i) {
                 roundedRect(cr, ix, by, kTrayItem, kQuickBox, kQuickBox / 2.0);
@@ -3343,7 +3343,14 @@ void draw(Bar& bar) {
             }
             drawTrayGlyph(cr, app, app.tray[i].surf, ix + (kTrayItem - kTrayIcon) / 2.0, (bar.height - kTrayIcon) / 2.0, alpha);
         };
-        for (size_t k = 0; k < pin.size(); k++) icon(pin[k], sx + k * kTrayItem, 1.0);
+        cairo_save(cr);
+        cairo_rectangle(cr, sx, 0, pw, bar.height);
+        cairo_clip(cr);
+        for (size_t k = 0; k < pin.size(); k++) {
+            const auto item = bloomPin(bar, pin[k], k);
+            icon(pin[k], sx + item.x, item.alpha);
+        }
+        cairo_restore(cr);
         if (!oth.empty()) {
             const bool fwd = trayForward(app, false);
             const double ix0 = sx + pw + (fwd ? kQuickBox : 0);
@@ -3351,7 +3358,7 @@ void draw(Bar& bar) {
                 cairo_save(cr);
                 cairo_rectangle(cr, ix0, 0, iw, bar.height);
                 cairo_clip(cr);
-                for (size_t k = 0; k < oth.size(); k++) icon(oth[k], ix0 + k * kTrayItem, p);
+                for (size_t k = 0; k < oth.size(); k++) icon(oth[k], ix0 + k * kTrayItem, bloomTrayOpacity(app, p));
                 cairo_restore(cr);
             }
             const double cx = fwd ? sx + pw : sx + pw + iw;
@@ -3360,7 +3367,7 @@ void draw(Bar& bar) {
                 setSource(cr, app.color("surface_container_high"));
                 cairo_fill(cr);
             }
-            drawIcon(cr, (app.trayOpen == fwd) ? "alt-arrow-left" : "alt-arrow-right", cx + (kQuickBox - 18) / 2.0, by + (kQuickBox - 18) / 2.0, 18, app.color("on_surface"), hh == HitTray);
+            if (!bloomTrayArrow(cr, app, fwd, cx, by)) drawIcon(cr, (app.trayOpen == fwd) ? "alt-arrow-left" : "alt-arrow-right", cx + (kQuickBox - 18) / 2.0, by + (kQuickBox - 18) / 2.0, 18, app.color("on_surface"), hh == HitTray);
         }
     }
 
@@ -3458,7 +3465,7 @@ void draw(Bar& bar) {
     }
 
     if (hasSlot(bar, "settings")) {
-        const bool sh = app.hoverBar == &bar && hitTest(bar, app.pointerX, app.pointerY) == HitSettings;
+        const bool sh = hotNow == HitSettings;
         const double box = roundBtnW(app, "settings"), bw = roundBtnWide(app, "settings"), sx = settingsX(bar), sy = (bar.height - box) / 2.0;
         const std::string ss = widgetStyle(app, "settings");
         const Color ink = ss == "m3" ? m3Circle(cr, app, sx, sy, box, sh, "primary_container", "on_primary_container", "on_surface")
@@ -3469,7 +3476,7 @@ void draw(Bar& bar) {
     for (const char* mod : {"launcher", "power", "tools"}) {
         if (!hasSlot(bar, mod) || bloomPaints(app, mod)) continue;
         const bool isL = std::string(mod) == "launcher", isT = std::string(mod) == "tools";
-        const bool sh = app.hoverBar == &bar && hitTest(bar, app.pointerX, app.pointerY) == (isL ? HitLauncher : isT ? HitTools : HitPower);
+        const bool sh = hotNow == (isL ? HitLauncher : isT ? HitTools : HitPower);
         const double box = roundBtnW(app, mod), bw = roundBtnWide(app, mod), bx = slotX(bar, mod), by = (bar.height - box) / 2.0;
         const std::string ms = widgetStyle(app, mod);
         if (isL && ms == "m3") { launcherM3Paint(cr, app, layout, bx, bar.height / 2.0, sh); pango_layout_set_font_description(layout, font); continue; }
@@ -3481,6 +3488,7 @@ void draw(Bar& bar) {
         drawIcon(cr, isL ? "magnifer" : isT ? "ruler-pen" : "power", bx + (bw - 18) / 2.0, by + (box - 18) / 2.0, 18, ink, sh);
     }
 
+    bloomBarLayers(cr, bar);
     pango_font_description_free(font);
     g_object_unref(layout);
     popWithShadow(cr, app);

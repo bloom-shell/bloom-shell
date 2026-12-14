@@ -194,7 +194,14 @@ long long extraNum(const Agent& a, const char* key, long long fallback = -1) {
 constexpr double kAiIcon = 18, kAiLead = 8, kAiGap = 6, kAiTrail = 8;
 const m3e::TextStyle kAiLabel{{15, 18, 0, 500, 600}, false, true};
 
-BarControl g_aiBtn;
+BarControl& aiBarButton(const App& app) {
+    static BarControl absent;
+    if (!bloomM3eBar(app)) return absent;
+    if (app.hoverBar && hasSlot(*app.hoverBar, "aiusage")) return g_barControls[app.hoverBar]["aiusage"];
+    for (const auto& bar : app.bars)
+        if (hasSlot(*bar, "aiusage")) return g_barControls[bar.get()]["aiusage"];
+    return absent;
+}
 
 std::string aiBarText(const App& app) {
     const Agent* a = barAgent();
@@ -207,8 +214,8 @@ double aiBarWidth(const App& app) {
 }
 
 void aiBarPaint(cairo_t* cr, App& app, Bar& bar) {
-    BarControl& c = g_aiBtn;
-    placeControl(c, bar, slotX(bar, "aiusage"), aiBarWidth(app), "aiusage");
+    BarControl& c = g_barControls[&bar]["aiusage"];
+    placeControl(c, bar, slotX(bar, "aiusage"), bloomBarWidth(bar, "aiusage", aiBarWidth(app)), "aiusage");
     const m3e::Rgb content = paintControl(cr, app, c);
     const Agent* a = barAgent();
     const AgentWindow* w = a ? agentWindow(*a) : nullptr;
@@ -223,7 +230,11 @@ void aiBarPaint(cairo_t* cr, App& app, Bar& bar) {
         cairo_fill(cr);
     }
     PangoLayout* layout = pango_cairo_create_layout(cr);
+    cairo_save(cr);
+    cairo_rectangle(cr, c.box.x, c.box.y, c.box.w - kM3ePillPad, c.box.h);
+    cairo_clip(cr);
     m3e::text(cr, layout, aiBarText(app), kAiLabel, ix + kAiIcon + kAiGap, cy, ink);
+    cairo_restore(cr);
     g_object_unref(layout);
 }
 
@@ -238,7 +249,7 @@ Hit bloomHitTest(const Bar& bar, double x) {
     constexpr Hit kHitAgents = 5000;
     if (bloomM3eBar(*bar.app) && hasSlot(bar, "aiusage")) {
         const double sx = slotX(bar, "aiusage");
-        if (x >= sx - kM3ePillPad && x < sx + aiBarWidth(*bar.app) + kM3ePillPad) return kHitAgents;
+        if (x >= sx - kM3ePillPad && x < sx + bloomBarWidth(bar, "aiusage", aiBarWidth(*bar.app)) + kM3ePillPad) return kHitAgents;
     }
     return m3eHitTest(bar, x);
 }
@@ -528,8 +539,8 @@ void openAgentsCard(App& app) {
     C.reveal.spec = m3e::springs::fastSpatial;
     C.reveal.to(1);
     C.fade.to(1);
-    if (C.surface || !app.compositor || !app.layerShell || !g_aiBtn.bar) return;
-    Bar* bar = const_cast<Bar*>(g_aiBtn.bar);
+    Bar* bar = const_cast<Bar*>(aiBarButton(app).bar);
+    if (C.surface || !app.compositor || !app.layerShell || !bar) return;
     const BarPopupAnchor anchor = barPopupAnchor(app, bar, "widget", [](const Bar& b, bool) { return slotX(b, "aiusage") + aiBarWidth(*b.app) / 2; });
     C.up = barAtEnd(app);
     C.cardH = cardHeight(app);
@@ -603,7 +614,7 @@ bool bloomPointerButton(App& app, uint32_t button, bool pressed) {
         }
         return true;
     }
-    BarControl& b = g_aiBtn;
+    BarControl& b = aiBarButton(app);
     if (!b.hovered(app)) return false;
     if (button == kMiddle) {
         if (pressed) agentsWant(true, true, app.cfg.aiCodexResets);
@@ -623,6 +634,10 @@ void bloomTick(App& app, std::chrono::steady_clock::time_point now, int& timeout
     static m3e::FrameClock clock;
     const double t = bloomSeconds(now);
     m3e::reducedMotion() = !g_animEnabled;
+    auto frameDelta = [&] {
+        if (clock.last < 0) clock.last = t - std::chrono::duration<double>(bloomFramePeriod()).count();
+        return clock.tick(t);
+    };
     auto soon = [&](int ms) { timeoutMs = timeoutMs < 0 ? ms : std::min(timeoutMs, ms); };
     m3e::idle(bloomRenderer());  // (src/m3e/target.h: the GPU device stays ready while the GPU renderer is chosen)
     bloomMathTick(app, now, timeoutMs);  // (bloom_math.inc: Rechenkern's clock answers and rates)
@@ -647,13 +662,13 @@ void bloomTick(App& app, std::chrono::steady_clock::time_point now, int& timeout
     if (!inLayout) {
         if (g_card.surface) destroyAgentsCard(app);
         g_card.wanted = g_card.pinned = false;
-        if (m3eControlsStep(app, clock.tick(t), app.inputButtons.count(0x110) > 0)) soon(16);
+        if (m3eControlsStep(app, frameDelta(), app.inputButtons.count(0x110) > 0)) soon(16);
         else clock.rest();
         return;
     }
 
     // Hover intent: the card opens after the pointer has rested on the widget for 150 ms and closes 300 ms after it has left both.
-    BarControl& b = g_aiBtn;
+    BarControl& b = aiBarButton(app);
     const bool over = b.hovered(app);
     AgentsCard& C = g_card;
     if (over || C.onCard) {
@@ -670,11 +685,8 @@ void bloomTick(App& app, std::chrono::steady_clock::time_point now, int& timeout
             else soon(static_cast<int>((0.3 - (t - C.leftAt)) * 1000) + 1);
         }
     }
-    b.ia.update(over, b.pressed && over, C.wanted);
-
-    const double dt = clock.tick(t);
-    bool moving = m3eControlsStep(app, dt, app.inputButtons.count(0x110) > 0);
-    if (b.ia.step(dt) && b.bar) { moving = true; draw(*const_cast<Bar*>(b.bar)); }
+    const double dt = frameDelta();
+    bool moving = m3eControlsStep(app, dt, app.inputButtons.count(0x110) > 0, C.wanted);
     if (C.surface) {
         bool cardMoving = C.reveal.step(dt);
         cardMoving = C.fade.step(dt) || cardMoving;
@@ -696,7 +708,7 @@ bool bloomIpc(App& app, const std::string& cmd, std::string& reply) {
     const std::string a = cmd.size() > 3 ? cmd.substr(3) : "toggle";
     if (a == "refresh") agentsWant(true, true, app.cfg.aiCodexResets);
     else if (a == "open" || (a == "toggle" && !g_card.wanted)) {
-        if (!g_aiBtn.bar) { reply = "add the AI usage widget to the Expressive bar first"; return true; }
+        if (!aiBarButton(app).bar) { reply = "add the AI usage widget to the Expressive bar first"; return true; }
         g_card.pinned = true;
         openAgentsCard(app);
     } else if (a == "close" || a == "toggle") closeAgentsCard();

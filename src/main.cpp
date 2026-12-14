@@ -683,7 +683,7 @@ int main(int argc, char** argv) {
             static std::chrono::steady_clock::time_point recLast{};
             if (g_islandRecT != target || recV != 0) {
                 const double dt = recLast == std::chrono::steady_clock::time_point{} ? 0.016 : std::min(0.05, std::chrono::duration<double>(before - recLast).count());
-                islandSpring(g_islandRecT, recV, target, dt);
+                if (!bloomIslandStep(app, g_islandRecT, recV, target, dt)) islandSpring(g_islandRecT, recV, target, dt);
                 recLast = before;
                 timeoutMs = 16;
                 drawAll(app);
@@ -702,7 +702,7 @@ int main(int argc, char** argv) {
             static double musicV = 0;
             if (app.islandMusicT != target || musicV != 0) {
                 const double dt = app.islandLast == std::chrono::steady_clock::time_point{} ? 0.016 : std::min(0.05, std::chrono::duration<double>(before - app.islandLast).count());
-                islandSpring(app.islandMusicT, musicV, target, dt);
+                if (!bloomIslandStep(app, app.islandMusicT, musicV, target, dt)) islandSpring(app.islandMusicT, musicV, target, dt);
                 app.islandLast = before;
                 timeoutMs = 16;
                 drawAll(app);
@@ -710,7 +710,7 @@ int main(int argc, char** argv) {
         }
         {
             const double target = app.trayOpen && !app.tray.empty() ? 1.0 : 0.0;
-            if (app.trayT != target) {
+            if (!bloomM3eBar(app) && app.trayT != target) {
                 const double dt = app.trayLast == std::chrono::steady_clock::time_point{} ? 0.016 : std::min(0.1, std::chrono::duration<double>(before - app.trayLast).count());
                 app.trayT = target > app.trayT ? std::min(target, app.trayT + dt / 0.22) : std::max(target, app.trayT - dt / 0.22);
                 app.trayLast = before;
@@ -718,7 +718,7 @@ int main(int argc, char** argv) {
                 drawAll(app);
             } else app.trayLast = std::chrono::steady_clock::time_point{};
         }
-        {
+        if (!bloomM3eBar(app)) {
             const bool m3q = !sideBar(app) && widgetStyle(app, "quickactions") == "m3" && inBarLayout(app, "quickactions");
             const Hit over = m3q && app.hoverBar ? hitTest(*app.hoverBar, app.pointerX, app.pointerY) : HitNone;
             const double dt = app.quickGrowLast == std::chrono::steady_clock::time_point{} ? 0.016 : std::min(0.1, std::chrono::duration<double>(before - app.quickGrowLast).count());
@@ -732,7 +732,7 @@ int main(int argc, char** argv) {
             app.quickGrowLast = moving ? before : std::chrono::steady_clock::time_point{};
             if (moving) { timeoutMs = 16; drawAll(app); }
         }
-        {
+        if (!bloomM3eBar(app)) {
             bool moving = false;
             for (auto& bp : app.bars) {
                 Bar& b = *bp;

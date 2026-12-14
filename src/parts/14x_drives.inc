@@ -232,7 +232,7 @@ void drivesIconPaint(cairo_t* cr, App& app, double x, double y, double w, double
 void drivesBarPaint(cairo_t* cr, App& app, const Bar& bar) {
     if (!drivesVisible(app)) return;
     const double x = slotX(bar, "drives"), y = (bar.height - kQuickBox) / 2.0;
-    const bool hot = app.hoverBar == &bar && hitTest(bar, app.pointerX, app.pointerY) == HitDrives;
+    const bool hot = bloomLegacyHover(bar) == HitDrives;
     drivesIconPaint(cr, app, x, y, kQuickBox + softExtra(app, "drives"), kQuickBox, hot);
 }
 void drivesSidePaint(cairo_t* cr, App& app, Rect r, bool hot) {

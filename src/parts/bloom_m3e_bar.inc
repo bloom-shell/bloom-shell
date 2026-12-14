@@ -73,6 +73,90 @@ struct M3eLayout {
 };
 std::map<const Bar*, M3eLayout> g_m3eLayouts;
 
+// Keep motion across layout passes, but never share pointer state between outputs.
+struct BarMotion {
+    struct Pin {
+        m3e::Spring offset{m3e::springs::defaultSpatial}, alpha{m3e::springs::defaultEffects};
+    };
+    std::map<std::string, Pin> pins;
+    m3e::Spring pinWidth{m3e::springs::defaultSpatial};
+    bool pinsReady = false;
+    std::map<std::string, m3e::Spring> widths;
+    std::map<Hit, m3e::Interaction> layers;
+    m3e::Spring workspace{m3e::springs::defaultSpatial};
+    std::vector<m3e::Spring> occupied;
+    m3e::Spring avatar{m3e::springs::fastSpatial};
+    bool wsReady = false;
+};
+std::map<const Bar*, BarMotion> g_barMotion;
+
+std::string pinKey(const TrayIcon& icon) { return icon.bus + "|" + icon.path; }
+
+// Indices change when an application exits. Keep the remaining icons' velocity
+// by tracking the notifier itself instead of its place in the row.
+void syncBarPins(const Bar& bar) {
+    const App& app = *bar.app;
+    auto& motion = g_barMotion[&bar];
+    std::set<std::string> present;
+    double x = 0;
+    for (const TrayIcon& icon : app.tray) {
+        if (!trayPinned(app, icon)) continue;
+        const auto key = pinKey(icon);
+        present.insert(key);
+        auto [it, added] = motion.pins.try_emplace(key);
+        auto& pin = it->second;
+        if (added) {
+            pin.offset.snap(x);
+            pin.alpha.snap(motion.pinsReady ? 0 : 1);
+        }
+        pin.offset.to(x);
+        pin.alpha.to(1);
+        x += kTrayItem;
+    }
+    for (auto it = motion.pins.begin(); it != motion.pins.end();)
+        if (!present.count(it->first)) it = motion.pins.erase(it); else ++it;
+    if (!motion.pinsReady) motion.pinWidth.snap(x);
+    motion.pinWidth.to(x);
+    motion.pinsReady = true;
+}
+
+double bloomPinWidth(const Bar& bar, size_t count) {
+    if (bloomM3eBar(*bar.app) && g_barMotion[&bar].pinsReady)
+        return std::max(0.0, g_barMotion[&bar].pinWidth.value);
+    return count * kTrayItem;
+}
+
+BloomPin bloomPin(const Bar& bar, int index, size_t position) {
+    if (bloomM3eBar(*bar.app)) {
+        const auto& pins = g_barMotion[&bar].pins;
+        auto it = pins.find(pinKey(bar.app->tray[index]));
+        if (it != pins.end()) {
+            const auto& pin = it->second;
+            const double room = (bloomPinWidth(bar, pins.size()) - pin.offset.value) / kTrayItem;
+            return {pin.offset.value, pin.alpha.value * std::clamp(room, 0.0, 1.0)};
+        }
+    }
+    return {position * kTrayItem, 1};
+}
+
+double bloomBarWidth(const Bar& bar, const char* module, double natural) {
+    if (!bloomM3eBar(*bar.app)) return natural;
+    const auto& widths = g_barMotion[&bar].widths;
+    auto it = widths.find(module);
+    return it == widths.end() ? natural : std::max(0.0, it->second.value);
+}
+
+// Only the text column flexes. Move the controls and their hit boxes by the same amount.
+double bloomMediaDelta(const Bar& bar) {
+    if (!bloomM3eBar(*bar.app)) return 0;
+    const double w = musicW(*bar.app);
+    return bloomBarWidth(bar, "media", w) - w;
+}
+
+double bloomTrayProgress(const App& app) {
+    return bloomM3eBar(app) ? app.trayT : 1 - std::pow(1 - app.trayT, 3);
+}
+
 // Air upstream keeps around a widget in a cell (text widgets); none for the widgets drawn here.
 double m3eInsetL(const App& app, const std::string& m) { return bloomPaints(app, m.c_str()) ? 0 : cellInsetL(app, m); }
 double m3eInsetR(const App& app, const std::string& m) { return bloomPaints(app, m.c_str()) ? 0 : cellInsetR(app, m); }
@@ -91,7 +175,35 @@ bool bloomLayoutBar(Bar& bar) {
         std::vector<std::string> mods;
         double w = 0;
     };
-    auto footprint = [&](const std::string& m) { return m3eInsetL(app, m) + moduleWidth(app, bar, m) + m3eInsetR(app, m); };
+    // Measure once. Reflow from the current widths rather than springing every neighbour
+    // independently: the centre anchor, pill padding and island margins stay exact.
+    auto& widths = g_barMotion[&bar].widths;
+    std::map<std::string, double> measured;
+    auto width = [&](const std::string& m) {
+        auto [it, fresh] = measured.try_emplace(m);
+        if (!fresh) return it->second;
+        if (m == "systray") syncBarPins(bar);
+        const double w = moduleWidth(app, bar, m);
+        if (w > 0 && (m == "activewindow" || m == "clock" || m == "aiusage" ||
+                      m == "keyboard" || m == "weather" || m == "updates" ||
+                      (m == "media" && !mediaHorizontalCompact(app) && musicHasText(app)))) {
+            auto& spring = widths.try_emplace(m, m3e::springs::defaultSpatial, w).first->second;
+            if (m == "activewindow" && spring.target != w) {
+                // Critical damping keeps the edge outside the final text bounds on
+                // shrink. Bound inherited velocity when retargeted near the end.
+                spring.spec = {1.0, m3e::springs::fastSpatial.stiffness};
+                const double limit = std::sqrt(spring.spec.stiffness) * std::abs(w - spring.value);
+                spring.velocity = std::clamp(spring.velocity, -limit, limit);
+            }
+            spring.to(w);
+            it->second = std::max(0.0, spring.value);
+        } else {
+            widths.erase(m);
+            it->second = w;
+        }
+        return it->second;
+    };
+    auto footprint = [&](const std::string& m) { return m3eInsetL(app, m) + width(m) + m3eInsetR(app, m); };
     auto padOf = [](const std::string& group) { return group.empty() ? kM3ePillPad : pillPad(group); };
     // barCenterAnchor: the centre island moves so that this widget, not the island, sits in the middle of the screen (kept on screen).
     auto anchoredCenter = [&](const std::vector<Unit>& units, double w, double centred) {
@@ -102,7 +214,7 @@ bool bloomLayoutBar(Bar& bar) {
             double cx = x + padOf(u.group);
             for (const std::string& m : u.mods) {
                 if (m == anchor) {
-                    const double mid = cx + m3eInsetL(app, m) + moduleWidth(app, bar, m) / 2.0;
+                    const double mid = cx + m3eInsetL(app, m) + width(m) / 2.0;
                     return std::clamp(bar.width / 2.0 - mid, double(kM3eIslandMargin), std::max(double(kM3eIslandMargin), bar.width - kM3eIslandMargin - w));
                 }
                 cx += footprint(m) + kM3eInnerGap;
@@ -114,7 +226,7 @@ bool bloomLayoutBar(Bar& bar) {
     auto zone = [&](const std::vector<std::string>& mods, int side) {  // side: -1 left, 0 centre, 1 right
         std::vector<Unit> units;
         for (const std::string& m : mods) {
-            if (moduleWidth(app, bar, m) <= 0) continue;
+            if (width(m) <= 0) continue;
             const std::string group = isDivider(m) ? "" : pillGroup(m);
             if (!group.empty() && !units.empty() && units.back().group == group) {
                 units.back().mods.push_back(m);
@@ -147,6 +259,8 @@ bool bloomLayoutBar(Bar& bar) {
     zone(left, -1);  // (upstream's order, which numbers the repeated widgets)
     zone(right, 1);
     zone(center, 0);
+    for (auto i = widths.begin(); i != widths.end();)
+        if (!measured.count(i->first)) i = widths.erase(i); else ++i;
     return true;
 }
 
@@ -170,6 +284,7 @@ bool bloomDrawCells(cairo_t* cr, const Bar& bar) {
 // A widget of the M3E bar: its box, the pill it sits in, and how it feels. Its owner places it when it paints and steps `ia` every frame.
 struct BarControl {
     m3e::Interaction ia;
+    BarControl() { ia.select.spec = m3e::springs::defaultEffects; } // selection here changes ink, not geometry
     m3e::Box box;       // the widget's whole pill when the pill is its alone, else its own icon button inside the shared pill
     std::string group;  // its pill's group
     const Bar* bar = nullptr;
@@ -214,7 +329,7 @@ const m3e::TextStyle kM3eBarStrong{{14, 18, -1, 600, 600}, false, true};
 // Clock: the date as text, the time in a primary pill inside the clock's pill.
 
 constexpr double kM3eClockLead = 7, kM3eClockGap = 8, kM3eTimePad = 8;
-BarControl g_clockBtn;
+std::map<const Bar*, std::map<std::string, BarControl>> g_barControls;
 
 std::string m3eTimeText(const App& app) {
     char buf[32];
@@ -238,15 +353,21 @@ double m3eClockWidth(const App& app) {
 }
 
 void m3ePaintClock(cairo_t* cr, const App& app, Bar& bar) {
-    BarControl& c = g_clockBtn;
-    placeControl(c, bar, clockX(bar), m3eClockWidth(app), "clock");
+    BarControl& c = g_barControls[&bar]["clock"];
+    placeControl(c, bar, clockX(bar), bloomBarWidth(bar, "clock", m3eClockWidth(app)), "clock");
     const m3e::Rgb content = paintControl(cr, app, c);
     PangoLayout* L = pango_cairo_create_layout(cr);
     const double cy = c.box.y + c.box.h / 2;
     const std::string date = m3eDateText(app);
-    if (!date.empty()) m3e::text(cr, L, date, kM3eBarText, c.box.x + kM3ePillPad + kM3eClockLead, cy, content);
     const double pw = m3eTimePillW(), on = std::clamp(c.ia.select.value, 0.0, 1.0);
     const m3e::Box pill{c.box.x + c.box.w - kM3eAccentInset - pw, c.box.y + kM3eAccentInset, pw, kM3eAccentH};
+    if (!date.empty()) {
+        cairo_save(cr);
+        cairo_rectangle(cr, c.box.x, c.box.y, std::max(0.0, pill.x - c.box.x - kM3eClockGap), c.box.h);
+        cairo_clip(cr);
+        m3e::text(cr, L, date, kM3eBarText, c.box.x + kM3ePillPad + kM3eClockLead, cy, content);
+        cairo_restore(cr);
+    }
     m3e::fill(cr, pill, m3e::corner::full(kM3eAccentH), m3e::mix(role(app, "primary"), role(app, "primary_container"), on));
     const std::string time = m3eTimeText(app);
     const double tw = m3e::textWidth(L, time, kM3eBarStrong);
@@ -257,11 +378,10 @@ void m3ePaintClock(cairo_t* cr, const App& app, Bar& bar) {
 // ---------------------------------------------------------------------------------------------------------------------------------------
 // Power: a round pill of its own with the icon; pressed, it squeezes toward a squircle.
 
-BarControl g_powerBtn;
 constexpr double kM3ePowerW = kM3eAccentH;
 
 void m3ePaintPower(cairo_t* cr, const App& app, Bar& bar) {
-    BarControl& c = g_powerBtn;
+    BarControl& c = g_barControls[&bar]["power"];
     placeControl(c, bar, slotX(bar, "power"), kM3ePowerW, "power");
     const m3e::Rgb content = paintControl(cr, app, c);
     drawIcon(cr, "power", c.box.x + (c.box.w - kM3eIcon) / 2, c.box.y + (c.box.h - kM3eIcon) / 2, static_cast<int>(kM3eIcon), toColor(content), c.ia.select.value > 0.5);
@@ -271,7 +391,6 @@ void m3ePaintPower(cairo_t* cr, const App& app, Bar& bar) {
 // The status icons: network, volume, bluetooth and notifications as icon buttons in one bright pill.
 
 constexpr double kM3eStatusW = kM3eStatusIcon;
-std::map<std::string, BarControl> g_statusBtns;
 
 bool statusShown(const App& app, const std::string& m) { return m != "bluetooth" || app.btBar.bt != "absent"; }
 
@@ -283,7 +402,7 @@ const char* statusIcon(const App& app, const std::string& m) {
 }
 
 void m3ePaintStatus(cairo_t* cr, const App& app, Bar& bar, const std::string& m) {
-    BarControl& c = g_statusBtns[m];
+    BarControl& c = g_barControls[&bar][m];
     placeControl(c, bar, slotX(bar, m.c_str()), kM3eStatusW, m);
     const m3e::Rgb content = paintControl(cr, app, c);
     const bool dim = (m == "network" && app.netKind == "none") || (m == "volume" && app.muted) || (m == "bluetooth" && app.btBar.bt == "off");
@@ -303,7 +422,7 @@ void m3ePaintStatus(cairo_t* cr, const App& app, Bar& bar, const std::string& m)
 
 // ---------------------------------------------------------------------------------------------------------------------------------------
 // Workspaces: 30 px cells; the occupied ones joined in a surface-container-highest pill, the active one a primary circle that glides to the
-// next (upstream's bar.wsPill), the app's icon in a cell when the workspace has one, else its number.
+// next, the app's icon in a cell when the workspace has one, else its number.
 
 constexpr double kM3eWsCell = 30, kM3eWsDot = 26;
 const m3e::TextStyle kM3eWsNumber{{15, 18, 0, 450, 550}};
@@ -314,26 +433,45 @@ void m3ePaintWorkspaces(cairo_t* cr, const App& app, Bar& bar) {
     const int n = wsShown(app);
     const double x0 = slotX(bar, "workspaces"), cy = bar.height / 2.0, W = kM3eWsCell;
     auto cellX = [&](int slot) { return x0 + (slot - 1) * W; };
-    auto occupied = [&](int slot) { return slot >= 1 && slot <= n && app.occupied.count(wsIdOf(bar, slot)) > 0; };
-    for (int s = 1; s <= n; s++) {  // (a run of occupied workspaces is one pill)
-        if (!occupied(s) || occupied(s - 1)) continue;
-        int e = s;
-        while (occupied(e + 1)) e++;
-        m3e::fill(cr, {cellX(s), cy - W / 2, (e - s + 1) * W, W}, W / 2, role(app, "surface_container_highest"));
+    auto& motion = g_barMotion[&bar];
+    auto& occupancy = motion.occupied;
+    while (int(occupancy.size()) < n)
+        occupancy.emplace_back(m3e::springs::defaultEffects, app.occupied.count(wsIdOf(bar, int(occupancy.size()) + 1)) ? 1 : 0);
+    occupancy.resize(n);
+    // Extend the inside corners as neighbours become occupied. The ends of a
+    // run stay fully round, including when a window moves between workspaces.
+    auto level = [&](int slot) { return slot < 1 || slot > n ? 0.0 : std::clamp(occupancy[slot - 1].value, 0.0, 1.0); };
+    for (int s = 1; s <= n; ++s) {
+        if (level(s) == 0) continue;
+        const double l = W / 2 * (1 - level(s - 1)), r = W / 2 * (1 - level(s + 1));
+        roundedRectCorners(cr, cellX(s), cy - W / 2, W, W, l, r, r, l);
+        m3e::source(cr, role(app, "surface_container_highest"), level(s));
+        cairo_fill(cr);
     }
-    const Hit hot = app.hoverBar == &bar ? hitTest(bar, app.pointerX, app.pointerY) : HitNone;
-    if (hot > kHitWs && hot <= kHitWs + n) m3e::fill(cr, {cellX(hot - kHitWs) + (W - kM3eWsDot) / 2, cy - kM3eWsDot / 2, kM3eWsDot, kM3eWsDot}, kM3eWsDot / 2, role(app, "on_surface"), m3e::state::hover);
     const int activeSlot = wsSlotOf(bar, wsActiveId(bar));
-    const m3e::Box dot{cellX(1) + (bar.wsPill - 1) * W + (W - kM3eWsDot) / 2, cy - kM3eWsDot / 2, kM3eWsDot, kM3eWsDot};
+    const int target = std::clamp(activeSlot, 1, std::max(n, 1));
+    if (!motion.wsReady) motion.workspace.snap(target);
+    motion.wsReady = true;
+    const double pos = std::clamp(motion.workspace.value, 1.0, double(std::max(n, 1)));
+    const m3e::Box dot{cellX(1) + (pos - 1) * W + (W - kM3eWsDot) / 2, cy - kM3eWsDot / 2, kM3eWsDot, kM3eWsDot};
     if (activeSlot >= 1 && activeSlot <= n) m3e::fill(cr, dot, kM3eWsDot / 2, role(app, "primary"));
     PangoLayout* L = pango_cairo_create_layout(cr);
     const m3e::Rgb onPrimary = role(app, "on_primary"), onHigh = role(app, "on_surface"), dim = m3e::mix(role(app, "on_surface_variant"), role(app, "surface"), 0.45);
     for (int s = 1; s <= n; s++) {
         const double cx = cellX(s) + W / 2;
-        const bool active = s == activeSlot;
         if (cairo_surface_t* icon = wsAppIcon(app, wsIdOf(bar, s))) { drawWsAppIcon(cr, icon, cx, cy, 18); continue; }
         const std::string num = wsNumberText(app, wsIdOf(bar, s));
-        m3e::textInkCentered(cr, L, num, kM3eWsNumber, cx, cy, active ? onPrimary : occupied(s) ? onHigh : dim);
+        const bool intersects = activeSlot >= 1 && activeSlot <= n && std::abs(pos - s) < 1;
+        const bool covered = intersects && std::abs(pos - s) < 0.1;
+        m3e::textInkCentered(cr, L, num, kM3eWsNumber, cx, cy, covered ? onPrimary : m3e::mix(dim, onHigh, level(s)));
+        if (intersects && !covered) {
+            cairo_save(cr);
+            cairo_new_path(cr);
+            cairo_arc(cr, dot.x + dot.w / 2, cy, dot.w / 2, 0, 2 * M_PI);
+            cairo_clip(cr);
+            m3e::textInkCentered(cr, L, num, kM3eWsNumber, cx, cy, onPrimary);
+            cairo_restore(cr);
+        }
     }
     g_object_unref(L);
 }
@@ -369,7 +507,7 @@ Hit m3eHitTest(const Bar& bar, double x) {
     }
     for (const std::string& m : m3eOwnModules()) {
         if (m == "workspaces" || !hasSlot(bar, m.c_str())) continue;
-        const double sx = slotX(bar, m.c_str()), w = m3eModuleWidth(app, m), pad = m == "clock" || m == "power" ? kM3ePillPad : 0;
+        const double sx = slotX(bar, m.c_str()), w = bloomBarWidth(bar, m.c_str(), m3eModuleWidth(app, m)), pad = m == "clock" || m == "power" ? kM3ePillPad : 0;
         if (w <= 0 || x < sx - pad || x >= sx + w + pad) continue;
         return m == "clock" ? HitClock : m == "power" ? HitPower : m == "network" ? HitNetwork : m == "volume" ? HitVolume : m == "bluetooth" ? HitBluetooth : HitNotif;
     }
@@ -385,22 +523,7 @@ void m3eBarPaint(cairo_t* cr, App& app, Bar& bar) {
         if (hasSlot(bar, m) && statusShown(app, m)) m3ePaintStatus(cr, app, bar, m);
 }
 
-// Hover, press and selection of the rebuilt upstream modules (their clicks stay upstream's: the hit test answers with upstream's hits).
-bool m3eControlsStep(App& app, double dt, bool pressedLeft) {
-    std::vector<std::pair<BarControl*, bool>> all = {{&g_clockBtn, app.clockP.open() && app.clockP.kind == 0}, {&g_powerBtn, app.power.open()}};
-    for (auto& [m, c] : g_statusBtns)
-        all.push_back({&c, m == "notifications" ? app.panel.open() : m == "volume" ? app.amenu.open() : m == "bluetooth" ? app.btMenu.open() : false});
-    bool moving = false;
-    for (auto& [c, selected] : all) {
-        const bool over = bloomM3eBar(app) && c->hovered(app);
-        c->ia.update(over, over && pressedLeft, selected);
-        if (c->ia.step(dt) && c->bar) {
-            moving = true;
-            draw(*const_cast<Bar*>(c->bar));
-        }
-    }
-    return moving;
-}
+#include "bloom_bar_motion.inc"
 
 void bloomTraySnap(cairo_t* cr, double& x, double& y) {
     cairo_user_to_device(cr, &x, &y);
