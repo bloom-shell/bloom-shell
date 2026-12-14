@@ -6,9 +6,8 @@
 // inside eglSwapBuffers, and the shell draws between wl_display_prepare_read and wl_display_read_events (src/main.cpp), so such a
 // roundtrip waits on the main thread itself forever.
 //
-// Video memory is held only while it is used: the display and context exist while at least one surface draws on the GPU, and each
-// surface's buffers, layers and upload texture exist while that surface does (m3e::Target::release). The display is our own (not the
-// one upstream's wallpaper transitions use), so the last user terminates it and the driver lets go of everything.
+// Each surface's buffers, layers and upload texture exist while that surface does (m3e::Target::release). The shared context
+// and the driver's pool stay warm while the GPU renderer is selected; the last surface drops the shared picture and text textures.
 //
 // The picture aims at CairoCanvas's: rounded rectangles get analytic coverage (pixel centres against the exact outline, which is what
 // cairo's scan converter approximates), colours are premultiplied and blended in the same non-linear space as cairo. Drawing that goes
@@ -509,15 +508,33 @@ public:
     GlCanvas& operator=(const GlCanvas&) = delete;
     ~GlCanvas() { detach(); }
 
+    // Reserve only the buffers an opening animation will use, after its surface has been configured.
+    bool prepareFrames(int pw, int ph) {
+        if (!makeCurrent()) return false;
+        pruneBuffers(pw, ph);
+        size_t matching = 0, accepted = 0;
+        bool available = false;
+        for (const ScreenBuffer* b : buffers_) {
+            if (b->w != pw || b->h != ph || b->failed) continue;
+            ++matching;
+            if (b->buffer) {
+                ++accepted;
+                available = available || !b->busy;
+            }
+        }
+        while (matching < 2 && buffers_.size() < 4 && !device().failed) {
+            ScreenBuffer* b = makeBuffer(pw, ph);
+            if (!b) break;
+            buffers_.push_back(b);
+            ++matching;
+        }
+        return accepted >= 2 && available;
+    }
+
     // Makes the GPU state ready for a frame of pw x ph and starts it. false when this frame cannot be drawn on the GPU (no device, or
     // no buffer the compositor has accepted and released yet): it goes to the CPU then, which the surface may mix freely.
     bool beginFrame(int pw, int ph, double scale) {
-        if (!attached_) {
-            if (!acquire()) return false;
-            attached_ = true;
-        } else if (!eglMakeCurrent(device().display, EGL_NO_SURFACE, EGL_NO_SURFACE, device().context)) {
-            return false;
-        }
+        if (!makeCurrent()) return false;
         current_ = freeBuffer(pw, ph);
         if (!current_) return false;
         pw_ = pw, ph_ = ph, scale_ = scale;
@@ -837,6 +854,13 @@ private:
 
     // ---- Screen buffers
 
+    bool makeCurrent() {
+        if (device().failed) return false;
+        if (attached_) return eglMakeCurrent(device().display, EGL_NO_SURFACE, EGL_NO_SURFACE, device().context);
+        attached_ = acquire();
+        return attached_;
+    }
+
     static void onCreated(void* data, zwp_linux_buffer_params_v1* params, wl_buffer* buffer) {
         auto* b = static_cast<ScreenBuffer*>(data);
         zwp_linux_buffer_params_v1_destroy(params);
@@ -855,9 +879,7 @@ private:
     }
     static constexpr zwp_linux_buffer_params_v1_listener kParams = {onCreated, onFailed};
 
-    // A buffer of pw x ph the compositor accepted and is not showing: one of ours, or a new one (asked for now, usable once the
-    // compositor answers; until then the frames go to the CPU).
-    ScreenBuffer* freeBuffer(int pw, int ph) {
+    void pruneBuffers(int pw, int ph) {
         for (auto it = buffers_.begin(); it != buffers_.end();) {  // buffers of another size go once the compositor let them go
             ScreenBuffer* b = *it;
             if ((b->w != pw || b->h != ph || b->failed) && !b->busy && !b->params) {
@@ -867,6 +889,12 @@ private:
                 ++it;
             }
         }
+    }
+
+    // A buffer of pw x ph the compositor accepted and is not showing: one of ours, or a new one (asked for now, usable once the
+    // compositor answers; until then the frames go to the CPU).
+    ScreenBuffer* freeBuffer(int pw, int ph) {
+        pruneBuffers(pw, ph);
         bool asked = false;
         for (ScreenBuffer* b : buffers_) {
             if (b->w != pw || b->h != ph) continue;

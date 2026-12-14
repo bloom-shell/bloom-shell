@@ -61,6 +61,8 @@ struct SbControl {
     bool seen = false;
 };
 
+enum class SbOpening { None, Buffers, WarmSecond, WaitForFrame };
+
 struct Sidebar {
     wl_surface* surface = nullptr;
     zwlr_layer_surface_v1* layer = nullptr;
@@ -71,6 +73,9 @@ struct Sidebar {
     std::string connector;
     m3e::Spring slide{m3e::springs::defaultSpatial}, fade{m3e::springs::defaultEffects};
     m3e::FrameClock clock;
+    SbOpening opening = SbOpening::None;
+    std::chrono::steady_clock::time_point gpuOpeningSince;
+    bool cpuOpeningFallback = false;
     double px = -1, py = -1;
     std::map<std::string, SbControl> controls;
     std::vector<std::string> order;  // the controls of the last frame in painted order (the last on top)
@@ -1261,20 +1266,38 @@ void sbBufferRelease(void*, wl_buffer* b) { wl_buffer_destroy(b); }
 const wl_buffer_listener kSbBuffer = {sbBufferRelease};
 
 // Where the panel is on its surface at this frame: it slides in from the screen's edge.
-m3e::Box sbPanelBox() {
+m3e::Box sbPanelBox(double slide) {
     const Sidebar& S = g_sb;
-    const double out = (1 - S.slide.value) * (kSbW + kSbRoom);
+    const double out = (1 - slide) * (kSbW + kSbRoom);
     return {kSbRoom + out, kSbRoom, kSbW, S.surfH - 2 * kSbRoom};
 }
 
 void drawSidebar(App& app) {
     Sidebar& S = g_sb;
     if (!S.surface || !S.configured || S.surfH <= 0) return;
-    m3e::Canvas* c = S.target.begin(bloomRenderer(), S.surfW, S.surfH, S.scale.factor(), "bloom-sidebar");
+    if (S.opening == SbOpening::WaitForFrame || (S.opening == SbOpening::WarmSecond && !S.target.ready())) return;
+    const auto renderer = bloomRenderer();
+    const double scale = S.scale.factor();
+    const bool first = S.opening == SbOpening::Buffers;
+    const bool second = S.opening == SbOpening::WarmSecond;
+    bool rehearse = false;
+    if ((first || second) && renderer == m3e::Backend::Gpu && !S.cpuOpeningFallback) {
+        const auto start = std::chrono::steady_clock::now();
+        const auto prepared = S.target.prepareGpu(S.surfW, S.surfH, scale);
+        if (prepared == m3e::GpuPreparation::Pending && start - S.gpuOpeningSince < std::chrono::milliseconds(150)) return;
+        rehearse = prepared == m3e::GpuPreparation::Ready;
+        if (!rehearse) {
+            S.target.release();
+            S.cpuOpeningFallback = true;  // (do not switch backends in the middle of this opening)
+        }
+    }
+    m3e::Canvas* c = S.target.begin(S.cpuOpeningFallback ? m3e::Backend::Cpu : renderer, S.surfW, S.surfH, scale, "bloom-sidebar");
     if (!c) return;
     c->clear();
-    const double fade = std::clamp(S.fade.value, 0.0, 1.0);
-    const m3e::Box P = sbPanelBox();
+    // Warm the full layout first, then the narrow clip used as the panel starts sliding in.
+    const double warmProgress = second ? 0.05 : 1;
+    const double fade = rehearse ? warmProgress : std::clamp(S.fade.value, 0.0, 1.0);
+    const m3e::Box P = sbPanelBox(rehearse ? warmProgress : S.slide.value);
     // Elevation: a soft shadow, the panel floats over the desktop.
     for (int i = 8; i >= 1; i--) c->fill({P.x - i, P.y - i + 3, P.w + 2 * i, P.h + 2 * i}, kSbRadius + i, {0, 0, 0}, 0.022 * fade);
     c->fill(P, kSbRadius, role(app, "background"), 0.98 * fade + 0.02);
@@ -1311,11 +1334,21 @@ void drawSidebar(App& app) {
     c->popLayer(std::clamp((fade - 0.3) / 0.7, 0.0, 1.0));  // (the content follows the container in)
     c->popClip();
     for (auto it = S.controls.begin(); it != S.controls.end();) it = it->second.seen ? std::next(it) : S.controls.erase(it);
+    // Both initial GPU commits stay transparent and non-interactive; their cold work must not advance the springs.
+    if (rehearse) c->clear();
     wl_region* region = wl_compositor_create_region(app.compositor);
-    if (S.wanted) wl_region_add(region, static_cast<int>(P.x), static_cast<int>(P.y), static_cast<int>(P.w), static_cast<int>(P.h));
+    if (S.wanted && !rehearse) wl_region_add(region, static_cast<int>(P.x), static_cast<int>(P.y), static_cast<int>(P.w), static_cast<int>(P.h));
     wl_surface_set_input_region(S.surface, region);
     wl_region_destroy(region);
-    S.target.present(S.surface, S.scale, app.shm, &kSbBuffer);
+    const bool presented = S.target.present(S.surface, S.scale, app.shm, &kSbBuffer);
+    if (first || second) {
+        S.opening = rehearse && presented ? (first ? SbOpening::WarmSecond : SbOpening::WaitForFrame) : SbOpening::None;
+        if (S.opening == SbOpening::None) {
+            S.slide.to(1);
+            S.fade.to(1);
+            S.clock.last = bloomSeconds(std::chrono::steady_clock::now());
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------------------
@@ -1335,7 +1368,10 @@ void destroySidebar(App& app) {
     S.bannerFor.clear();
     S.surface = nullptr;
     S.layer = nullptr;
-    S.configured = S.onPanel = false;
+    S.configured = S.onPanel = S.grabbed = false;
+    S.opening = SbOpening::None;
+    S.cpuOpeningFallback = false;
+    S.clock.rest();
     S.controls.clear();
     S.pressed.clear();
     S.slide.snap(0);
@@ -1351,6 +1387,7 @@ void bloomSidebarClose(App& app) {
     Sidebar& S = g_sb;
     if (!S.wanted) return;
     S.wanted = false;
+    if (S.opening != SbOpening::None) { destroySidebar(app); return; }
     S.pressed.clear();
     S.slide.spec = m3e::springs::fastEffects;  // (leaving: quicker, and no bounce)
     S.slide.to(0);
@@ -1398,17 +1435,19 @@ void bloomSidebarOpen(App& app, const std::string& connector = {}) {
     S.rowOpen.clear();
     S.rowWas.clear();
     S.slide.spec = m3e::springs::defaultSpatial;
-    S.slide.to(1);
-    S.fade.to(1);
     sbRefreshStatus(app, bloomSeconds(std::chrono::steady_clock::now()));
     {  // the popups on screen go: the panel lists them
         std::vector<uint32_t> up;
         for (const auto& n : app.notifs) if (n.popup) up.push_back(n.id);
         for (uint32_t id : up) dismissNotif(app, id, 1);  // (1: as if expired, the app is not told it was closed)
     }
-    if (S.surface) { drawSidebar(app); return; }  // (it was still leaving: it turns round)
+    if (S.surface) { S.slide.to(1); S.fade.to(1); drawSidebar(app); return; }  // (it was still leaving: it turns round)
     Bar* bar = sbBarFor(app, connector);
     if (!bar || !app.compositor || !app.layerShell) { S.wanted = false; return; }
+    if (g_animEnabled && bloomRenderer() == m3e::Backend::Gpu) {
+        S.opening = SbOpening::Buffers;
+        S.gpuOpeningSince = std::chrono::steady_clock::now();
+    } else { S.slide.to(1); S.fade.to(1); }
     if (!app.brightVal.count(bar->connector) && app.brightFd < 0) startBrightnessJob(app, "get", 0, bar->connector);  // (its slider shows once known)
     if (!app.avatarTried) loadAvatar(app);
     S.connector = bar->connector;
@@ -1568,6 +1607,16 @@ void sbTick(App& app, std::chrono::steady_clock::time_point now, int& timeoutMs)
     if (S.wanted && !bloomSidebarOn()) bloomSidebarClose(app);
     if (!S.surface) { S.clock.rest(); return; }
     if (S.wanted && !S.grabbed && !app.cap.surface && S.configured) sbGrab(app);  // (back from the snip overlay)
+    if (S.opening != SbOpening::None && (S.opening != SbOpening::WaitForFrame || !S.target.ready())) {
+        drawSidebar(app);
+        timeoutMs = timeoutMs < 0 ? 8 : std::min(timeoutMs, 8);
+        return;
+    }
+    if (S.opening == SbOpening::WaitForFrame) {
+        S.opening = SbOpening::None;
+        S.slide.to(1);
+        S.fade.to(1);
+    }
     const double t = bloomSeconds(now), dt = S.clock.tick(t);
     // The radios and the night light come from cc.sh (asked again every few seconds while the panel is open), the rest from the shell.
     if (S.wanted && t - S.lastStatus > 4) sbRefreshStatus(app, t);
@@ -1624,4 +1673,3 @@ bool sbIpc(App& app, const std::string& cmd, std::string& reply) {
     reply = g_sb.wanted ? "open" : "closed";
     return true;
 }
-

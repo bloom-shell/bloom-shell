@@ -5,8 +5,8 @@
 //    (no free buffer yet, no device) is drawn on the CPU instead; a surface may mix both kinds of buffer.
 // Frames are paced by the compositor: present() asks for a frame callback and ready() says whether the compositor wants the next
 // frame yet, so a moving surface draws once per refresh of its screen, in step with it.
-// A Target lives as long as its surface: release() before wl_surface_destroy gives the GPU state back (the last surface to let go
-// destroys the context, so no video memory stays taken while nothing draws on the GPU).
+// A Target lives as long as its surface: release() before wl_surface_destroy gives back its GPU buffers and layers. The shared
+// context stays warm while the GPU renderer is selected.
 #pragma once
 
 #include "../cairoutil.h"
@@ -24,6 +24,7 @@
 namespace m3e {
 
 enum class Backend { Cpu, Gpu };
+enum class GpuPreparation { Pending, Ready, Unavailable };
 
 // The shell's idle hook: keeps the GPU device ready while the GPU renderer is chosen (src/m3e/gpu.h, keepWarm).
 inline void idle(Backend renderer) {
@@ -49,6 +50,20 @@ public:
     Target(const Target&) = delete;
     Target& operator=(const Target&) = delete;
     ~Target() { release(); }
+
+    // Wait for the opening's first two GPU buffers without drawing temporary CPU frames.
+    GpuPreparation prepareGpu(int logicalW, int logicalH, double scale) {
+#ifdef M3E_HAVE_GPU
+        if (gpu::dmabuf() && !gpu::device().failed) {
+            const double s = scale > 0 ? scale : 1;
+            if (gl_.prepareFrames(hidpi::bufferExtent(logicalW, s), hidpi::bufferExtent(logicalH, s))) return GpuPreparation::Ready;
+            if (!gpu::device().failed) return GpuPreparation::Pending;
+        }
+#else
+        (void)logicalW, (void)logicalH, (void)scale;
+#endif
+        return GpuPreparation::Unavailable;
+    }
 
     // Starts a frame of `logicalW` x `logicalH` at `scale` on `surface`, drawn by `want` when it can be (the GPU falls back to the
     // CPU). The canvas draws in logical units and starts transparent. nullptr when no frame could be made.
