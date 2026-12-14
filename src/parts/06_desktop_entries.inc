@@ -3041,7 +3041,9 @@ void draw(Bar& bar) {
                 if (framed) setSource(cr, ink, 0.15); else setSource(cr, app.color("surface_container_high"));
                 cairo_fill(cr);
             }
-            drawIcon(cr, icons[i], ix + (kQuickBox - 18) / 2.0, by + (kQuickBox - 18) / 2.0, 18, framed ? ink : app.color("on_surface"), hot);
+            constexpr int iconSize = 20;
+            constexpr double inset = (kQuickBox - iconSize) / 2.0;
+            drawIcon(cr, icons[i], ix + inset, by + inset, iconSize, framed ? ink : app.color("on_surface"), true);
         }
     }
 
