@@ -18,7 +18,7 @@ constexpr double kDetailW = 400;
 constexpr double kSideW = 272;
 constexpr double kCardMinW = 220;
 constexpr double kGap = 12;
-constexpr int kThumbW = 480, kThumbH = 270, kHeroW = 960, kHeroH = 540, kFrameW = 320, kFrameH = 180;
+constexpr int kThumbW = 480, kThumbH = 270, kPreviewW = 960, kPreviewH = 540, kFrameW = 320, kFrameH = 180;
 
 struct Control {
     m3e::Box box;
@@ -859,7 +859,7 @@ void paintDetails(m3e::Canvas& cv, PangoLayout* L, App& app, const m3e::Box& b) 
         const auto f = wl::g.frames.find(disk->path);
         if (f != wl::g.frames.end() && f->second.chosen >= 0 && f->second.chosen < static_cast<int>(f->second.files.size())) hero = f->second.files[f->second.chosen];
     }
-    cairo_surface_t* heroImg = wl::image(hero, kHeroW, kHeroH);
+    cairo_surface_t* heroImg = wl::image(hero, kPreviewW, kPreviewH);
     if (!heroImg && hero != thumbOf(*it)) heroImg = wl::image(thumbOf(*it), kThumbW, kThumbH);
     const double heroH = w * 9 / 16;
     cover(cv, app, heroImg, {x, y, w, heroH}, m3e::corner::l);
@@ -1043,7 +1043,8 @@ void paintMoved(m3e::Canvas& cv, cairo_surface_t* pic, double atX, double atY, c
     double sx = 1, sy = 1;
     cairo_surface_get_device_scale(pic, &sx, &sy);
     const double pw = cairo_image_surface_get_width(pic) / sx, ph = cairo_image_surface_get_height(pic) / sy;
-    cv.pushClip(to);
+    // The full snapshot is scaled by width. A taller destination must not reveal the tiles below the hero.
+    cv.pushClip({to.x, to.y, std::min(to.w, from.w * m.scale), std::min(to.h, from.h * m.scale)});
     cv.image(pic, {atX * m.scale + m.dx, atY * m.scale + m.dy, pw * m.scale, ph * m.scale}, std::min(1.0, alpha));
     cv.popClip();
 }
